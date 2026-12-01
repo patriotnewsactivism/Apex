@@ -615,7 +615,22 @@ export const callOutcomes = pgTable('call_outcomes', {
   // moment Vapi rejects the call request (bad payload, auth, config) -- before
   // any of the other values, which all require the call to have actually
   // connected to Vapi and either run or been reported on by webhook.
+  //
+  // Fundraising calls (Marcus, call_kind='fundraising') share this table so
+  // Sales Ops sees them, with their own dispositions (donation_pledged |
+  // donation_made | callback_requested | not_interested | no_decision | dnc)
+  // and the pledge/VIP fields below. Filter by call_kind (or
+  // created_by_agent_id='apex-marcus-fundraising') to keep them distinct
+  // from sales outcomes.
   disposition: text('disposition').notNull().default('no_decision'),
+  // 'sales' | 'fundraising'. Sales rows predate the column and keep 'sales'.
+  callKind: text('call_kind').notNull().default('sales'),
+  // Pledged or donated amount in USD, when the donor stated one. Null when
+  // the disposition carries no amount (callback, not interested, DNC).
+  pledgeAmountUsd: real('pledge_amount_usd'),
+  // Whether the donor accepted the 6-month VIP access offer. Null when the
+  // offer was not discussed or the donor did not answer it.
+  vipOfferAccepted: boolean('vip_offer_accepted'),
   // Parsed best-effort from the AI's structured date/time/timezone into a real
   // instant (see zonedTimeToUtc in vapi.ts). Null when disposition isn't
   // appointment_booked, or when the fields given could not be parsed -- the

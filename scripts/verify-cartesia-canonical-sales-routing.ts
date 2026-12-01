@@ -38,8 +38,8 @@ check(
     /CARTESIA_SALES_AGENT_NAME/.test(reconciler),
 );
 check(
-  'approved outbound caller ID is pinned to +18329757665',
-  /APEX_CARTESIA_CALLER_NUMBER = '\+18329757665'/.test(client) &&
+  'approved outbound caller ID is pinned to +13466460065',
+  /APEX_CARTESIA_CALLER_NUMBER = '\+13466460065'/.test(client) &&
     /resolveCartesiaOutboundNumberId/.test(client),
 );
 check(

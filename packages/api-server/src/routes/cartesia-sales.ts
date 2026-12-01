@@ -27,6 +27,13 @@ import { cartesiaToolSecret, cartesiaWebhookSecret } from '../cartesia-sales-aut
 // routes fail closed until the operator configures their respective secrets.
 const AGENT_ID = 'apex-sales-cartesia';
 const ORG_ID = 'apex';
+// Marcus fundraising outbound (2026-12-01). The Marcus agent is driven as-is
+// by APEX; its Cartesia agent id is used only to attribute call-event rows.
+// It is a stable public identifier, not a secret. The fundraising tool is
+// deliberately NOT one of the canonical sales tools: the reconciler must never
+// attach it to the Alex agent.
+const MARCUS_CARTESIA_AGENT_ID = 'agent_9GYCFqMdkQkwdeWnpCiufN';
+const MARCUS_AGENT_ID = 'apex-marcus-fundraising';
 const phoneSchema = z.string().transform((raw) => {
   const digits = raw.replace(/\D/g, '');
   const normalized = digits.length === 10 ? `+1${digits}` : `+${digits}`;
@@ -404,17 +411,38 @@ async function recordExplicitEmailConsent(input: {
 async function saveOutcome(input: {
   callId: string; phone: string; name?: string; leadId?: string; disposition: string;
   appointmentAt?: Date; email?: string; notes?: string;
+  callKind?: string; pledgeAmountUsd?: number | null; vipOfferAccepted?: boolean | null;
+  agentId?: string;
 }) {
+  const callKind = input.callKind ?? 'sales';
+  const agentId = input.agentId ?? AGENT_ID;
   await db.insert(callOutcomes).values({
     id: crypto.randomUUID(), callId: outcomeId(input.callId), leadId: input.leadId ?? null,
     customerNumber: input.phone, customerName: input.name ?? null, disposition: input.disposition,
     appointmentAt: input.appointmentAt ?? null, contactEmail: input.email ?? null,
-    nextAction: input.notes ?? null, createdByAgentId: AGENT_ID,
+    nextAction: input.notes ?? null, createdByAgentId: agentId,
+    callKind, pledgeAmountUsd: input.pledgeAmountUsd ?? null, vipOfferAccepted: input.vipOfferAccepted ?? null,
   }).onConflictDoUpdate({ target: callOutcomes.callId, set: {
     customerNumber: input.phone, customerName: input.name ?? null, leadId: input.leadId ?? null,
     disposition: input.disposition, appointmentAt: input.appointmentAt ?? null,
     contactEmail: input.email ?? null, nextAction: input.notes ?? null, updatedAt: new Date(),
+    // A later write on the same call keeps the kind and agent it belongs to,
+    // so a fundraising row can never drift back to 'sales'. Amount and VIP
+    // acceptance only move when the new write actually states them.
+    callKind, createdByAgentId: agentId,
+    ...(input.pledgeAmountUsd !== undefined ? { pledgeAmountUsd: input.pledgeAmountUsd } : {}),
+    ...(input.vipOfferAccepted !== undefined ? { vipOfferAccepted: input.vipOfferAccepted } : {}),
   } });
+}
+
+/** Attribute a call event to the Marcus fundraising agent when the payload
+ * names its Cartesia agent id; every other event stays on the sales agent.
+ * The mid-call fundraising tool already writes the row with the Marcus agent
+ * id, so this only matters for calls where no tool ran (voicemail, no answer,
+ * provider failure). */
+function agentIdForEvent(event: Record<string, any>): string {
+  const agentId = event.agent_id ?? event.call?.agent_id ?? event.call?.agentId;
+  return agentId === MARCUS_CARTESIA_AGENT_ID ? MARCUS_AGENT_ID : AGENT_ID;
 }
 
 export function createCartesiaSalesRouter(): Router {
@@ -722,6 +750,47 @@ export function createCartesiaSalesRouter(): Router {
     } catch { return res.status(503).json({ error: 'Outcome was not saved' }); }
   });
 
+  // Marcus fundraising outcome (2026-12-01). Same bearer auth, same DNC rules
+  // and the same number-level suppression as the sales outcome tool, but the
+  // row is stored distinctly: call_kind 'fundraising', created_by_agent_id
+  // 'apex-marcus-fundraising', and the pledge amount / VIP acceptance travel
+  // with it. The sales dispositions are not reused here.
+  router.post('/tools/record-fundraising-outcome', async (req, res) => {
+    const parsed = z.object({ call_id: callIdSchema, phone_number: phoneSchema,
+      disposition: z.enum(['donation_pledged', 'donation_made', 'callback_requested', 'not_interested', 'no_decision', 'dnc']),
+      donor_name: optional(160), notes: optional(500),
+      // Coerced, not strict: a model that sends the amount as "150" must not
+      // lose the whole outcome to a 400. Finite/positive/max still apply.
+      pledge_amount: z.coerce.number().finite().positive().max(1_000_000).optional(),
+      vip_offer_accepted: z.boolean().optional(),
+      opt_out_quote: optional(240) }).safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'Invalid fundraising outcome' });
+    if (parsed.data.disposition === 'dnc' && !isExplicitOptOut(parsed.data.opt_out_quote))
+      return res.status(400).json({ error: 'DNC requires an explicit spoken opt-out; ask for clarification if uncertain' });
+    try {
+      const p = parsed.data;
+      if (p.disposition === 'dnc' && await isSavedRehearsalPhone(p.phone_number)) {
+        console.warn(`[cartesia-sales] dnc on fundraising call ${p.call_id} for the saved rehearsal phone (***-***-${p.phone_number.replace(/\D/g, '').slice(-4)}): outcome recorded, suppression NOT written`);
+      } else if (p.disposition === 'dnc') {
+        const [existing] = await db.select({ id: suppressions.id }).from(suppressions).where(and(
+          eq(suppressions.organizationId, ORG_ID), eq(suppressions.phoneE164, p.phone_number), eq(suppressions.channel, 'all'),
+          // A lifted row is history, not a live block: a fresh spoken opt-out
+          // has to write a new blocking record.
+          isNull(suppressions.liftedAt))).limit(1);
+        if (!existing) await db.insert(suppressions).values({ organizationId: ORG_ID,
+          phoneE164: p.phone_number, channel: 'all', reason: 'dnc', source: 'cartesia_fundraising_call' });
+      }
+      const [existingOutcome] = await db.select({ disposition: callOutcomes.disposition })
+        .from(callOutcomes).where(eq(callOutcomes.callId, outcomeId(p.call_id))).limit(1);
+      if (existingOutcome?.disposition === 'dnc') return res.json({ recorded: true, do_not_contact: true });
+      await saveOutcome({ callId: p.call_id, phone: p.phone_number, name: p.donor_name,
+        leadId: (await findLead(p.phone_number))?.id, disposition: p.disposition, notes: p.notes,
+        callKind: 'fundraising', pledgeAmountUsd: p.pledge_amount ?? null,
+        vipOfferAccepted: p.vip_offer_accepted ?? null, agentId: MARCUS_AGENT_ID });
+      return res.json({ recorded: true, do_not_contact: p.disposition === 'dnc' });
+    } catch { return res.status(503).json({ error: 'Fundraising outcome was not saved' }); }
+  });
+
   router.post('/tools/send-demo-link', async (req, res) => {
     const parsed = z.object({ call_id: callIdSchema, phone_number: phoneSchema, consent_to_text: z.literal(true),
       demo_type: z.enum(['buildmybot_live_demo', 'apex_overview']) }).safeParse(req.body);
@@ -838,7 +907,8 @@ export function createCartesiaSalesRouter(): Router {
         if (typeof event.analysis?.summary === 'string') await db.insert(callOutcomes).values({
           id: crypto.randomUUID(), callId: outcomeId(event.call_id), customerNumber: typeof phone === 'string' ? phone : '',
           disposition: current?.disposition ?? 'no_decision', summary: event.analysis.summary.slice(0, 2000),
-          nextAction: current?.nextAction ?? null, createdByAgentId: current?.createdByAgentId ?? AGENT_ID,
+          nextAction: current?.nextAction ?? null, createdByAgentId: current?.createdByAgentId ?? agentIdForEvent(event),
+          callKind: agentIdForEvent(event) === MARCUS_AGENT_ID ? 'fundraising' : 'sales',
         }).onConflictDoUpdate({ target: callOutcomes.callId,
           set: { summary: event.analysis.summary.slice(0, 2000), updatedAt: new Date() } });
       } else {
@@ -866,7 +936,8 @@ export function createCartesiaSalesRouter(): Router {
           summary,
           nextAction,
           endedReason,
-          createdByAgentId: current?.createdByAgentId ?? AGENT_ID,
+          createdByAgentId: current?.createdByAgentId ?? agentIdForEvent(event),
+          callKind: agentIdForEvent(event) === MARCUS_AGENT_ID ? 'fundraising' : 'sales',
         }).onConflictDoUpdate({
           target: callOutcomes.callId,
           set: {

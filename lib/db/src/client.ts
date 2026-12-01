@@ -1136,6 +1136,24 @@ export async function migrate() {
     CREATE INDEX IF NOT EXISTS call_outcomes_appointment_idx
     ON call_outcomes (appointment_at) WHERE appointment_at IS NOT NULL
   `;
+  // ── Marcus fundraising outcomes (2026-12-01) ──────────────────────────────
+  // Fundraising calls share call_outcomes so Sales Ops sees them, but they are
+  // distinct: call_kind='fundraising', created_by_agent_id
+  // 'apex-marcus-fundraising', plus the pledge amount and VIP acceptance.
+  // Additive + IF NOT EXISTS: a no-op on a database that already has them.
+  await client`
+    ALTER TABLE call_outcomes ADD COLUMN IF NOT EXISTS call_kind text NOT NULL DEFAULT 'sales'
+  `;
+  await client`
+    ALTER TABLE call_outcomes ADD COLUMN IF NOT EXISTS pledge_amount_usd real
+  `;
+  await client`
+    ALTER TABLE call_outcomes ADD COLUMN IF NOT EXISTS vip_offer_accepted boolean
+  `;
+  await client`
+    CREATE INDEX IF NOT EXISTS call_outcomes_kind_idx
+    ON call_outcomes (call_kind, created_at DESC)
+  `;
 
   // ── Live voice chat transcripts (2026-09-25) ─────────────────────────────
   // Durable record of browser mic calls with Apex (packages/api-server/src/

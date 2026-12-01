@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import express from 'express';
 import { createServer, type Server } from 'node:http';
 import { createCartesiaSalesRouter, isExplicitOptOut, secretMatches } from './cartesia-sales.js';
-import { cartesiaSalesToolNames, cartesiaToolSecret, cartesiaWebhookSecret } from '../cartesia-sales-auth.js';
+import { cartesiaFundraisingToolName, cartesiaSalesToolNames, cartesiaToolSecret, cartesiaWebhookSecret } from '../cartesia-sales-auth.js';
 
 describe('Cartesia sales webhook boundary', () => {
   let server: Server;
@@ -32,6 +32,8 @@ describe('Cartesia sales webhook boundary', () => {
     for (const [path, headers] of [
       ['/tools/lookup-lead', {}],
       ['/tools/lookup-lead', { Authorization: 'Bearer wrong' }],
+      ['/tools/record-fundraising-outcome', {}],
+      ['/tools/record-fundraising-outcome', { Authorization: 'Bearer wrong' }],
       ['/events', { 'x-webhook-secret': 'wrong' }],
     ] as const) {
       const response = await fetch(base + path, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: '{}' });
@@ -94,6 +96,37 @@ describe('Cartesia sales webhook boundary', () => {
       });
       expect(response.status).toBe(400);
     }
+  });
+
+  it('validates fundraising outcome input before any database write', async () => {
+    const cases = [
+      { disposition: 'maybe_later' },
+      { call_id: 'ac_test', phone_number: 'not-a-phone', disposition: 'donation_pledged', pledge_amount: 150 },
+      { call_id: 'ac_test', phone_number: '+18328804970', disposition: 'donation_pledged', pledge_amount: -5 },
+      { call_id: 'ac_test', phone_number: '+18328804970', disposition: 'donation_pledged', pledge_amount: 0 },
+      { call_id: 'ac_test', phone_number: '+18328804970', disposition: 'donation_pledged', pledge_amount: 'lots' },
+      { call_id: 'ac_test', phone_number: '+18328804970', disposition: 'donation_made', vip_offer_accepted: 'yes' },
+      { call_id: 'ac_test', phone_number: '+18328804970', disposition: 'dnc' },
+      { call_id: 'ac_test', phone_number: '+18328804970', disposition: 'dnc', opt_out_quote: 'Not interested.' },
+    ] as const;
+    for (const body of cases) {
+      const response = await fetch(base + '/tools/record-fundraising-outcome', {
+        method: 'POST', headers: { Authorization: 'Bearer test-tool-secret', 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      expect(response.status).toBe(400);
+    }
+  });
+
+  it('versions the fundraising tool name with the same credential generation, apart from the sales tools', () => {
+    delete process.env.CARTESIA_TOOL_SECRET;
+    process.env.CARTESIA_API_KEY = 'test-cartesia-api-key';
+    const first = cartesiaFundraisingToolName();
+    expect(first).toMatch(/^record_fundraising_outcome_v1_[0-9a-f]{8}$/);
+    expect(cartesiaSalesToolNames()).toHaveLength(7);
+    expect(cartesiaSalesToolNames()).not.toContain(first);
+    process.env.CARTESIA_API_KEY = 'rotated-test-cartesia-api-key';
+    expect(cartesiaFundraisingToolName()).not.toBe(first);
   });
 
   it('does not claim calendar availability without a connected calendar', async () => {

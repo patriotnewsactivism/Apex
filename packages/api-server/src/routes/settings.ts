@@ -188,7 +188,7 @@ const BASE_INTEGRATION_CATALOG: IntegrationDefinition[] = [
   {
     id: 'cartesia-sales',
     name: 'Cartesia Canonical Sales Agent',
-    description: 'The ONE outbound AI sales agent used by make_outbound_call, Sales Ops calls, self-pitch/rehearsal, and APEX calling campaigns. APEX resolves the exact agent name and exact approved caller ID +18329757665 and fails closed instead of choosing another agent or number.',
+    description: 'The ONE outbound AI sales agent used by make_outbound_call, Sales Ops calls, self-pitch/rehearsal, and APEX calling campaigns. APEX resolves the exact agent name and exact approved caller ID +13466460065 and fails closed instead of choosing another agent or number.',
     category: 'voice',
     docsUrl: 'https://play.cartesia.ai/agents',
     envVars: [
@@ -209,7 +209,7 @@ const BASE_INTEGRATION_CATALOG: IntegrationDefinition[] = [
       { key: 'TELNYX_API_KEY', label: 'API Key', placeholder: 'KEY...', secret: true },
       { key: 'TELNYX_CALL_BRIDGE_CONNECTION_ID', label: 'Call Control Connection ID', placeholder: 'Telnyx Call Control Application ID' },
       { key: 'TELNYX_CALL_BRIDGE_WEBHOOK_SECRET', label: 'Call Bridge Webhook Secret', placeholder: 'long random secret', secret: true },
-      { key: 'APEX_FRONT_DESK_NUMBER', label: 'Approved Caller ID', placeholder: '+18329757665' },
+      { key: 'APEX_FRONT_DESK_NUMBER', label: 'Approved Caller ID', placeholder: '+13466460065' },
       { key: 'TELNYX_AI_ASSISTANT_ID', label: 'AI Takeover Assistant ID', placeholder: 'assistant-...' },
       { key: 'TELNYX_OWNER_NUMBER', label: 'Owner/Test Pitch Destination', placeholder: '+1xxxxxxxxxx' },
       { key: 'TELNYX_WEBHOOK_SECRET', label: 'Voice Webhook Secret', placeholder: 'long random secret', secret: true },

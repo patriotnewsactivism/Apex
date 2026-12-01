@@ -21,7 +21,7 @@ suite('phone lines (real Postgres)', () => {
   let callOutcomes: typeof import('@workspace/db').callOutcomes;
   let core: typeof import('@workspace/core');
 
-  const DON = '+18329757665';
+  const DON = '+13466460065';
   const FRONT = '+18323071234';
 
   beforeAll(async () => {
@@ -126,8 +126,8 @@ suite('phone lines (real Postgres)', () => {
     expect(res.unlisted.map((u) => u.number)).toContain('+15559990000');
   });
 
-  it('normalizes number formats so (832) 975-7665 and +18329757665 are the same line', async () => {
-    await core.markLineBusy({ lineNumber: '832-975-7665', direction: 'inbound', source: 't', callId: 'fmt' });
+  it('normalizes number formats so (346) 646-0065 and +13466460065 are the same line', async () => {
+    await core.markLineBusy({ lineNumber: '346-646-0065', direction: 'inbound', source: 't', callId: 'fmt' });
     expect((await getLines()).lines.find((l) => l.number === DON)?.busy).toBe(true);
   });
 

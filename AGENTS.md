@@ -57,7 +57,7 @@ QA Director -- independent quality/oversight role
 
 The production workforce is 13 agents. Generic specialist classes may exist in source but are not part of the instantiated production organization unless the workforce definition changes explicitly.
 
-An optional Cartesia sales-agent webhook surface lives at `/api/cartesia` (implementation and configuration in `docs/CARTESIA_SALES_TOOLS.md`). It is separate from APEX's Telnyx outbound transport; exposing its routes does not mean the Cartesia agent, tools, calendar, or phone transfer has been configured or tested in production. The Cartesia tool bearer secret and call-event webhook secret are independent and required. APEX outbound caller ID remains `+18329757665`; owner escalation destination is `+18328804970` when configured. Cartesia availability and consultation booking go through the calendar booking service. They do not call the Cal.com bookings API.
+An optional Cartesia sales-agent webhook surface lives at `/api/cartesia` (implementation and configuration in `docs/CARTESIA_SALES_TOOLS.md`). It is separate from APEX's Telnyx outbound transport; exposing its routes does not mean the Cartesia agent, tools, calendar, or phone transfer has been configured or tested in production. The Cartesia tool bearer secret and call-event webhook secret are independent and required. APEX outbound caller ID remains `+13466460065`; owner escalation destination is `+18328804970` when configured. Cartesia availability and consultation booking go through the calendar booking service. They do not call the Cal.com bookings API.
 
 ### Calendar booking
 

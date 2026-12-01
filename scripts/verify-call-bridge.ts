@@ -304,7 +304,7 @@ async function main(): Promise<void> {
   );
   check(
     '.env.example documents the approved APEX outbound caller ID',
-    /APEX_FRONT_DESK_NUMBER=\+18329757665/.test(env),
+    /APEX_FRONT_DESK_NUMBER=\+13466460065/.test(env),
   );
   check(
     '.env.example documents the AI takeover transport, the extra caller IDs and the extra AI lines',
@@ -315,7 +315,7 @@ async function main(): Promise<void> {
   );
 
   // ── Approved caller ID guard ───────────────────────────────────────────────
-  check('call-bridge exports the approved APEX outbound number', /APPROVED_APEX_OUTBOUND_NUMBER = '\+18329757665'/.test(route));
+  check('call-bridge exports the approved APEX outbound number', /APPROVED_APEX_OUTBOUND_NUMBER = '\+13466460065'/.test(route));
   check(
     'dialBridgeLeg falls back to configuredApexOutboundNumber when the operator picked no caller ID',
     /const from = params\.fromNumber \?\? configuredApexOutboundNumber\(\)/.test(route),

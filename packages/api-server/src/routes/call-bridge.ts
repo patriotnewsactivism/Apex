@@ -58,12 +58,16 @@ import { normalizeE164 } from './sales-ops.js';
 export type BridgeLegRole = 'operator' | 'customer' | 'ai' | 'monitor' | 'whisper' | 'barge';
 
 const BRIDGE_ROLES = new Set<BridgeLegRole>(['operator', 'customer', 'ai', 'monitor', 'whisper', 'barge']);
-export const APPROVED_APEX_OUTBOUND_NUMBER = '+18329757665';
+export const APPROVED_APEX_OUTBOUND_NUMBER = '+13466460065';
+// +18329757665 stays approved so an APEX_FRONT_DESK_NUMBER still pointing
+// at Hank's line keeps working until the operator moves it to 0065 in
+// Railway; the canonical APEX outbound caller ID is 0065 (2026-12-01).
 // Hank's newsroom line (CNAM 'ON YOUR SIDE'): approved so bridge legs show the
 // newsroom caller ID and the bring-in-ai leg reaches Hank directly.
 export const NEWSROOM_BRIDGE_NUMBER = '+13466461352';
 const APPROVED_APEX_OUTBOUND_NUMBERS: readonly string[] = [
   APPROVED_APEX_OUTBOUND_NUMBER,
+  '+18329757665',
   NEWSROOM_BRIDGE_NUMBER,
 ];
 
@@ -193,8 +197,8 @@ export function approvedCallerIdNumbers(): string[] {
  *  per-call override is only honored when it is on the approved list, for the
  *  same reason as the caller ID: the AI leg must land on a line we know
  *  answers with an assistant rather than whoever happens to pick up. */
-/** Built-in AI lines, approved without any env change: the Don Voice / sales
- *  line (832-975-7665, the approved APEX outbound number) answers with a voice
+/** Built-in AI lines, approved without any env change: the Barbara 0065
+ *  line (346-646-0065, the approved APEX outbound number) answers with a voice
  *  assistant too, so a takeover may be pointed at it. Env-only approval meant
  *  an operator who typed this line got a 400 and had to go and set
  *  APEX_BRIDGE_AI_LINES before the call could be placed at all. */

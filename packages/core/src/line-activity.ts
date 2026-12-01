@@ -22,13 +22,14 @@ export interface PhoneLine {
  */
 const DEFAULT_LINES: PhoneLine[] = [
   // Cartesia dials every outbound sales call from this number
-  // (APEX_CARTESIA_CALLER_NUMBER), which is also the Don Voice line, so a
-  // sales call in progress ties up this number for inbound callers too.
-  { number: '+18329757665', label: 'Don Voice / Sales outbound', kind: 'outbound-sales' },
+  // (APEX_CARTESIA_CALLER_NUMBER). 0065 is also Barbara's inbound
+  // receptionist line, so a sales call in progress ties up this number
+  // for inbound callers too.
+  { number: '+13466460065', label: 'Barbara 0065 / Sales outbound', kind: 'outbound-sales' },
+  { number: '+18329757665', label: 'Hank Vance line', kind: 'voice' },
   { number: '+13466461352', label: 'Cartesia Agent A', kind: 'outbound-sales' },
   { number: '+12813065750', label: 'Cartesia Agent B', kind: 'outbound-sales' },
   { number: '+18323071234', label: 'Apex Front Desk', kind: 'inbound' },
-  { number: '+13466460065', label: 'BuildMyBot Corporate', kind: 'inbound' },
 ];
 
 export function configuredLines(): PhoneLine[] {

@@ -61,3 +61,21 @@ export function cartesiaSalesToolNames(): readonly string[] {
 export function cartesiaSalesToolBaseNames(): readonly string[] {
   return CARTESIA_SALES_TOOL_BASE_NAMES;
 }
+
+/**
+ * The Marcus fundraising tool is NOT one of the canonical sales tools, so it
+ * stays out of CARTESIA_SALES_TOOL_BASE_NAMES: the reconciler must never
+ * attach it to the Alex agent, and the runtime diagnostic keeps expecting
+ * exactly seven sales tools. It carries the same credential-generation suffix
+ * so a secret rotation creates a fresh generation the operator reattaches to
+ * the Marcus agent in the Cartesia console.
+ */
+export const CARTESIA_FUNDRAISING_TOOL_BASE_NAME = 'record_fundraising_outcome_v1' as const;
+
+export function cartesiaFundraisingToolName(): string {
+  const secret = cartesiaToolSecret();
+  const generation = secret
+    ? crypto.createHash('sha256').update(secret).digest('hex').slice(0, 8)
+    : 'missing';
+  return `${CARTESIA_FUNDRAISING_TOOL_BASE_NAME}_${generation}`;
+}

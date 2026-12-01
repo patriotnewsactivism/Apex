@@ -1,6 +1,6 @@
 # Cartesia sales agent ↔ APEX
 
-The APEX API exposes seven Cartesia endpoints at `https://apex.donmatthews.live/api/cartesia`. They serve the BuildMyBot.app and APEX Work Solutions sales agent. The current APEX outbound caller ID remains **+1 832-975-7665**. The owner escalation destination is **+1 832-880-4970**. This bridge records Cartesia calls in APEX; it does not replace APEX's Telnyx call transport.
+The APEX API exposes eight Cartesia endpoints at `https://apex.donmatthews.live/api/cartesia`. Seven serve the BuildMyBot.app and APEX Work Solutions sales agent; the eighth (`record_fundraising_outcome_v1`) serves the Marcus fundraising agent (We The People News lead anchor, calling as a news anchor, not a salesperson). The current APEX outbound caller ID remains **+1 346-646-0065**. The owner escalation destination is **+1 832-880-4970**. This bridge records Cartesia calls in APEX; it does not replace APEX's Telnyx call transport.
 
 ## Runtime settings
 
@@ -23,6 +23,7 @@ Create each as a **Webhook** tool, HTTP `POST`, `Content-Type: application/json`
 | `send_demo_link_v2` | `/tools/send-demo-link` | `demo_type` (`buildmybot_live_demo`, `apex_overview`), `consent_to_text` (`true` only after explicit agreement) | `call_id` and `phone_number` from system variables |
 | `send_requested_followup_email_v1` | `/tools/send-requested-followup-email` | `prospect_email`, `follow_up_type` (`buildmybot_overview`, `apex_overview`), `requested_by_prospect` (`true` only when the prospect explicitly asks for email) | `call_id` and `phone_number` from system variables; `prospect_name` optional |
 | `record_call_outcome_v3` | `/tools/record-outcome` | `disposition` (`qualified`, `callback_requested`, `not_interested`, `no_decision`, `dnc`) | `call_id` and `phone_number` from system variables; `prospect_name`, `notes`; `opt_out_quote` required for `dnc` |
+| `record_fundraising_outcome_v1` | `/tools/record-fundraising-outcome` | `disposition` (`donation_pledged`, `donation_made`, `callback_requested`, `not_interested`, `no_decision`, `dnc`) | `call_id` and `phone_number` from system variables; `donor_name`, `notes`, `pledge_amount` (positive USD number), `vip_offer_accepted` (true only when the donor agrees); `opt_out_quote` required for `dnc` |
 
 For the three model supplied values on `check_calendar_availability_v2`, do not infer a date from “next Thursday” without resolving it in the prospect's time zone. Offer up to three actual returned slots. Call `book_consultation_v2` only after the prospect agrees to one. Treat `booked: true` as a confirmed booking; `booked: false` means the host still needs to confirm it.
 
@@ -30,7 +31,7 @@ For the three model supplied values on `check_calendar_availability_v2`, do not 
 
 ## Approved Telnyx caller ID in Cartesia
 
-Cartesia's phone-number API lives at `/agents/phone-numbers`. For a Telnyx-owned number, Cartesia requires a SIP trunk provider with outbound routing configured in Telnyx and Cartesia; its provider API does not accept a Telnyx Call Control API key as a provider. Configure that carrier connection first. Startup uses the sole SIP trunk if exactly one exists; when several exist, set `CARTESIA_SIP_TRUNK_PROVIDER_ID` to the Telnyx provider ID. It will import +1 832-975-7665 into Cartesia if it is not already present. It does not assign an inbound agent to the number: outbound calls only need its `from_number_id`, and inbound routing must stay under the existing owner configuration. A number appearing in Cartesia is not proof the Telnyx SIP trunk can originate calls; verify with an approved self-test and check the displayed caller ID.
+Cartesia's phone-number API lives at `/agents/phone-numbers`. For a Telnyx-owned number, Cartesia requires a SIP trunk provider with outbound routing configured in Telnyx and Cartesia; its provider API does not accept a Telnyx Call Control API key as a provider. Configure that carrier connection first. Startup uses the sole SIP trunk if exactly one exists; when several exist, set `CARTESIA_SIP_TRUNK_PROVIDER_ID` to the Telnyx provider ID. It will import +1 346-646-0065 into Cartesia if it is not already present. The dedicated 0065 SIP trunk is `ata_CG1FS1uQsc5BaDNaK56uKc` (Telnyx - WTPN 0065 APEX outbound); set `CARTESIA_SIP_TRUNK_PROVIDER_ID` to it if the reconciler ever needs to re-import the number. It does not assign an inbound agent to the number: outbound calls only need its `from_number_id`, and inbound routing must stay under the existing owner configuration. A number appearing in Cartesia is not proof the Telnyx SIP trunk can originate calls; verify with an approved self-test and check the displayed caller ID.
 
 ## Call controls and call events
 
@@ -44,9 +45,17 @@ Configure Cartesia's call event webhook URL as `https://apex.donmatthews.live/ap
 
 Keep Cartesia's attached knowledge base limited to verified BuildMyBot and APEX product details. A knowledge-base answer cannot substitute for an actual calendar booking or SMS delivery response.
 
+## Marcus fundraising agent (2026-12-01)
+
+Marcus Cole, We The People News lead anchor, calls as a news anchor, not a salesperson, to raise money for the projects and the investigative journalism work. His agent (`agent_9GYCFqMdkQkwdeWnpCiufN`) is driven as-is by APEX through Cartesia's outbound call API with 281 (+1 281-306-5750) as the caller ID; his prompt, news knowledge bank, and toolset are not changed, and none of the Alex sales tools is attached to him. His fundraising prompt is a draft until the 281 self-test passes and Matthew approves it (see `~/workspace/marcus-fundraising-calls/marcus-fundraising-prompt.md`).
+
+His one APEX tool is `record_fundraising_outcome_v1` (same bearer secret, same DNC rules as the sales outcome tool). Its rows land in `call_outcomes` with `call_kind='fundraising'` and `created_by_agent_id='apex-marcus-fundraising'`, plus `pledge_amount_usd` and `vip_offer_accepted`, so fundraising stays distinct from sales outcomes in Sales Ops. A `dnc` writes the same number-level suppression the sales calls check before dialing, with source `cartesia_fundraising_call`. Call events for his agent (`call_completed`, `call_failed`, `post_call_analysis`) upsert the same way as sales calls and never overwrite a disposition the fundraising tool already recorded; events that name his agent id are attributed to him, everything else stays on the sales agent.
+
+The offer: any donation of $100 or more earns 6 months of exclusive VIP access (free access to each listed app at its lowest paid tier, 5 minutes of conversational avatar free every day, exclusive podcast access, and access to videos, recordings, podcasts, and dossiers not currently public — verifiably over $1,000). Donation paths: wtpnews.org, Cash App $1AAudit, Venmo @BadActors, PayPal news@wtpnews.org. Marcus never takes a card on the call. His calls follow ACI v1.01 (never fill silence, never interrupt an unfinished thought, 2s/4s/6s/10s timing, SPEAK/WAIT/NO_RESPONSE/YIELD).
+
 ## Verification
 
-After the backend deploy and Cartesia tool configuration, test with a Cartesia phone call (not only the browser preview): lead lookup; qualification; calendar slot check; confirmed booking; consented SMS; an explicit DNC; a human transfer; and the completed call row in APEX Sales Ops. Check that +1 832-975-7665 is the originating number on **APEX Telnyx calls**. Cartesia calls need their own configured number/trunk before making the same caller-ID claim. Measure tool and turn latency from real call logs; no endpoint can promise a fixed 400 ms response when a calendar, database, or carrier is involved.
+After the backend deploy and Cartesia tool configuration, test with a Cartesia phone call (not only the browser preview): lead lookup; qualification; calendar slot check; confirmed booking; consented SMS; an explicit DNC; a human transfer; and the completed call row in APEX Sales Ops. Check that +1 346-646-0065 is the originating number on **APEX Telnyx calls** (the bridge follows `APEX_FRONT_DESK_NUMBER`; set it to 0065 in Railway). Cartesia calls need their own configured number/trunk before making the same caller-ID claim. Measure tool and turn latency from real call logs; no endpoint can promise a fixed 400 ms response when a calendar, database, or carrier is involved.
 
 
 ### Railway credential resilience
