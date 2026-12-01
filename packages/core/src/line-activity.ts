@@ -21,11 +21,11 @@ export interface PhoneLine {
  * APEX_PHONE_LINES as JSON ([{number,label,kind}]) without a redeploy of code.
  */
 const DEFAULT_LINES: PhoneLine[] = [
-  // Cartesia dials every outbound sales call from this number
-  // (APEX_CARTESIA_CALLER_NUMBER). 0065 is also Barbara's inbound
-  // receptionist line, so a sales call in progress ties up this number
-  // for inbound callers too.
-  { number: '+13466460065', label: 'Barbara 0065 / Sales outbound', kind: 'outbound-sales' },
+  // Cartesia dials every outbound call from this number
+  // (APEX_CARTESIA_CALLER_NUMBER). 0065 is the We the People News newsroom
+  // line — Barbara answers inbound — so an outbound call in progress ties up
+  // this number for inbound callers too.
+  { number: '+13466460065', label: 'We the People News newsroom — 0065', kind: 'outbound-sales' },
   { number: '+18329757665', label: 'Hank Vance line', kind: 'voice' },
   { number: '+13466461352', label: 'Cartesia Agent A', kind: 'outbound-sales' },
   { number: '+12813065750', label: 'Cartesia Agent B', kind: 'outbound-sales' },

@@ -1,7 +1,7 @@
 import { markLineBusy } from './line-activity.js';
 const CARTESIA_API = 'https://api.cartesia.ai';
 export const CARTESIA_API_VERSION = '2026-08-14';
-export const CARTESIA_SALES_AGENT_NAME = 'APEX Sales — BuildMyBot';
+export const CARTESIA_SALES_AGENT_NAME = 'We the People News — Newsroom';
 export const CARTESIA_SALES_VOICE_NAME = 'Don Matthews';
 export const APEX_CARTESIA_CALLER_NUMBER = '+13466460065';
 

@@ -33,7 +33,7 @@ const index = read('packages/api-server/src/index.ts');
 
 check(
   'canonical agent name is a single source of truth',
-  /CARTESIA_SALES_AGENT_NAME = 'APEX Sales — BuildMyBot'/.test(client) &&
+  /CARTESIA_SALES_AGENT_NAME = 'We the People News — Newsroom'/.test(client) &&
     /CARTESIA_SALES_AGENT_NAME/.test(registry) &&
     /CARTESIA_SALES_AGENT_NAME/.test(reconciler),
 );

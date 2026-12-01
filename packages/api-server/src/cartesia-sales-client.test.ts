@@ -21,7 +21,7 @@ describe('canonical Cartesia sales voice', () => {
     const fetchMock = vi.fn(async (input: string | URL | Request) => {
       const path = new URL(String(input)).pathname;
       if (path === '/v1/agents') {
-        return Response.json({ data: [{ id: 'agent_test', name: 'APEX Sales — BuildMyBot' }] });
+        return Response.json({ data: [{ id: 'agent_test', name: 'We the People News — Newsroom' }] });
       }
       if (path === '/v1/agents/agent_test') {
         return Response.json({ config: { audio: { output: { voice_id: configuredVoiceId } } } });
@@ -73,7 +73,7 @@ describe('configured sales voice override', () => {
     const fetchMock = vi.fn(async (input: string | URL | Request) => {
       const path = new URL(String(input)).pathname;
       if (path === '/v1/agents') {
-        return Response.json({ data: [{ id: 'agent_test', name: 'APEX Sales — BuildMyBot' }] });
+        return Response.json({ data: [{ id: 'agent_test', name: 'We the People News — Newsroom' }] });
       }
       if (path === '/v1/agents/agent_test') {
         return Response.json({ config: { audio: { output: { voice_id: configuredVoiceId } } } });

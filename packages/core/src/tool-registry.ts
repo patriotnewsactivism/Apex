@@ -3995,7 +3995,7 @@ export function createBuiltinTools(_workspaceRoot?: string): ToolDefinition[] {
     // ─── Cartesia: canonical outbound AI sales call ────────────────────────
     {
       name: 'make_outbound_call',
-      description: 'Make an outbound AI sales call through the ONE canonical Cartesia agent named "APEX Sales — BuildMyBot". Every APEX sales/calling campaign uses this same agent and the approved caller ID +13466460065. Returns the Cartesia call ID. Requires the canonical Cartesia agent and approved phone number to be provisioned.',
+      description: 'Make an outbound AI sales call through the ONE canonical Cartesia agent named "We the People News — Newsroom". Every APEX sales/calling campaign uses this same agent and the approved caller ID +13466460065. Returns the Cartesia call ID. Requires the canonical Cartesia agent and approved phone number to be provisioned.',
       schema: z.object({
         customerNumber: z.string().describe('Destination phone number in E.164 format (e.g. "+18328804970")'),
         customerName: z.string().optional().describe('Name of the person being called (for personalization)'),
