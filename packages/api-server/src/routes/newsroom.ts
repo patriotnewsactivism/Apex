@@ -3,7 +3,12 @@ import { Router } from 'express';
 import { and, desc, eq, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import { contacts, db, newsroomDisseminations, newsroomStories } from '@workspace/db';
-import { createQueuedEmailSend, openOutboundSendJob, SendSafeguardError } from '@workspace/core';
+import {
+  cascadeCampaignCancellation,
+  createQueuedEmailSend,
+  openOutboundSendJob,
+  SendSafeguardError,
+} from '@workspace/core';
 
 // ─── Newsroom — mass news dissemination ──────────────────────────────────────
 //
@@ -220,6 +225,14 @@ export function createNewsroomRouter() {
   });
 
   router.delete('/stories/:id', async (req, res) => {
+    // A staged campaign must not outlive its story: stop any send-safeguard job
+    // still waiting in Pending sends, so a deleted release cannot be confirmed
+    // and sent afterwards.
+    try {
+      await cascadeCampaignCancellation(`newsroom:${req.params.id}`);
+    } catch {
+      // Stopping is best effort — the story still has to be removable.
+    }
     await db.delete(newsroomDisseminations).where(eq(newsroomDisseminations.storyId, req.params.id));
     const deleted = await db
       .delete(newsroomStories)
