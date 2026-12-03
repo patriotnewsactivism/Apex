@@ -935,6 +935,67 @@ export interface CrmDuplicate {
   contactIds: string[];
 }
 
+// ─── Newsroom ────────────────────────────────────────────────────────────────
+
+export interface NewsroomStory {
+  id: string;
+  headline: string;
+  summary: string;
+  body: string;
+  category: string;
+  urgency: 'standard' | 'developing' | 'urgent';
+  status: 'draft' | 'published' | 'archived';
+  createdBy: string;
+  publishedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface NewsroomDissemination {
+  id: string;
+  storyId: string;
+  channel: 'email' | 'sms' | 'phone' | 'social';
+  status: 'staged' | 'awaiting_clearance' | 'ready' | 'blocked' | 'failed';
+  audience: string;
+  recipientCount: number;
+  subject: string | null;
+  messageText: string;
+  platform: string | null;
+  sendJobId: string | null;
+  detail: Record<string, unknown>;
+  createdAt: string;
+}
+
+export interface NewsroomChannel {
+  channel: 'email' | 'sms' | 'phone' | 'social';
+  configured: boolean;
+  provider: string;
+  note: string;
+}
+
+export interface NewsroomAudience {
+  reach: { total: number; email: number; phone: number };
+  tags: string[];
+}
+
+export interface NewsroomDisseminateRequest {
+  channels: Array<'email' | 'sms' | 'phone' | 'social'>;
+  audience: { tag?: string; state?: string; lifecycleStage?: string };
+  email?: { subject: string; html: string };
+  sms?: { text: string };
+  call?: { script: string; openingLine?: string };
+  social?: { platforms: Array<'x' | 'facebook' | 'instagram' | 'linkedin'>; text: string };
+}
+
+export interface NewsroomStagedResult {
+  channel: 'email' | 'sms' | 'phone' | 'social';
+  platform: string | null;
+  status: string;
+  recipientCount: number;
+  sendJobId: string | null;
+  reason?: string;
+}
+
 export const api = {
   auth: {
     websocketTicket: () => apiFetch<{ ticket: string }>('/auth/websocket-ticket', { method: 'POST' }),
@@ -971,6 +1032,38 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ password, source: 'operator-dashboard' }),
     }),
+  },
+
+  newsroom: {
+    overview: () =>
+      apiFetch<{ stories: NewsroomStory[]; disseminations: NewsroomDissemination[]; channels: NewsroomChannel[] }>('/newsroom'),
+    audience: () => apiFetch<NewsroomAudience>('/newsroom/audience'),
+    createStory: (body: {
+      headline: string;
+      summary?: string;
+      body?: string;
+      category?: string;
+      urgency?: 'standard' | 'developing' | 'urgent';
+    }) =>
+      apiFetch<{ story: NewsroomStory }>('/newsroom/stories', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
+    updateStory: (
+      id: string,
+      body: Partial<Pick<NewsroomStory, 'headline' | 'summary' | 'body' | 'category' | 'urgency' | 'status'>>,
+    ) =>
+      apiFetch<{ story: NewsroomStory }>(`/newsroom/stories/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        body: JSON.stringify(body),
+      }),
+    deleteStory: (id: string) =>
+      apiFetch<{ ok: boolean }>(`/newsroom/stories/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+    disseminate: (id: string, body: NewsroomDisseminateRequest) =>
+      apiFetch<{ storyId: string; audience: string; reachableContacts: number; staged: NewsroomStagedResult[] }>(
+        `/newsroom/stories/${encodeURIComponent(id)}/disseminate`,
+        { method: 'POST', body: JSON.stringify(body) },
+      ),
   },
 
 

@@ -233,6 +233,10 @@ The operator contact book lives in the revenue-ops tables (`lib/db/src/schema-re
 
 Inbound email is `POST /api/resend/inbound` (Svix). Reply-To uses `r+<token>@APEX_REPLY_DOMAIN` when that host is set. Inbound Telnyx SMS requires an ed25519 signature from `TELNYX_PUBLIC_KEY`; `TELNYX_SMS_QUERY_KEY_FALLBACK` defaults off. BCC capture (`APEX_CRM_BCC_CAPTURE`) and Gmail read-only sync (`APEX_CRM_GMAIL_SYNC`, scope `gmail.readonly`) both default off. Agents may call `crm_search_contacts`, `crm_get_contact`, and `crm_get_timeline`. They cannot merge contacts or clear do-not-contact, through a tool or the HTTP routes. `scripts/import-contacts-csv.ts` and `scripts/backfill-crm.ts` are dry-run by default and refuse non-local databases. See `docs/CRM.md`.
 
+## Newsroom dissemination
+
+The operator Newsroom (`/api/newsroom`, dashboard → Newsroom) writes a story once and pushes it out over email, SMS, outbound calls, and social. It never sends directly: each email/SMS/call channel stages a full-auto send-safeguard job (`campaignKey`/`storyKey` are the story id), so nothing leaves until the operator confirms twice in Pending sends, plus the four-digit code once a story passes five sends in 24 hours. Email rows are pre-created in `email_sends` so a released job can deliver through Resend; SMS and call rows carry the `telnyx_sms` / `cartesia_call` payloads the registered transports expect. Social rows are prepared copy (`status: ready`) because no social account is connected — never describe them as published. Audience filters (tag, state, lifecycle stage) only ever include active contacts without do-not-contact. Tables are `newsroom_stories` and `newsroom_disseminations` (additive DDL in `lib/db/src/client.ts`).
+
 ## Turn Economy
 
 `docs/TURN_ECONOMY.md` describes opt-in durable queue bundles, the read-only

@@ -37,6 +37,7 @@ import { WebinarDirector } from './components/WebinarDirector.js';
 import { WebinarRoom } from './components/WebinarRoom.js';
 import { VerifyScalePanel } from './components/VerifyScalePanel.js';
 import { PendingSendsPanel } from './components/PendingSendsPanel.js';
+import { NewsroomPanel } from './components/NewsroomPanel.js';
 import {
   Target,
   Rocket,
@@ -68,6 +69,7 @@ import {
   Send,
   BarChart3,
   Plug,
+  Newspaper,
 } from 'lucide-react';
 import { useIsMobile } from './hooks/useIsMobile.js';
 import {
@@ -315,6 +317,12 @@ function Sidebar({
         { id: 'approvals', label: 'Approvals', icon: <ShieldCheck size={16} /> },
         { id: 'pending-sends', label: 'Pending sends', icon: <Send size={16} /> },
         { id: 'verify-scale', label: 'Verify & Scale', icon: <Scale size={16} /> },
+      ],
+    },
+    {
+      label: 'Newsroom',
+      items: [
+        { id: 'newsroom', label: 'Newsroom', icon: <Newspaper size={16} /> },
       ],
     },
     {
@@ -893,6 +901,7 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
     mission: <MissionsDashboard />,
     agents: <AgentNetwork agents={agents} />,
     tasks: <TaskBoard />,
+    newsroom: <NewsroomPanel />,
     'sales-ops': <SalesOperationsPanel />,
     leads: <LeadsPanel />,
     contacts: <ContactsPanel />,
@@ -935,6 +944,7 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
     mission: { title: 'Mission Control', kicker: 'Command' },
     agents: { title: 'Agent Network', kicker: 'Workforce' },
     tasks: { title: 'Task Board', kicker: 'Workforce' },
+    newsroom: { title: 'Newsroom', kicker: 'Newsroom' },
     'sales-ops': { title: 'Revenue Operations', kicker: 'Revenue' },
     leads: { title: 'Prospects', kicker: 'Revenue' },
     contacts: { title: 'Contacts', kicker: 'Revenue' },

@@ -62,6 +62,7 @@ import { createCrmRouter } from './routes/crm.js';
 import { createCampaignsRouter } from './routes/campaigns.js';
 import { createTerritoriesRouter } from './routes/territories.js';
 import { createEmailCampaignsRouter } from './routes/email-campaigns.js';
+import { createNewsroomRouter } from './routes/newsroom.js';
 import { createArtifactsRouter } from './routes/artifacts.js';
 import { createAutonomyRouter } from './routes/autonomy.js';
 import { createGovernanceRouter } from './routes/governance.js';
@@ -672,6 +673,7 @@ async function main() {
   app.use('/api/territories', createTerritoriesRouter());
   app.use('/api/email-campaigns', createEmailCampaignsRouter());
   app.use('/api/send-safeguard', createSendSafeguardRouter());
+  app.use('/api/newsroom', createNewsroomRouter());
   app.use('/api/artifacts', createArtifactsRouter());
   app.use('/api/autonomy', createAutonomyRouter());
   app.use('/api/governance', createGovernanceRouter());
