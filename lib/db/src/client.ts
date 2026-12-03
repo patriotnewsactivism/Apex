@@ -1384,6 +1384,43 @@ export async function migrate() {
     )
   `;
 
+  // Newsroom dissemination (additive). Stories hold the copy; dissemination
+  // rows point at the send-safeguard job that still has to clear Pending sends.
+  await client`
+    CREATE TABLE IF NOT EXISTS newsroom_stories (
+      id text PRIMARY KEY,
+      headline text NOT NULL,
+      summary text NOT NULL DEFAULT '',
+      body text NOT NULL DEFAULT '',
+      category text NOT NULL DEFAULT 'general',
+      urgency text NOT NULL DEFAULT 'standard',
+      status text NOT NULL DEFAULT 'draft',
+      created_by text NOT NULL DEFAULT 'operator',
+      published_at timestamptz,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      updated_at timestamptz NOT NULL DEFAULT now()
+    )
+  `;
+  await client`CREATE INDEX IF NOT EXISTS newsroom_stories_status_created_idx ON newsroom_stories (status, created_at)`;
+  await client`
+    CREATE TABLE IF NOT EXISTS newsroom_disseminations (
+      id text PRIMARY KEY,
+      story_id text NOT NULL,
+      channel text NOT NULL,
+      status text NOT NULL DEFAULT 'staged',
+      audience text NOT NULL DEFAULT 'all contacts',
+      recipient_count integer NOT NULL DEFAULT 0,
+      subject text,
+      message_text text NOT NULL DEFAULT '',
+      platform text,
+      send_job_id text,
+      detail jsonb NOT NULL DEFAULT '{}'::jsonb,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      updated_at timestamptz NOT NULL DEFAULT now()
+    )
+  `;
+  await client`CREATE INDEX IF NOT EXISTS newsroom_disseminations_story_idx ON newsroom_disseminations (story_id, created_at)`;
+
   // Calendar booking (additive). The exclusion constraint is what makes two
   // concurrent holds for the same slot impossible. btree_gist is required
   // because the constraint mixes equality on organization_id with range overlap.

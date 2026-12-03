@@ -1349,6 +1349,54 @@ export const operatorDashboardSessions = pgTable('operator_dashboard_sessions', 
   createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
 });
 
+// ─── Newsroom ────────────────────────────────────────────────────────────────
+// Mass news dissemination. A story holds the copy once; each dissemination row
+// records what was staged for one channel and which send-safeguard job carries
+// it. Nothing in this section sends on its own — every email/SMS/call row points
+// at a job that still has to clear Pending sends.
+
+export const newsroomStories = pgTable('newsroom_stories', {
+  id: text('id').primaryKey(),
+  headline: text('headline').notNull(),
+  summary: text('summary').notNull().default(''),
+  body: text('body').notNull().default(''),
+  category: text('category').notNull().default('general'),
+  /** standard | developing | urgent — how the desk frames it, not a send priority. */
+  urgency: text('urgency').notNull().default('standard'),
+  /** draft | published | archived */
+  status: text('status').notNull().default('draft'),
+  createdBy: text('created_by').notNull().default('operator'),
+  publishedAt: timestamp('published_at', { withTimezone: true, mode: 'date' }),
+  createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+}, (table) => ({
+  statusCreatedIdx: index('newsroom_stories_status_created_idx').on(table.status, table.createdAt),
+}));
+
+export const newsroomDisseminations = pgTable('newsroom_disseminations', {
+  id: text('id').primaryKey(),
+  storyId: text('story_id').notNull(),
+  /** email | sms | phone | social */
+  channel: text('channel').notNull(),
+  /** staged | awaiting_clearance | ready | blocked | failed */
+  status: text('status').notNull().default('staged'),
+  audience: text('audience').notNull().default('all contacts'),
+  recipientCount: integer('recipient_count').notNull().default(0),
+  subject: text('subject'),
+  messageText: text('message_text').notNull().default(''),
+  /** x | facebook | instagram | linkedin — social rows only. */
+  platform: text('platform'),
+  sendJobId: text('send_job_id'),
+  detail: jsonb('detail').$type<Record<string, unknown>>().notNull().default({}),
+  createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+}, (table) => ({
+  storyIdx: index('newsroom_disseminations_story_idx').on(table.storyId, table.createdAt),
+}));
+
+export type NewsroomStoryRow = typeof newsroomStories.$inferSelect;
+export type NewsroomDisseminationRow = typeof newsroomDisseminations.$inferSelect;
+
 export type SendJobRow = typeof sendJobs.$inferSelect;
 export type SendJobRecipientRow = typeof sendJobRecipients.$inferSelect;
 export type SendSafeguardEventRow = typeof sendSafeguardEvents.$inferSelect;
