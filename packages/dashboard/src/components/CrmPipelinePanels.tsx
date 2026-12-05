@@ -48,6 +48,7 @@ export function DealsPipelinePanel({ onOpenCompany }: { onOpenCompany?: (company
   const [closeAmount, setCloseAmount] = useState('');
 
   const board = useQuery({ queryKey: ['crm-pipeline'], queryFn: () => api.crm.pipeline() });
+  const unified = useQuery({ queryKey: ['crm-pipeline-unified'], queryFn: () => api.crm.unifiedPipeline() });
 
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: ['crm-pipeline'] });
@@ -108,6 +109,25 @@ export function DealsPipelinePanel({ onOpenCompany }: { onOpenCompany?: (company
         {data && (
           <div style={{ ...label }}>
             Won {data.closed.won} ({usd(data.closed.wonUsd)}) · lost {data.closed.lost} ({usd(data.closed.lostUsd)})
+          </div>
+        )}
+        {unified.data && (
+          <div style={{ ...row, gap: 6 }} aria-label="Unified lead to deal funnel">
+            {unified.data.stages.map((stage) => (
+              <span
+                key={stage.stage}
+                style={{
+                  fontSize: 11,
+                  padding: '3px 7px',
+                  borderRadius: 999,
+                  border: '1px solid rgba(255,255,255,0.14)',
+                  color: stage.owner === 'deal' ? 'var(--color-apex-text)' : 'var(--color-apex-muted)',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {stage.label} {stage.count}
+              </span>
+            ))}
           </div>
         )}
         <div style={row}>
@@ -261,11 +281,16 @@ export function DealsPipelinePanel({ onOpenCompany }: { onOpenCompany?: (company
 export function CompaniesPanel() {
   const [query, setQuery] = useState('');
   const [industry, setIndustry] = useState('');
+  const [sort, setSort] = useState('name');
+  const [offset, setOffset] = useState(0);
+  const pageSize = 50;
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   const list = useQuery({
-    queryKey: ['crm-companies', query, industry],
-    queryFn: () => api.crm.companies.list({ q: query || undefined, industry: industry || undefined }),
+    queryKey: ['crm-companies', query, industry, sort, offset],
+    queryFn: () => api.crm.companies.list({
+      q: query || undefined, industry: industry || undefined, sort, limit: pageSize, offset,
+    }),
   });
   const detail = useQuery({
     queryKey: ['crm-company', selectedId],
@@ -281,11 +306,18 @@ export function CompaniesPanel() {
       <div className="glass-card" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10, minWidth: 0 }}>
         <div style={row}>
           <div style={{ fontSize: 16, fontWeight: 700 }}>Companies</div>
-          <span style={label}>{companies.length} shown</span>
+          <span style={label}>{companies.length} shown{list.data ? ` of ${list.data.total}` : ''}</span>
         </div>
         <div style={row}>
-          <input aria-label="Search companies" placeholder="Name, domain or industry" value={query} onChange={(event) => setQuery(event.target.value)} style={input} />
-          <input aria-label="Industry filter" placeholder="Industry" value={industry} onChange={(event) => setIndustry(event.target.value)} style={input} />
+          <input aria-label="Search companies" placeholder="Name, domain, industry, contact or email" value={query} onChange={(event) => { setQuery(event.target.value); setOffset(0); }} style={input} />
+          <input aria-label="Industry filter" placeholder="Industry" value={industry} onChange={(event) => { setIndustry(event.target.value); setOffset(0); }} style={input} />
+          <select aria-label="Sort companies" value={sort} onChange={(event) => { setSort(event.target.value); setOffset(0); }} style={input}>
+            <option value="name">Name</option>
+            <option value="open_value">Open value</option>
+            <option value="won_value">Won value</option>
+            <option value="contacts">Most contacts</option>
+            <option value="recent">Recently updated</option>
+          </select>
         </div>
         {list.isError && <div style={wrap}>Could not load companies.</div>}
         {companies.length === 0 && !list.isLoading && <div style={label}>No companies yet. They appear as contacts and deals are linked to one.</div>}
@@ -305,6 +337,14 @@ export function CompaniesPanel() {
           </button>
         ))}
       </div>
+
+      {list.data && list.data.total > pageSize && (
+        <div style={row}>
+          <button type="button" style={button} disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - pageSize))}>Previous</button>
+          <span style={label}>{offset + 1}–{Math.min(offset + companies.length, list.data.total)} of {list.data.total}</span>
+          <button type="button" style={button} disabled={offset + companies.length >= list.data.total} onClick={() => setOffset(offset + pageSize)}>Next</button>
+        </div>
+      )}
 
       {page && (
         <div className="glass-card" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0 }}>
@@ -351,6 +391,19 @@ export function CompaniesPanel() {
                     deal.closedAt ? `closed ${new Date(deal.closedAt).toLocaleDateString()}` : null,
                     deal.lostReason, deal.wonReason].filter(Boolean).join(' · ')}
                 </div>
+              </div>
+            ))}
+          </div>
+
+          <div>
+            <div style={{ fontWeight: 650, marginBottom: 6 }}>Timeline</div>
+            {(page.timeline ?? []).length === 0 && <div style={label}>No history recorded for this company yet.</div>}
+            {(page.timeline ?? []).map((event) => (
+              <div key={event.id} style={{ padding: '8px 0', borderTop: '1px solid rgba(255,255,255,0.08)', ...wrap }}>
+                <div style={label}>
+                  {[event.occurredChicago, event.contactName, event.channel, event.eventKind].filter(Boolean).join(' · ')}
+                </div>
+                {event.bodyText && <div style={{ fontSize: 13 }}>{event.bodyText}</div>}
               </div>
             ))}
           </div>

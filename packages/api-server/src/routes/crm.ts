@@ -11,6 +11,10 @@ import {
   OPERATOR_ACTOR,
   TASK_PRIORITIES,
   applyResearchedLeadImport,
+  backfillCompanyLinks,
+  graduateLeadToDeal,
+  planAtlasImport,
+  unifiedPipelineSummary,
   attachUnmatched,
   cancelTask,
   closeDeal,
@@ -742,14 +746,71 @@ export function createCrmRouter(): Router {
 
   router.get('/companies', async (req, res) => {
     try {
-      const rows = await listCompanies({
+      const result = await listCompanies({
         query: typeof req.query.q === 'string' ? req.query.q : null,
         industry: typeof req.query.industry === 'string' ? req.query.industry : null,
         limit: Math.min(Math.max(Number(req.query.limit) || 200, 1), 500),
+        offset: Math.max(Number(req.query.offset) || 0, 0),
+        sort: typeof req.query.sort === 'string' ? req.query.sort : null,
       });
-      res.json({ timezone: CRM_DISPLAY_TIMEZONE, companies: rows });
+      res.json({ timezone: CRM_DISPLAY_TIMEZONE, ...result });
     } catch (error) {
       res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
+    }
+  });
+
+  // ─── Overhaul Phase 2: one pipeline, lead graduation, Atlas seam ──────────
+  //
+  // The unified funnel spans lead stages and deal stages in one vocabulary.
+  // Graduation is the one click that turns a qualified lead into contact +
+  // company + deal. Atlas import is dry-run only until Matthew decides
+  // merge/embed/retire for crm.apexwork.org; it writes nothing.
+
+  router.get('/pipeline/unified', async (_req, res) => {
+    try {
+      const summary = await unifiedPipelineSummary();
+      res.json({ timezone: CRM_DISPLAY_TIMEZONE, ...summary });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
+    }
+  });
+
+  router.post('/leads/:id/graduate', async (req, res) => {
+    try {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const result = await graduateLeadToDeal({
+        leadId: req.params.id,
+        actor: OPERATOR_ACTOR,
+        force: body.force === true,
+      });
+      res.status(result.created.deal ? 201 : 200).json({ ok: true, ...result });
+    } catch (error) {
+      writeFailure(res, error);
+    }
+  });
+
+  router.post('/companies/backfill-links', async (req, res) => {
+    try {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const result = await backfillCompanyLinks({
+        dryRun: body.dryRun !== false,
+        actor: OPERATOR_ACTOR,
+      });
+      res.json({ ok: true, ...result });
+    } catch (error) {
+      writeFailure(res, error);
+    }
+  });
+
+  router.post('/atlas/import/preview', async (req, res) => {
+    try {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const rows = Array.isArray(body.rows)
+        ? (body.rows as Array<Record<string, unknown>>).slice(0, 5000)
+        : [];
+      res.json({ ok: true, ...planAtlasImport(rows) });
+    } catch (error) {
+      writeFailure(res, error);
     }
   });
 
@@ -765,6 +826,10 @@ export function createCrmRouter(): Router {
         openTasks: page.openTasks,
         lastActivityAt: page.lastActivityAt,
         lastActivityChicago: page.lastActivityAt ? formatChicago(page.lastActivityAt) : null,
+        timeline: page.timeline.map((event) => ({
+          ...event,
+          occurredChicago: formatChicago(event.occurredAt),
+        })),
       });
     } catch (error) {
       writeFailure(res, error, 404);

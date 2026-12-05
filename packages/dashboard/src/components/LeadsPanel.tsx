@@ -92,6 +92,21 @@ export function LeadsPanel() {
     onError: (err, leadId) =>
       setPracticeNote((n) => ({ ...n, [leadId]: err instanceof Error ? err.message : 'Practice failed' })),
   });
+  const [graduateNote, setGraduateNote] = useState<Record<string, string>>({});
+  const graduate = useMutation({
+    mutationFn: (leadId: string) => api.crm.graduateLead(leadId),
+    onSuccess: (result, leadId) => {
+      setGraduateNote((n) => ({
+        ...n,
+        [leadId]: result.created.deal ? 'Deal opened on the Pipeline board.' : 'Already on the Pipeline board.',
+      }));
+      queryClient.invalidateQueries({ queryKey: ['leads'] });
+      queryClient.invalidateQueries({ queryKey: ['crm-pipeline'] });
+      queryClient.invalidateQueries({ queryKey: ['crm-companies'] });
+    },
+    onError: (err, leadId) =>
+      setGraduateNote((n) => ({ ...n, [leadId]: err instanceof Error ? err.message : 'Could not make a deal' })),
+  });
   const updateStatus = useMutation({
     mutationFn: ({ id, status }: { id: string; status: string }) => api.leads.updateStatus(id, status),
     onSuccess: () => {
@@ -595,6 +610,20 @@ export function LeadsPanel() {
                           >
                             <Phone size={12} /> Practice pitch
                           </button>
+                          <button
+                            className="btn-secondary"
+                            disabled={graduate.isPending}
+                            onClick={(e) => { e.stopPropagation(); graduate.mutate(lead.id); }}
+                            title="Turn this qualified lead into a contact, company, and deal on the Pipeline board. Nobody is contacted."
+                            style={{ display: 'inline-flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap', marginTop: 6 }}
+                          >
+                            Make deal
+                          </button>
+                          {graduateNote[lead.id] && (
+                            <div style={{ fontSize: 10, color: 'var(--color-apex-muted)', marginTop: 4, whiteSpace: 'normal' }}>
+                              {graduateNote[lead.id]}
+                            </div>
+                          )}
                           {practiceNote[lead.id] && (
                             <div style={{ fontSize: 10, color: 'var(--color-apex-muted)', marginTop: 4, whiteSpace: 'normal' }}>
                               {practiceNote[lead.id]}
