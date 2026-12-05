@@ -5,7 +5,28 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { db } from '@workspace/db';
 import { sql } from 'drizzle-orm';
-import { createLLMClient, getDefaultLLMConfig, synthesizeCartesiaSalesSpeech } from '@workspace/core';
+import {
+  attendanceDisplay,
+  createLLMClient,
+  CRM_ORGANIZATION_ID,
+  engagementPromptFor,
+  findOrCreateContact,
+  getDefaultLLMConfig,
+  groundedFallbackAnswer,
+  nextSlideIndex,
+  normalizeWebinarCatalog,
+  presenterAutoAdvances,
+  recommendSlide,
+  retrieveKnowledge,
+  scoreQualifyingAnswers,
+  synthesizeCartesiaSalesSpeech,
+  transitionPresenter,
+  type PresenterAction,
+  type PresenterState,
+  type QualifyingQuestion,
+  type WebinarKnowledgeDoc,
+  type WebinarSlide,
+} from '@workspace/core';
 import type { LLMMessage } from '@workspace/core';
 import type { ApexCEO } from '@workspace/agents';
 import { createAnamSessionToken, webinarAvatarProvider } from './anam-session.js';
@@ -25,6 +46,9 @@ type WebinarSessionRow = {
   ended_at: Date | string | null;
   cta_label: string;
   cta_url: string;
+  webinar_id: string | null;
+  scheduled_at: Date | string | null;
+  presenter_state: string | null;
   created_at: Date | string;
   updated_at: Date | string;
 };
@@ -402,6 +426,25 @@ const createSchema = z.object({
   mode: z.enum(['autonomous', 'cohost']).optional(),
   ctaLabel: z.string().trim().max(80).optional(),
   ctaUrl: z.string().url().optional(),
+  webinarId: z.string().trim().max(120).optional(),
+  scheduledAt: z.string().datetime().optional(),
+});
+
+const catalogSchema = z.object({
+  slug: z.string().trim().max(64).optional(),
+  title: z.string().trim().min(3).max(180),
+  topic: z.string().trim().max(180).optional(),
+  description: z.string().trim().max(1000).optional(),
+  hostName: z.string().trim().max(80).optional(),
+  hostAvatar: z.string().trim().max(120).optional(),
+  avatarProvider: z.string().trim().max(40).optional(),
+  mode: z.enum(['autonomous', 'cohost']).optional(),
+  ctaLabel: z.string().trim().max(80).optional(),
+  ctaUrl: z.string().trim().max(500).optional(),
+  slides: z.array(z.record(z.unknown())).max(40).optional(),
+  knowledgeDocs: z.array(z.record(z.unknown())).max(50).optional(),
+  qualifyingQuestions: z.array(z.record(z.unknown())).max(12).optional(),
+  status: z.enum(['draft', 'active', 'archived']).optional(),
 });
 
 function slugify(value: string): string {
@@ -423,6 +466,34 @@ async function getSessionById(id: string): Promise<WebinarSessionRow | null> {
   return rows<WebinarSessionRow>(result)[0] ?? null;
 }
 
+type WebinarCatalogRow = {
+  id: string; slug: string; title: string; topic: string; description: string;
+  host_name: string; host_avatar: string; avatar_provider: string; mode: string;
+  cta_label: string; cta_url: string;
+  slides: WebinarSlide[]; knowledge_docs: WebinarKnowledgeDoc[];
+  qualifying_questions: QualifyingQuestion[]; status: string;
+  created_at: Date | string; updated_at: Date | string;
+};
+
+async function getCatalogById(id: string | null): Promise<WebinarCatalogRow | null> {
+  if (!id) return null;
+  const result = await db.execute(sql`SELECT * FROM webinars WHERE id = ${id} LIMIT 1`);
+  return rows<WebinarCatalogRow>(result)[0] ?? null;
+}
+
+/** Slides for a session: catalog deck when set, else the built-in default. */
+async function sessionSlides(session: WebinarSessionRow): Promise<WebinarSlide[]> {
+  const catalog = await getCatalogById(session.webinar_id);
+  const slides = Array.isArray(catalog?.slides) ? catalog.slides : [];
+  return slides.length > 0 ? slides : DEFAULT_WEBINAR_SEGMENTS;
+}
+
+function presenterOf(session: WebinarSessionRow): PresenterState {
+  const state = session.presenter_state;
+  if (state === 'host_led' || state === 'avatar_led' || state === 'autonomous' || state === 'ended') return state;
+  return session.autonomous ? 'autonomous' : 'host_led';
+}
+
 async function recordEvent(
   sessionId: string,
   type: string,
@@ -436,10 +507,11 @@ async function recordEvent(
 }
 
 async function maybeAdvance(session: WebinarSessionRow): Promise<WebinarSessionRow> {
-  if (session.status !== 'live' || !session.autonomous || !session.segment_started_at) return session;
-  const index = Math.max(0, Math.min(DEFAULT_WEBINAR_SEGMENTS.length - 1, session.current_segment));
-  const segment = DEFAULT_WEBINAR_SEGMENTS[index];
-  if (index >= DEFAULT_WEBINAR_SEGMENTS.length - 1) return session;
+  if (session.status !== 'live' || !presenterAutoAdvances(presenterOf(session)) || !session.segment_started_at) return session;
+  const slides = await sessionSlides(session);
+  const index = Math.max(0, Math.min(slides.length - 1, session.current_segment));
+  const segment = slides[index]!;
+  if (index >= slides.length - 1) return session;
   const started = new Date(session.segment_started_at).getTime();
   if (!Number.isFinite(started)) return session;
   if (Date.now() - started < segment.durationSeconds * 1000) return session;
@@ -455,7 +527,9 @@ async function maybeAdvance(session: WebinarSessionRow): Promise<WebinarSessionR
 }
 
 async function publicSnapshot(session: WebinarSessionRow) {
-  const current = Math.max(0, Math.min(DEFAULT_WEBINAR_SEGMENTS.length - 1, session.current_segment));
+  const catalog = await getCatalogById(session.webinar_id);
+  const slides = Array.isArray(catalog?.slides) && catalog.slides.length > 0 ? catalog.slides : DEFAULT_WEBINAR_SEGMENTS;
+  const current = Math.max(0, Math.min(slides.length - 1, session.current_segment));
   const attendeeCountResult = await db.execute(sql`
     SELECT count(*)::int AS count
     FROM webinar_attendees
@@ -488,14 +562,23 @@ async function publicSnapshot(session: WebinarSessionRow) {
       mode: session.mode,
       status: session.status,
       autonomous: session.autonomous,
+      presenterState: presenterOf(session),
       currentSegment: current,
       startedAt: session.started_at,
+      scheduledAt: session.scheduled_at,
       ctaLabel: session.cta_label,
       ctaUrl: session.cta_url,
+      webinarSlug: catalog?.slug ?? null,
+      topic: catalog?.topic ?? null,
+      hostAvatar: catalog?.host_avatar ?? null,
     },
-    currentSegment: DEFAULT_WEBINAR_SEGMENTS[current],
-    segments: DEFAULT_WEBINAR_SEGMENTS.map(({ narration, ...segment }) => segment),
-    attendeeCount,
+    currentSegment: slides[current],
+    segments: slides.map(({ narration, ...segment }) => segment),
+    engagementPrompt: engagementPromptFor(slides[current], presenterOf(session)),
+    qualifyingQuestions: catalog?.qualifying_questions ?? [],
+    // Honest attendance: numeric count hidden below threshold, never inflated.
+    attendance: attendanceDisplay(attendeeCount),
+    attendeeCount: attendanceDisplay(attendeeCount).count,
     questions: rows<QuestionRow>(questionResult).map((q) => ({
       id: q.id,
       question: q.question,
@@ -529,9 +612,7 @@ export function createPublicWebinarRouter() {
       let session = await getSessionBySlug(String(req.params.slug));
       if (!session) return res.status(404).json({ error: 'Webinar not found' });
       session = await maybeAdvance(session);
-      prewarmSegmentAudio(
-        Math.max(0, Math.min(DEFAULT_WEBINAR_SEGMENTS.length - 1, session.current_segment)),
-      );
+      prewarmSegmentAudio(Math.max(0, session.current_segment));
       return res.json(await publicSnapshot(session));
     } catch (error) {
       console.error('[webinar] public state failed', error);
@@ -543,7 +624,7 @@ export function createPublicWebinarRouter() {
     try {
       const session = await getSessionBySlug(slug);
       if (!session) return res.status(404).json({ error: 'Webinar not found' });
-      const segment = DEFAULT_WEBINAR_SEGMENTS.find((item) => item.id === segmentId);
+      const segment = (await sessionSlides(session)).find((item) => item.id === segmentId);
       if (!segment) return res.status(404).json({ error: 'Segment not found' });
       const audio = await ensureSegmentAudio(segment);
       res.setHeader('Content-Type', 'audio/wav');
@@ -653,6 +734,24 @@ export function createPublicWebinarRouter() {
       RETURNING id
     `);
     const id = rows<{ id: string }>(result)[0]?.id ?? attendeeId;
+    try {
+      const contactId = await findOrCreateContact(db as never, email.toLowerCase(), {
+        name, organizationName: company || null, source: 'webinar',
+      });
+      await db.execute(sql`
+        UPDATE webinar_attendees SET contact_id = ${contactId} WHERE id = ${id}
+      `);
+      await db.execute(sql`
+        INSERT INTO contact_timeline
+          (organization_id, contact_id, channel, direction, actor_type, actor_name, event_kind, subject, body_text, metadata)
+        VALUES
+          (${CRM_ORGANIZATION_ID}, ${contactId}::uuid, 'webinar', 'inbound', 'system', 'Webinar Director',
+           'webinar_joined', ${session.title}, ${`Joined webinar "${session.title}"`},
+           ${JSON.stringify({ sessionId: session.id, attendeeId: id })}::jsonb)
+      `);
+    } catch (error) {
+      console.warn('[webinar] CRM contact link failed:', error instanceof Error ? error.message : String(error));
+    }
     await recordEvent(session.id, 'attendee_joined', session.current_segment, { attendeeId: id });
     return res.json({ attendeeId: id, snapshot: await publicSnapshot(session) });
   });
@@ -699,6 +798,39 @@ export function createPublicWebinarRouter() {
     return res.json({ ok: true });
   });
 
+  router.post('/:slug/qualifying', async (req, res) => {
+    const attendeeId = String(req.body?.attendeeId ?? '');
+    const answers = (req.body?.answers ?? {}) as Record<string, string>;
+    const session = await getSessionBySlug(String(req.params.slug));
+    if (!session || !attendeeId) return res.status(400).json({ error: 'Invalid session' });
+    const catalog = await getCatalogById(session.webinar_id);
+    const questions = catalog?.qualifying_questions ?? [];
+    const clean: Record<string, string> = {};
+    for (const q of questions) {
+      const value = String(answers[q.id] ?? '').trim().slice(0, 500);
+      if (!value) continue;
+      clean[q.id] = value;
+      await db.execute(sql`
+        INSERT INTO webinar_qualifying_answers (id, session_id, attendee_id, question_id, answer)
+        VALUES (${randomUUID()}, ${session.id}, ${attendeeId}, ${q.id}, ${value})
+        ON CONFLICT (session_id, attendee_id, question_id)
+        DO UPDATE SET answer = EXCLUDED.answer, updated_at = now()
+      `);
+    }
+    const score = scoreQualifyingAnswers(questions, clean);
+    await db.execute(sql`
+      UPDATE webinar_attendees
+      SET engagement_score = engagement_score + ${score.answered * 5 + score.intentSignals * 10}, last_seen_at = now()
+      WHERE id = ${attendeeId} AND session_id = ${session.id}
+    `);
+    const slides = await sessionSlides(session);
+    const recommendation = recommendSlide(slides, clean, questions, session.current_segment);
+    await recordEvent(session.id, 'qualifying_answered', session.current_segment, {
+      attendeeId, ...score, recommendation,
+    });
+    return res.json({ ok: true, ...score, recommendation });
+  });
+
   router.post('/:slug/question', async (req, res) => {
     const parsed = questionSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
@@ -716,10 +848,22 @@ export function createPublicWebinarRouter() {
     `);
 
     let answer = '';
+    const catalog = await getCatalogById(session.webinar_id);
+    const knowledgeDocs = catalog?.knowledge_docs ?? [];
+    const hits = retrieveKnowledge(knowledgeDocs, parsed.data.question);
+    if (knowledgeDocs.length > 0 && hits.length === 0) {
+      // Knowledge pack exists but nothing grounds this question: defer, never guess.
+      answer = groundedFallbackAnswer(hits);
+    }
     try {
-      const segment = DEFAULT_WEBINAR_SEGMENTS[Math.max(0, Math.min(DEFAULT_WEBINAR_SEGMENTS.length - 1, session.current_segment))];
+      if (!answer) {
+      const slides = await sessionSlides(session);
+      const segment = slides[Math.max(0, Math.min(slides.length - 1, session.current_segment))]!;
+      const grounding = hits.length > 0
+        ? `\n\nGround your answer ONLY in these knowledge docs and cite the doc title:\n${hits.map((h) => `[${h.doc.title}] ${h.doc.body.slice(0, 2000)}`).join('\n')}`
+        : '';
       const messages: LLMMessage[] = [
-        { role: 'system', content: webinarQaPrompt },
+        { role: 'system', content: webinarQaPrompt + grounding },
         {
           role: 'user',
           content: `Current webinar section: "${segment.title}". Audience question: ${parsed.data.question}`,
@@ -731,9 +875,12 @@ export function createPublicWebinarRouter() {
         conversationId: `webinar-${session.id}-${questionId}`,
       });
       answer = response.content.trim();
+      }
     } catch (error) {
       console.warn('[webinar] AI answer failed:', error instanceof Error ? error.message : String(error));
-      answer = "I captured that question, but the live answer engine is temporarily unavailable. Matthew can take it live, and the question is saved for follow-up.";
+      answer = hits.length > 0
+        ? groundedFallbackAnswer(hits)
+        : "I captured that question, but the live answer engine is temporarily unavailable. Matthew can take it live, and the question is saved for follow-up.";
     }
 
     await db.execute(sql`
@@ -751,6 +898,72 @@ export function createPublicWebinarRouter() {
 export function createWebinarAdminRouter(ceo: ApexCEO) {
   const router = Router();
 
+  router.get('/catalog', async (_req, res) => {
+    const result = await db.execute(sql`
+      SELECT * FROM webinars ORDER BY status = 'archived', title ASC LIMIT 100
+    `);
+    return res.json({ webinars: rows<WebinarCatalogRow>(result) });
+  });
+
+  router.post('/catalog', async (req, res) => {
+    const parsed = catalogSchema.safeParse(req.body ?? {});
+    if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+    let entry;
+    try {
+      entry = normalizeWebinarCatalog(parsed.data as never);
+    } catch (error) {
+      return res.status(400).json({ error: error instanceof Error ? error.message : 'Invalid webinar' });
+    }
+    const id = randomUUID();
+    try {
+      await db.execute(sql`
+        INSERT INTO webinars
+          (id, slug, title, topic, description, host_name, host_avatar, avatar_provider, mode,
+           cta_label, cta_url, slides, knowledge_docs, qualifying_questions, status)
+        VALUES
+          (${id}, ${entry.slug}, ${entry.title}, ${entry.topic}, ${entry.description}, ${entry.hostName},
+           ${entry.hostAvatar}, ${entry.avatarProvider}, ${entry.mode}, ${entry.ctaLabel}, ${entry.ctaUrl},
+           ${JSON.stringify(entry.slides)}::jsonb, ${JSON.stringify(entry.knowledgeDocs)}::jsonb,
+           ${JSON.stringify(entry.qualifyingQuestions)}::jsonb, ${entry.status})
+      `);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (/unique|duplicate/i.test(message)) return res.status(409).json({ error: 'A webinar with that slug already exists' });
+      throw error;
+    }
+    return res.status(201).json({ webinar: await getCatalogById(id) });
+  });
+
+  router.patch('/catalog/:id', async (req, res) => {
+    const existing = await getCatalogById(String(req.params.id));
+    if (!existing) return res.status(404).json({ error: 'Webinar not found' });
+    const parsed = catalogSchema.partial().safeParse(req.body ?? {});
+    if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+    const entry = normalizeWebinarCatalog({
+      slug: existing.slug, title: existing.title, topic: existing.topic,
+      description: existing.description, hostName: existing.host_name,
+      hostAvatar: existing.host_avatar, avatarProvider: existing.avatar_provider,
+      mode: existing.mode as 'autonomous' | 'cohost', ctaLabel: existing.cta_label,
+      ctaUrl: existing.cta_url, slides: existing.slides,
+      knowledgeDocs: existing.knowledge_docs, qualifyingQuestions: existing.qualifying_questions,
+      status: existing.status as 'draft' | 'active' | 'archived',
+      ...parsed.data,
+    } as never);
+    await db.execute(sql`
+      UPDATE webinars SET
+        slug = ${entry.slug}, title = ${entry.title}, topic = ${entry.topic},
+        description = ${entry.description}, host_name = ${entry.hostName},
+        host_avatar = ${entry.hostAvatar}, avatar_provider = ${entry.avatarProvider},
+        mode = ${entry.mode}, cta_label = ${entry.ctaLabel}, cta_url = ${entry.ctaUrl},
+        slides = ${JSON.stringify(entry.slides)}::jsonb,
+        knowledge_docs = ${JSON.stringify(entry.knowledgeDocs)}::jsonb,
+        qualifying_questions = ${JSON.stringify(entry.qualifyingQuestions)}::jsonb,
+        status = ${entry.status}, updated_at = now()
+      WHERE id = ${existing.id}
+    `);
+    return res.json({ webinar: await getCatalogById(existing.id) });
+  });
+
   router.get('/sessions', async (_req, res) => {
     const result = await db.execute(sql`
       SELECT
@@ -767,25 +980,34 @@ export function createWebinarAdminRouter(ceo: ApexCEO) {
   router.post('/sessions', async (req, res) => {
     const parsed = createSchema.safeParse(req.body ?? {});
     if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
-    const title = parsed.data.title ?? 'The AI Workforce: APEX + BuildMyBot Live';
+    const catalog = parsed.data.webinarId
+      ? await getCatalogById(parsed.data.webinarId)
+      : await getCatalogById('webinar-catalog-apex-buildmybot');
+    if (parsed.data.webinarId && !catalog) return res.status(404).json({ error: 'Catalog webinar not found' });
+    const title = parsed.data.title ?? catalog?.title ?? 'The AI Workforce: APEX + BuildMyBot Live';
+    const mode = parsed.data.mode ?? (catalog?.mode === 'cohost' ? 'cohost' : 'autonomous');
     const id = randomUUID();
     const slug = slugify(title);
     await db.execute(sql`
       INSERT INTO webinar_sessions
-        (id, slug, title, description, host_name, mode, status, autonomous, current_segment, cta_label, cta_url)
+        (id, slug, title, description, host_name, mode, status, autonomous, current_segment, cta_label, cta_url,
+         webinar_id, scheduled_at, presenter_state)
       VALUES
         (
           ${id},
           ${slug},
           ${title},
-          ${parsed.data.description ?? 'See how APEX and BuildMyBot work together as an AI workforce for prospecting, customer conversations, follow-up, and revenue operations.'},
-          'Don',
-          ${parsed.data.mode ?? 'autonomous'},
+          ${parsed.data.description ?? catalog?.description ?? 'See how APEX and BuildMyBot work together as an AI workforce for prospecting, customer conversations, follow-up, and revenue operations.'},
+          ${catalog?.host_name ?? 'Don'},
+          ${mode},
           'draft',
-          ${(parsed.data.mode ?? 'autonomous') === 'autonomous'},
+          ${mode === 'autonomous'},
           0,
-          ${parsed.data.ctaLabel ?? 'Explore BuildMyBot.app'},
-          ${parsed.data.ctaUrl ?? 'https://buildmybot.app'}
+          ${parsed.data.ctaLabel ?? catalog?.cta_label ?? 'Explore BuildMyBot.app'},
+          ${parsed.data.ctaUrl ?? catalog?.cta_url ?? 'https://buildmybot.app'},
+          ${catalog?.id ?? null},
+          ${parsed.data.scheduledAt ?? null},
+          ${mode === 'autonomous' ? 'autonomous' : 'host_led'}
         )
     `);
     await recordEvent(id, 'session_created', 0, {});
@@ -809,11 +1031,19 @@ export function createWebinarAdminRouter(ceo: ApexCEO) {
     `);
     const attendees = rows<{ name: string; engagement_score: number } & Record<string, unknown>>(attendeeResult);
     const questions = rows<{ status: string } & Record<string, unknown>>(questionResult);
+    const catalog = await getCatalogById(session.webinar_id);
+    const qualifyingResult = await db.execute(sql`
+      SELECT attendee_id, question_id, answer, updated_at
+      FROM webinar_qualifying_answers WHERE session_id = ${session.id}
+      ORDER BY updated_at ASC
+    `);
     return res.json({
       session,
-      segments: DEFAULT_WEBINAR_SEGMENTS,
+      catalog,
+      segments: await sessionSlides(session),
       attendees,
       questions,
+      qualifyingAnswers: rows<Record<string, unknown>>(qualifyingResult),
       producer: buildWebinarProducerCue(session, attendees, questions),
     });
   });
@@ -866,8 +1096,14 @@ export function createWebinarAdminRouter(ceo: ApexCEO) {
 
   router.post('/:id/segment', async (req, res) => {
     const id = String(req.params.id);
-    const requested = Number(req.body?.segment);
-    if (!Number.isInteger(requested) || requested < 0 || requested >= DEFAULT_WEBINAR_SEGMENTS.length) {
+    const existing = await getSessionById(id);
+    if (!existing) return res.status(404).json({ error: 'Webinar not found' });
+    const slides = await sessionSlides(existing);
+    const action = req.body?.action;
+    const requested = action === 'next' || action === 'previous'
+      ? nextSlideIndex(existing.current_segment, slides.length, action)
+      : Number(req.body?.segment);
+    if (!Number.isInteger(requested) || requested < 0 || requested >= slides.length) {
       return res.status(400).json({ error: 'Invalid segment' });
     }
     await db.execute(sql`
@@ -886,11 +1122,74 @@ export function createWebinarAdminRouter(ceo: ApexCEO) {
     const autonomous = Boolean(req.body?.autonomous);
     const mode = autonomous ? 'autonomous' : 'cohost';
     await db.execute(sql`
-      UPDATE webinar_sessions SET autonomous = ${autonomous}, mode = ${mode}, updated_at = now() WHERE id = ${id}
+      UPDATE webinar_sessions
+      SET autonomous = ${autonomous}, mode = ${mode},
+          presenter_state = ${autonomous ? 'autonomous' : 'host_led'}, updated_at = now()
+      WHERE id = ${id}
     `);
     const session = await getSessionById(id);
     if (!session) return res.status(404).json({ error: 'Webinar not found' });
     return res.json({ session });
+  });
+
+  // Co-host handoff: host_led <-> avatar_led, autonomous, ended (terminal).
+  router.post('/:id/presenter', async (req, res) => {
+    const session = await getSessionById(String(req.params.id));
+    if (!session) return res.status(404).json({ error: 'Webinar not found' });
+    const action = String(req.body?.action ?? '') as PresenterAction;
+    let next: PresenterState;
+    try {
+      next = transitionPresenter(presenterOf(session), action);
+    } catch (error) {
+      return res.status(409).json({ error: error instanceof Error ? error.message : 'Invalid transition' });
+    }
+    await db.execute(sql`
+      UPDATE webinar_sessions
+      SET presenter_state = ${next},
+          autonomous = ${next === 'autonomous'},
+          mode = ${next === 'autonomous' ? 'autonomous' : 'cohost'},
+          segment_started_at = CASE WHEN ${presenterAutoAdvances(next)} THEN now() ELSE segment_started_at END,
+          updated_at = now()
+      WHERE id = ${session.id}
+    `);
+    await recordEvent(session.id, 'presenter_changed', session.current_segment, { action, presenterState: next });
+    return res.json({ session: await getSessionById(session.id), presenterState: next });
+  });
+
+  // Post-webinar follow-up enrollment seam into the Phase 3 newsroom drip.
+  // Approval-gated: enrollments wait; process-due stages into Pending Sends.
+  // Nothing sends from here.
+  router.post('/:id/followup-enroll', async (req, res) => {
+    const session = await getSessionById(String(req.params.id));
+    if (!session) return res.status(404).json({ error: 'Webinar not found' });
+    const sequenceId = req.body?.sequenceId ? String(req.body.sequenceId) : null;
+    const attendeeResult = await db.execute(sql`
+      SELECT id, contact_id FROM webinar_attendees
+      WHERE session_id = ${session.id} AND contact_id IS NOT NULL
+      ORDER BY engagement_score DESC LIMIT 200
+    `);
+    const attendees = rows<{ id: string; contact_id: string }>(attendeeResult);
+    let enrolled = 0;
+    for (const attendee of attendees) {
+      const existing = await db.execute(sql`
+        SELECT id FROM newsroom_drip_enrollments
+        WHERE story_id = ${`webinar:${session.id}`} AND contact_id = ${attendee.contact_id}
+        LIMIT 1
+      `);
+      if (rows(existing).length > 0) continue;
+      await db.execute(sql`
+        INSERT INTO newsroom_drip_enrollments
+          (id, story_id, sequence_id, contact_id, status, step_index, steps, templates, next_at)
+        VALUES
+          (${randomUUID()}, ${`webinar:${session.id}`}, ${sequenceId}, ${attendee.contact_id},
+           'waiting', 0,
+           '[{"channel":"sms","delayDays":0},{"channel":"email","delayDays":2},{"channel":"phone","delayDays":5}]'::jsonb,
+           '{}'::jsonb, now())
+      `);
+      enrolled += 1;
+    }
+    await recordEvent(session.id, 'followup_enrolled', session.current_segment, { enrolled, sequenceId });
+    return res.json({ ok: true, enrolled, eligible: attendees.length, approvalGated: true });
   });
 
   router.post('/:id/message', async (req, res) => {

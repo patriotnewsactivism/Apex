@@ -270,3 +270,49 @@ jobs only):
 Not done / not claimed: no prod deploy, no real send/call proven,
 engagement write-back is read-side (inbound timeline + reply-stop);
 opens/call-outcome attribution to pipeline is Phase 6 reporting.
+
+## Phase 4 status (Dec. 5, 2026 — built in PR, not merged, not deployed)
+
+Stacked on Phase 3 (Newsroom hub). What was built against the Phase 4
+acceptance criteria (create a second webinar without code changes;
+co-host handoff works; attendee becomes contact with timeline entry):
+
+- **Catalog as data** (`webinars` table + `packages/core/src/webinar-platform.ts`):
+  topic, host avatar, avatar provider, mode, slides, knowledge docs,
+  qualifying questions, offer/CTA are catalog fields. Admin CRUD
+  (`GET/POST /webinar/admin/catalog`, `PATCH /webinar/admin/catalog/:id`);
+  sessions created from a catalog entry inherit its deck/knowledge/
+  qualifying/CTA and can be scheduled (`scheduled_at`). The existing
+  APEX + BuildMyBot webinar is seeded as the first catalog entry with
+  qualifying questions and a product-brief knowledge doc; no other
+  topics invented as live — topics/hosts per topic remain Matthew's call.
+- **Co-host handoff state machine**: presenter_state
+  host_led <-> avatar_led, autonomous, ended (terminal).
+  `POST /webinar/admin/:id/presenter` validates transitions; avatar-led
+  and autonomous auto-advance slides, host-led does not. Director UI
+  has Hand to avatar / Take back controls and a catalog picker.
+- **Slides**: catalog deck drives room, audio, segment advance
+  (next/previous/direct), engagement prompts, and a recommendation
+  from qualifying answers (tag match). Legacy sessions keep the
+  built-in default deck.
+- **Knowledge grounding**: Q&A retrieves from the webinar's knowledge
+  docs, grounds the LLM prompt with citations, falls back to a cited
+  excerpt, and defers instead of guessing when nothing matches.
+- **Qualifying flow**: room asks catalog qualifying questions, answers
+  stored per attendee, intent scored into engagement, recommendation
+  returned. Join creates/links a CRM contact and writes a timeline
+  entry (best-effort; join never blocks on CRM).
+- **Honest attendance**: numeric count hidden below 10 ("Live now"),
+  real count only at/above threshold. Never inflated, no fake scarcity.
+- **Follow-up seam**: `POST /webinar/admin/:id/followup-enroll` enrolls
+  attendees with CRM contacts into the Phase 3 newsroom drip
+  (approval-gated waiting enrollments; nothing sends).
+- Tests: 10 new (catalog normalization, attendance rule, co-host
+  machine, slide advance/recommendation, grounding deferral, qualifying
+  flow) + existing webinar suite. Core/api-server/dashboard/db
+  typecheck clean.
+
+Not done / not claimed: no prod deploy, no live avatar handoff proven
+with Anam/Tavus in a real room, voice Q&A remains the existing avatar
+conversation seam, webinar topics/hosts beyond the seeded entry are
+Matthew's decision.

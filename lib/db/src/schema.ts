@@ -1487,3 +1487,42 @@ export type SendJobRecipientRow = typeof sendJobRecipients.$inferSelect;
 export type SendSafeguardEventRow = typeof sendSafeguardEvents.$inferSelect;
 export type OperatorSendCodeRow = typeof operatorSendCode.$inferSelect;
 export type OperatorDashboardSessionRow = typeof operatorDashboardSessions.$inferSelect;
+
+// Webinar platform (overhaul Phase 4): catalog entries are data — topic,
+// host avatar, slides, knowledge docs, qualifying questions, offer/CTA —
+// so a second webinar needs no code change. Sessions reference a catalog
+// entry; legacy sessions with no webinar_id keep the default segments.
+export const webinars = pgTable('webinars', {
+  id: text('id').primaryKey(),
+  slug: text('slug').notNull().unique(),
+  title: text('title').notNull(),
+  topic: text('topic').notNull().default(''),
+  description: text('description').notNull().default(''),
+  hostName: text('host_name').notNull().default('Don'),
+  hostAvatar: text('host_avatar').notNull().default(''),
+  avatarProvider: text('avatar_provider').notNull().default('anam'),
+  mode: text('mode').notNull().default('autonomous'), // autonomous | cohost
+  ctaLabel: text('cta_label').notNull().default('Learn more'),
+  ctaUrl: text('cta_url').notNull().default(''),
+  slides: jsonb('slides').$type<Array<Record<string, unknown>>>().notNull().default([]),
+  knowledgeDocs: jsonb('knowledge_docs').$type<Array<Record<string, unknown>>>().notNull().default([]),
+  qualifyingQuestions: jsonb('qualifying_questions').$type<Array<Record<string, unknown>>>().notNull().default([]),
+  status: text('status').notNull().default('active'), // draft | active | archived
+  createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+});
+
+export const webinarQualifyingAnswers = pgTable('webinar_qualifying_answers', {
+  id: text('id').primaryKey(),
+  sessionId: text('session_id').notNull(),
+  attendeeId: text('attendee_id').notNull(),
+  questionId: text('question_id').notNull(),
+  answer: text('answer').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+}, (table) => ({
+  sessionAttendeeIdx: index('webinar_qualifying_answers_session_idx').on(table.sessionId, table.attendeeId),
+}));
+
+export type WebinarRow = typeof webinars.$inferSelect;
+export type WebinarQualifyingAnswerRow = typeof webinarQualifyingAnswers.$inferSelect;
