@@ -316,3 +316,49 @@ Not done / not claimed: no prod deploy, no live avatar handoff proven
 with Anam/Tavus in a real room, voice Q&A remains the existing avatar
 conversation seam, webinar topics/hosts beyond the seeded entry are
 Matthew's decision.
+
+## Phase 5 status (Dec. 5, 2026 — built in PR, not merged, not deployed)
+
+Stacked on Phase 4 (PR #419). What was built against the Phase 5
+acceptance criteria (dashboard shows yesterday's output + cost per agent;
+zero-output runs listed with reason):
+
+- **Per-run output ledger** (`agent_run_outputs` +
+  `packages/core/src/workforce-accountability.ts`): objective, module,
+  artifact type/ref or metric, cost route (free/BYOK/paid classified from
+  provider/model), tokens, cost micros. Artifact claimed without a
+  reference is flagged; finished tasks with no output row and no result
+  artifacts are listed as zero-output with reason.
+- **Auto-pause/backoff**: 3+ consecutive zero-output runs pause the agent
+  (15m doubling, capped 24h) instead of burning; surfaced in the panel.
+- **Module budgets**: paid route fails closed at per-module daily cap
+  (`APEX_MODULE_BUDGET_<MODULE>_MICROS`); free/BYOK always allowed.
+  Existing seven-route free-first routing and daily spend cap unchanged.
+- **Workforce view**: Agent Network now carries output accountability —
+  tiers, yesterday + today outputs and paid burn per agent, counters by
+  artifact type (leads qualified, PRs, commits, content — real artifacts
+  only), output-per-dollar, last artifact, zero-output task list, and a
+  human-readable activity feed (raw LogStream remains drill-down).
+  `GET /api/workforce/overview|activity`, `POST /api/workforce/outputs`.
+- **Delegation ledger** (`agent_delegations`): parent/child task,
+  from/to agent, acceptance check required; completion requires artifact
+  evidence, not a claim. `POST/GET /api/workforce/delegations`,
+  `POST /api/workforce/delegations/:id/complete`.
+- **Practice pitch**: one-click path already existed
+  (`POST /sales-ops/rehearsal/lead/:id`, operator phone only). Phase 5
+  adds the exact-campaign simulation plan
+  (`GET /api/workforce/practice-pitch/lead/:id/plan`: opening line from
+  the lead's outreach angle, qualifying questions, objection drills,
+  guardrails, scorecard) and scorecard storage
+  (`POST /api/workforce/practice-pitch/:runId/scorecard`). Plan never
+  dials, never includes the lead's number, explicit click remains the
+  only authorization, no auto-dial. No real call was placed in this phase.
+- Tests: 10 new (cost-route classification, zero-output flagging,
+  summary/auto-pause, module budget fail-closed, delegation evidence,
+  tiers/activity, practice-pitch guardrails/scorecard). Core/api-server/
+  dashboard/db typecheck clean; dashboard build passes.
+
+Not done / not claimed: no prod deploy, no live practice-pitch call
+proven, output recording is an API seam (agent runtime does not yet
+auto-write a row per run — zero-output task detection covers finished
+tasks meanwhile), module budget caps need Matthew's numbers per module.
