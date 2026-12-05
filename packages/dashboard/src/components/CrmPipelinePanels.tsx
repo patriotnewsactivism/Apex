@@ -278,13 +278,13 @@ export function DealsPipelinePanel({ onOpenCompany }: { onOpenCompany?: (company
   );
 }
 
-export function CompaniesPanel() {
+export function CompaniesPanel({ initialCompanyId }: { initialCompanyId?: string } = {}) {
   const [query, setQuery] = useState('');
   const [industry, setIndustry] = useState('');
   const [sort, setSort] = useState('name');
   const [offset, setOffset] = useState(0);
   const pageSize = 50;
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(initialCompanyId ?? null);
 
   const list = useQuery({
     queryKey: ['crm-companies', query, industry, sort, offset],

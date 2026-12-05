@@ -27,10 +27,10 @@ function contactName(row: { firstName: string | null; lastName: string | null; o
   return person || row.organizationName || row.email || 'Unnamed contact';
 }
 
-export function ContactsPanel() {
+export function ContactsPanel({ initialContactId }: { initialContactId?: string } = {}) {
   const queryClient = useQueryClient();
   const [filters, setFilters] = useState<CrmContactFilters>({});
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(initialContactId ?? null);
   const [openTimeline, setOpenTimeline] = useState<string | null>(null);
   const [dncReason, setDncReason] = useState('');
   const [attachTo, setAttachTo] = useState<Record<string, string>>({});
@@ -278,6 +278,8 @@ export function ContactsPanel() {
 
         <div className="glass-card" style={{ flex: '2 1 320px', minWidth: 0, padding: 16 }}>
           {!selectedId && <div style={wrap}>Select a contact to see the profile, timeline, and meetings.</div>}
+          {selectedId && detail.isPending && <p role="status">Loading contact…</p>}
+          {selectedId && detail.isError && <p role="status">Contact unavailable. <button type="button" onClick={() => void detail.refetch()}>Retry</button></p>}
           {detail.data && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0 }}>
               <div style={wrap}>

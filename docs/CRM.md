@@ -99,3 +99,11 @@ Both import and backfill refuse Railway, Supabase, and any non-local host. Do no
 ## Agent tools
 
 `crm_search_contacts`, `crm_get_contact`, and `crm_get_timeline` are read-only. There is no tool that clears do-not-contact or merges contacts, and the HTTP routes for both refuse a caller without an operator dashboard session.
+
+## Atlas CRM workspace
+
+In the signed-in APEX dashboard use **CRM → Atlas CRM**. This is an overview of the native APEX CRM, not a second database or a copy of an external Atlas account. It shows contact and company totals, open deals and total open value, today's due follow-ups (including overdue items), and the real deal-stage counts and values. Unassigned deals stay visible.
+
+The review queue lists up to five open deals missing a next step, preferring the nearest expected closes. **Add next step** updates that existing deal and uses its normal audit and contact timeline path. **Open contact** opens that contact's stored profile and timeline. The remaining CRM views, permissions, provider safeguards and audit paths are unchanged. Atlas CRM does not send or enroll anyone. An external Atlas import continues to be a preview-only API and is not required for this workflow.
+
+Local verification: `node --experimental-strip-types --test packages/dashboard/tests/atlas-crm.test.mjs`, then `pnpm --filter @workspace/dashboard typecheck` and `pnpm --filter @workspace/dashboard build`.

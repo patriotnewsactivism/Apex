@@ -53,6 +53,9 @@ jobs:
       - name: Typecheck production runtime
         run: pnpm run typecheck:production
 
+      - name: Test dashboard logic
+        run: pnpm --filter @workspace/dashboard test
+
       - name: Run deterministic agent guards
         run: |
           pnpm --filter @workspace/core exec tsx "$GITHUB_WORKSPACE/scripts/verify-provider-routing.ts"
