@@ -71,6 +71,7 @@ import { createPhoneLinesRouter } from './routes/phone-lines.js';
 import { createSalesFloorRouter } from './routes/sales-floor.js';
 import { createPublicWebinarRouter, createWebinarAdminRouter } from './routes/webinars.js';
 import { createWorkforceRouter } from './routes/workforce.js';
+import { createReportingIntegrationsRouter } from './routes/reporting-integrations.js';
 import { createQwenVideoRouter } from './routes/qwen-video.js';
 import { requireAdminAuth } from './middleware/auth.js';
 import { DeepgramVoiceSession } from './telnyx-deepgram-agent.js';
@@ -684,6 +685,7 @@ async function main() {
   app.use('/api/call-bridge', createCallBridgeRouter());
   app.use('/api/webinar/admin', createWebinarAdminRouter(ceo));
   app.use('/api/workforce', createWorkforceRouter());
+  app.use('/api/reporting-integrations', createReportingIntegrationsRouter());
 
   // Token spend observability (token-ledger.ts). Before this, "are we about to
   // run out of tokens?" could only be answered by reading provider error logs

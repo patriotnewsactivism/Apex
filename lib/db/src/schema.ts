@@ -1588,3 +1588,43 @@ export const practicePitchRuns = pgTable('practice_pitch_runs', {
 export type AgentRunOutputRow = typeof agentRunOutputs.$inferSelect;
 export type AgentDelegationRow = typeof agentDelegations.$inferSelect;
 export type PracticePitchRunRow = typeof practicePitchRuns.$inferSelect;
+
+// Reporting + integrations (overhaul Phase 6): generic webhook delivery
+// audit/retry ledger and explainable automation run log. Inbound provider
+// events keep using provider_events (unique provider+event id); these tables
+// record outbound deliveries and automation evaluations.
+export const webhookDeliveries = pgTable('webhook_deliveries', {
+  id: text('id').primaryKey(),
+  direction: text('direction').notNull().default('outbound'), // outbound | inbound
+  provider: text('provider').notNull().default('generic'),
+  eventType: text('event_type').notNull(),
+  targetUrl: text('target_url'),
+  status: text('status').notNull().default('queued'), // queued | delivered | retry_scheduled | failed | received | rejected_signature
+  attempt: integer('attempt').notNull().default(0),
+  nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true, mode: 'date' }),
+  signatureValid: boolean('signature_valid'),
+  payload: jsonb('payload').$type<Record<string, unknown>>().notNull().default({}),
+  lastError: text('last_error'),
+  createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+}, (table) => ({
+  statusIdx: index('webhook_deliveries_status_idx').on(table.status, table.nextAttemptAt),
+}));
+
+export const automationRuns = pgTable('automation_runs', {
+  id: text('id').primaryKey(),
+  automationId: text('automation_id').notNull(),
+  automationName: text('automation_name'),
+  trigger: text('trigger'),
+  mode: text('mode').notNull().default('dry_run'), // dry_run | live
+  matched: integer('matched').notNull().default(0),
+  total: integer('total').notNull().default(0),
+  outcome: text('outcome'),
+  detail: jsonb('detail').$type<Record<string, unknown>>().notNull().default({}),
+  createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+}, (table) => ({
+  automationIdx: index('automation_runs_automation_idx').on(table.automationId, table.createdAt),
+}));
+
+export type WebhookDeliveryRow = typeof webhookDeliveries.$inferSelect;
+export type AutomationRunRow = typeof automationRuns.$inferSelect;
