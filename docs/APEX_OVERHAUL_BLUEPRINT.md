@@ -1,0 +1,178 @@
+# APEX Overhaul Blueprint — Autonomous Workforce as AI Operating System
+
+Matthew's directive, Dec. 5, 2026. Audit base: `origin/main` 844a5a8
+("Add Newsroom dissemination feature (#415)"), the production build.
+Nothing in this blueprint is deployed by writing it; phases land as
+reviewed PRs.
+
+## Vision
+
+APEX is the brains and powerhouse behind any business or app: a full
+corporate workforce (CEO → CTO/COO tiers → researchers, sales,
+front/back-end developers, marketing, social) that can run any
+repository or business, delegates properly, produces measurable output
+from every agent, and burns extremely little — free credits and
+subscriptions first, paid resources last.
+
+## Audit: what is real, stub, or broken (Dec. 5, 2026)
+
+### Real and working in code
+- **Workforce**: 13 standing agents (CEO, CTO, COO, Lead Developer,
+  QA Director, specialists) plus a virtual specialist department layer
+  routed through standing roles (`packages/agents`, `packages/core/src/specialists`).
+  Agent Network panel exists (175 lines).
+- **Cost routing**: seven-route LLM chain, free OpenRouter/BYOK pools
+  first, metered fallback last, daily spend cap fail-closed
+  (`packages/core/src/llm-client.ts`, `model-routing.ts`). Spend/burn
+  panel exists. This already matches "free first"; the gap is output
+  accountability per run, not routing.
+- **CRM contact book**: revenue-ops tables (companies, contacts,
+  consent, suppressions, sequences, interactions, timeline append-only,
+  pipeline_stages + sales_opportunities, reporting, integrations).
+  Contacts/Companies/Pipeline/Reporting/Integrations panels and routes
+  all exist (`packages/core/src/crm/*`, `routes/crm.ts`).
+- **Newsroom** (new, #415): stories + disseminations tables; one story
+  staged to email/SMS/call through the send safeguard (operator
+  confirms twice in Pending Sends, code at 5+/24h); social is prepared
+  copy only, honestly labeled. Audience filter is tag/state/lifecycle.
+- **Webinar**: sessions/attendees/questions/engagement, Anam + Tavus
+  hosts, autonomous + director modes, text Q&A, voice. But segments
+  are one hardcoded topic (APEX + BuildMyBot) in
+  `DEFAULT_WEBINAR_SEGMENTS`; there is no webinar catalog.
+- **Comms**: call bridge, Cartesia sales, Telnyx SMS, email campaigns,
+  Pending Sends safeguard, rehearsal ("Sell to me") path that dials the
+  operator's saved rehearsal phone immediately.
+- **Territories**: territory_exclusivity table, routes, availability
+  panel; lead campaigns already segment by industry × city.
+
+### Stub / thin / misleading
+- **Newsroom dissemination is broadcast, not relationship**: same copy
+  to everyone in the filter. No per-contact personalization, no
+  reference to prior discussion (contact_timeline/interactions exist
+  but Newsroom never reads them), no drip sequencing (sequences exist
+  in CRM but Newsroom doesn't enroll anyone), no article source
+  (stories are hand-typed; no feed from wtpnews.org).
+- **Pipeline confusion**: nav "Pipeline" is the deals board, but
+  `PipelinePanel.tsx` is CI/CD; leads have a separate `pipelineState`
+  lifecycle that nothing auto-advances from enrichment results, and
+  leads never become deals automatically. That is why it reads as
+  "hasn't worked since the beginning": three pipelines, no connective
+  tissue.
+- **Decision maker**: extraction from page text is strict and good
+  (`decision-maker.ts`), but there is no inference from a personal
+  email local-part, so `jane@company.com` still leaves the lead
+  "decision maker pending". `contactResearchStatus: complete` is
+  whatever the researching agent claims; nothing enforces a standard.
+- **Outreach angle**: a free-text field agents may or may not fill;
+  generic angles pass.
+- **Atlas CRM**: no reference to crm.apexwork.org anywhere in the
+  Apex repo. Whatever Atlas CRM is, it is a separate system; Apex's
+  own CRM (above) is already substantial. "Build Atlas CRM into Apex"
+  is therefore a merge/embed decision, not a build-from-zero.
+- **Activity log**: LogStream (562 lines) is a raw log tail, not a
+  relevant, human-readable activity feed. Agent Network shows
+  structure, not output.
+- **Automations**: sequences/sequence_steps exist in schema; there is
+  no explainable automations surface ("why did this fire, what happens
+  next").
+- **Reporting/integrations**: CRM reporting endpoints + panel exist;
+  integrations panel exists (provider connections, syncs, webhooks).
+  Thin on cross-module reporting (newsroom → pipeline → revenue).
+
+### Attendance count — substitution, stated plainly
+Matthew suggested inflating the live attendee number to create a
+Jones effect. **That will not be implemented**: fake attendance and
+fake scarcity ("next 2 people") are deceptive. The underlying goal —
+don't drive away a sole attendee, keep the wow factor — is met
+honestly: hide the numeric count below a threshold and show "Live now"
+without a number; show the real count only when it is genuinely
+impressive. `WebinarRoom.tsx:459` currently always shows the count.
+
+## Data model (target additions, all additive)
+
+- `contacts` stays the single person record; `companies` the single
+  business record. Leads (`researched_leads`) are pre-CRM candidates
+  that graduate into contact+company+deal; no parallel contact store.
+- Newsroom: `newsroom_stories` gains `source_url`, `topic_tags`;
+  new `newsroom_drip_enrollments` (story, contact, channel plan,
+  step, next_at, status) riding the existing sequences engine;
+  personalization reads `contact_timeline` last interaction summary.
+- Webinar: `webinars` catalog table (slug, title, topic, knowledge
+  pack ref, slide deck JSON, host avatar, CTA, mode defaults);
+  sessions reference a webinar instead of hardcoded segments.
+- Agent accountability: `agent_run_outputs` (task, agent, artifact
+  type/ref, metric, cost) — a run with no output row is flagged, not
+  celebrated.
+- Cost: existing usage/spend ledgers stay; add per-module cost
+  attribution (newsroom, webinar, lead-gen) via existing usage_ledger.
+
+## Phased roadmap
+
+### Phase 1 — Stabilization + lead pipeline truth (this PR)
+Decision-maker inference from personal email (labeled inferred, never
+overwrites verified), enforced research-status standard, unique
+outreach angle generation when missing/generic, pipelineState derived
+from enrichment. Acceptance: unit tests pin inference rejects
+(info@/sales@/role mailboxes), status standard, angle uniqueness,
+state derivation; wired into save + enrichment paths; no sends.
+
+### Phase 2 — CRM/pipeline unification (Atlas decision first)
+One Pipeline surface: leads → contact/company/deal graduation,
+drag-stage deals, searchable companies (already queryable; surface
+it), contacts/companies folded under one CRM nav. Territories:
+keep as exclusivity/availability guard on campaigns, not a sales
+surface. Acceptance: a qualified lead becomes a deal in one click;
+board reflects it; company search returns contacts+deals+timeline.
+
+### Phase 3 — Newsroom dissemination hub
+Article intake (wtpnews.org feed/manual), audience segments from CRM
+(tags, lifecycle, prior-topic interest), per-contact personalized
+copy referencing last discussion, drip plan text → email → call over
+days, all staged through Pending Sends with approval; engagement
+(replies, opens, call outcomes) writes back to timeline and pipeline.
+Acceptance: publish story → dry-run shows per-contact personalized
+messages + drip schedule → operator approves → staged jobs only.
+
+### Phase 4 — Webinar platform
+Webinar catalog (multiple topics), knowledge pack + slides per
+webinar, co-host mode (Matthew leads, hands to avatar) and full
+autonomous, qualifying questions, engagement prompts, honest
+attendance display (hide count when low), follow-up enrollment into
+CRM/newsroom drip. Acceptance: create a second webinar (e.g.
+BuildMyBot-only) without code changes; co-host handoff works;
+attendee becomes contact with timeline entry.
+
+### Phase 5 — Agent workforce + cost routing accountability
+Visible org chart with live output per agent (artifacts, leads,
+deals, posts), every run must produce an artifact/metric or not run,
+free-pool-first routing already present gets per-module budgets and
+burn alerts. Practice pitch always calls Matthew simulating the exact
+campaign (rehearsal path exists; make it one-click, no setup).
+Acceptance: dashboard shows yesterday's output + cost per agent;
+zero-output runs are listed with reason.
+
+### Phase 6 — Reporting + integrations
+Cross-module funnel (story → reply → call → deal → revenue), webinar
+→ pipeline attribution, integration health (Telnyx, Cartesia, Resend,
+Stripe, social when connected), explainable automations view.
+Suggested additions: social publishing connection (Newsroom social is
+copy-only today), article feed ingestion, calendar booking surface in
+CRM (booking engine exists), SMS/email inbox unified thread view.
+
+## Cost-routing design
+Free OpenRouter/BYOK pools first (existing), paid continuity only
+behind the daily spend cap (existing, default fail-closed). New:
+per-module daily budgets, deterministic non-LLM paths preferred
+(inference/templating in Phase 1 costs zero tokens), cache-first
+research (existing), and output accountability (Phase 5) so spend
+maps to artifacts. No new paid resources without Matthew's say-so.
+
+## Decisions needed from Matthew
+1. Territories: keep as campaign exclusivity guard (recommended) or
+   build a territory sales surface?
+2. Atlas CRM (crm.apexwork.org): merge its data into Apex CRM, embed
+   it as a panel, or retire it in favor of Apex CRM? No code link
+   exists today; need to know what lives there.
+3. Webinar topics/order after AI Workforce (BuildMyBot-only first?),
+   and which avatar hosts each.
+4. Newsroom article source: wtpnews.org feed, manual entry, or both.
