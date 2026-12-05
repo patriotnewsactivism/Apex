@@ -12,6 +12,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { api, type SuggestionRow } from '../lib/api.js';
+import { GitHubSuggestionsPanel } from './GitHubSuggestionsPanel.js';
 
 const CATEGORY_META: Record<string, { color: string; label: string }> = {
   product_growth: { color: '#8b7ec8', label: 'Product Growth' },
@@ -160,6 +161,7 @@ export function SuggestionsPanel() {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <GitHubSuggestionsPanel />
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
         <div>
           <h2 style={{ fontSize: 16, fontWeight: 700, color: 'var(--color-apex-text)', display: 'flex', alignItems: 'center', gap: 8, margin: 0 }}>
