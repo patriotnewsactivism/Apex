@@ -9,6 +9,7 @@ import { z } from 'zod';
 import type { ToolDefinition, ToolContext, ToolResult } from './types.js';
 import { normalizeIndustry } from './industry-taxonomy.js';
 import { OUT_OF_SCOPE_GEOGRAPHY, checkLeadGeography } from './lead-geography.js';
+import { enrichLeadFields } from './lead-pipeline.js';
 import { buildMyBotConfigured, createBuildMyBotTools } from './buildmybot-connector.js';
 import { caseBuddyConfigured, createCaseBuddyTools } from './casebuddy-connector.js';
 import { createOrchestrationTools } from './orchestration-tools.js';
@@ -1837,6 +1838,19 @@ export function createBuiltinTools(_workspaceRoot?: string): ToolDefinition[] {
         // on from ctx.taskId. Both come from the caller, never a fixed id.
         const taskRef = ctx.taskId ?? null;
         const id = randomUUID();
+        // Overhaul Phase 1 standard, computed on write: infer the decision
+        // maker from a personal email when unnamed (labeled inferred, never
+        // overwriting a verified name), compute the research status instead
+        // of trusting the claim, guarantee a business-unique outreach angle,
+        // and derive the pipeline state from what the lead actually has.
+        // `unavailable` stays an agent verdict after a genuine search.
+        const enriched = enrichLeadFields({
+          companyName, industry, city, fitReason, website,
+          decisionMakerName, contactEmail, contactPhone, contactSourceUrl,
+          outreachAngle,
+        });
+        const finalResearchStatus =
+          contactResearchStatus === 'unavailable' ? 'unavailable' : enriched.contactResearchStatus;
         await db.insert(researchedLeads).values({
           id,
           companyName,
@@ -1845,22 +1859,37 @@ export function createBuiltinTools(_workspaceRoot?: string): ToolDefinition[] {
           // and OSM category vocabularies converge. See industry-taxonomy.ts.
           industry: normalizeIndustry(industry),
           city,
-          decisionMakerName,
+          decisionMakerName: enriched.decisionMakerName,
           contactEmail,
           contactPhone,
           contactSourceUrl,
-          contactResearchStatus,
+          contactResearchStatus: finalResearchStatus,
           contactResearchedAt: new Date(),
           fitReason,
-          outreachAngle,
+          outreachAngle: enriched.outreachAngle,
           status: 'new',
+          pipelineState: enriched.pipelineState,
+          pipelineStateChangedAt: new Date(),
           researchedByAgentId: ctx.agentId,
-          pipelineMetadata: { taskRef, producingTaskId: taskRef, producingTool: 'saveResearchedLead' },
+          pipelineMetadata: {
+            taskRef, producingTaskId: taskRef, producingTool: 'saveResearchedLead',
+            decisionMakerInferred: enriched.decisionMakerInferred,
+            researchMissing: enriched.missing,
+            callReady: enriched.callReady,
+          },
           campaignId,
           createdAt: new Date(),
         });
 
-        return { saved: true, leadId: id, companyName, taskRef };
+        return {
+          saved: true, leadId: id, companyName, taskRef,
+          decisionMakerName: enriched.decisionMakerName,
+          decisionMakerInferred: enriched.decisionMakerInferred,
+          contactResearchStatus: finalResearchStatus,
+          pipelineState: enriched.pipelineState,
+          researchMissing: enriched.missing,
+          callReady: enriched.callReady,
+        };
       },
     },
 
@@ -1879,16 +1908,56 @@ export function createBuiltinTools(_workspaceRoot?: string): ToolDefinition[] {
       async execute({ leadId, decisionMakerName, contactEmail, contactPhone, contactSourceUrl, contactResearchStatus }) {
         const { db, researchedLeads } = await import('@workspace/db');
         const { eq } = await import('drizzle-orm');
+        const [existing] = await db.select().from(researchedLeads)
+          .where(eq(researchedLeads.id, leadId)).limit(1);
+        if (!existing) throw new Error(`Lead not found: ${leadId}`);
+        // Merge, then apply the Phase 1 standard: inference only fills an
+        // empty name (labeled), status is computed, pipeline never regresses.
+        const priorMetadata = (existing.pipelineMetadata ?? {}) as Record<string, unknown>;
+        const enriched = enrichLeadFields({
+          companyName: existing.companyName,
+          industry: existing.industry,
+          city: existing.city,
+          fitReason: existing.fitReason,
+          website: existing.website,
+          decisionMakerName: decisionMakerName ?? existing.decisionMakerName,
+          decisionMakerInferred: decisionMakerName
+            ? false
+            : priorMetadata.decisionMakerInferred === true,
+          contactEmail: contactEmail ?? existing.contactEmail,
+          contactPhone: contactPhone ?? existing.contactPhone,
+          contactSourceUrl: contactSourceUrl ?? existing.contactSourceUrl,
+          outreachAngle: existing.outreachAngle,
+        }, existing.pipelineState);
+        const finalResearchStatus =
+          contactResearchStatus === 'unavailable' ? 'unavailable' : enriched.contactResearchStatus;
         const [updated] = await db.update(researchedLeads).set({
-          decisionMakerName,
-          contactEmail,
-          contactPhone,
-          contactSourceUrl,
-          contactResearchStatus,
+          decisionMakerName: enriched.decisionMakerName,
+          contactEmail: contactEmail ?? existing.contactEmail,
+          contactPhone: contactPhone ?? existing.contactPhone,
+          contactSourceUrl: contactSourceUrl ?? existing.contactSourceUrl,
+          contactResearchStatus: finalResearchStatus,
+          outreachAngle: enriched.outreachAngle,
+          pipelineState: enriched.pipelineState,
+          pipelineStateChangedAt: new Date(),
+          pipelineMetadata: {
+            ...priorMetadata,
+            decisionMakerInferred: enriched.decisionMakerInferred,
+            researchMissing: enriched.missing,
+            callReady: enriched.callReady,
+          },
           contactResearchedAt: new Date(),
         }).where(eq(researchedLeads.id, leadId)).returning({ id: researchedLeads.id });
         if (!updated) throw new Error(`Lead not found: ${leadId}`);
-        return { updated: true, leadId, contactResearchStatus };
+        return {
+          updated: true, leadId,
+          contactResearchStatus: finalResearchStatus,
+          decisionMakerName: enriched.decisionMakerName,
+          decisionMakerInferred: enriched.decisionMakerInferred,
+          pipelineState: enriched.pipelineState,
+          researchMissing: enriched.missing,
+          callReady: enriched.callReady,
+        };
       },
     },
 
@@ -2616,37 +2685,54 @@ export function createBuiltinTools(_workspaceRoot?: string): ToolDefinition[] {
             }
 
             const leadId = randomUUID();
+            // Same Phase 1 standard as the single save. Previously every
+            // batch lead was stamped CAMPAIGN_READY with all lifecycle
+            // timestamps set, whatever it actually had — that is part of
+            // why the pipeline never meant anything.
+            const enriched = enrichLeadFields(lead);
+            const now = new Date();
+            const reached = (state: string) =>
+              ['DISCOVERED', 'BASIC_ENRICHMENT', 'CONTACT_FOUND', 'QUALIFIED', 'DEEP_RESEARCH', 'CAMPAIGN_READY']
+                .indexOf(enriched.pipelineState) >=
+              ['DISCOVERED', 'BASIC_ENRICHMENT', 'CONTACT_FOUND', 'QUALIFIED', 'DEEP_RESEARCH', 'CAMPAIGN_READY']
+                .indexOf(state);
             await db.insert(researchedLeads).values({
               id: leadId,
               companyName: lead.companyName,
               website: lead.website,
               industry: normalizeIndustry(lead.industry),
               city: lead.city,
-              decisionMakerName: lead.decisionMakerName,
+              decisionMakerName: enriched.decisionMakerName,
               contactEmail: lead.contactEmail,
               contactPhone: lead.contactPhone,
               contactSourceUrl: lead.contactSourceUrl,
-              contactResearchStatus: lead.contactResearchStatus,
-              contactResearchedAt: new Date(),
+              contactResearchStatus:
+                lead.contactResearchStatus === 'unavailable' ? 'unavailable' : enriched.contactResearchStatus,
+              contactResearchedAt: now,
               fitReason: lead.fitReason,
-              outreachAngle: lead.outreachAngle,
+              outreachAngle: enriched.outreachAngle,
               status: 'new',
-              pipelineState: 'CAMPAIGN_READY',
-              pipelineStateChangedAt: new Date(),
-              discoveredAt: new Date(),
-              basicEnrichedAt: new Date(),
-              contactFoundAt: new Date(),
-              qualifiedAt: new Date(),
-              deepResearchedAt: new Date(),
-              campaignReadyAt: new Date(),
+              pipelineState: enriched.pipelineState,
+              pipelineStateChangedAt: now,
+              discoveredAt: now,
+              ...(reached('BASIC_ENRICHMENT') ? { basicEnrichedAt: now } : {}),
+              ...(reached('CONTACT_FOUND') ? { contactFoundAt: now } : {}),
+              ...(reached('QUALIFIED') ? { qualifiedAt: now } : {}),
+              ...(reached('DEEP_RESEARCH') ? { deepResearchedAt: now } : {}),
+              ...(reached('CAMPAIGN_READY') ? { campaignReadyAt: now } : {}),
               campaignDraft: {
-                firstTouch: lead.outreachAngle,
+                firstTouch: enriched.outreachAngle,
                 nextBestAction: lead.contactEmail ? 'email' : lead.contactPhone ? 'call' : 'research_contact',
               },
               researchedByAgentId: ctx.agentId,
-              pipelineMetadata: { taskRef, producingTaskId, producingTool: 'saveResearchedLeadsBatch', batchId },
+              pipelineMetadata: {
+                taskRef, producingTaskId, producingTool: 'saveResearchedLeadsBatch', batchId,
+                decisionMakerInferred: enriched.decisionMakerInferred,
+                researchMissing: enriched.missing,
+                callReady: enriched.callReady,
+              },
               campaignId,
-              createdAt: new Date(),
+              createdAt: now,
             });
             saved++;
             savedLeads.push({ leadId, companyName: lead.companyName });
