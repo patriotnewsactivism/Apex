@@ -1553,6 +1553,62 @@ export async function migrate() {
     ON CONFLICT (id) DO NOTHING
   `;
 
+  // Workforce accountability (overhaul Phase 5, additive): per-run output
+  // ledger, delegation ledger, practice pitch plans/scorecards.
+  await client`
+    CREATE TABLE IF NOT EXISTS agent_run_outputs (
+      id text PRIMARY KEY,
+      task_id text,
+      agent_id text NOT NULL,
+      module text,
+      objective text,
+      artifact_type text,
+      artifact_ref text,
+      metric_name text,
+      metric_value real,
+      cost_route text NOT NULL DEFAULT 'none',
+      provider text,
+      model text,
+      tokens_in integer,
+      tokens_out integer,
+      cost_micros integer NOT NULL DEFAULT 0,
+      outcome text,
+      detail jsonb NOT NULL DEFAULT '{}'::jsonb,
+      created_at timestamptz NOT NULL DEFAULT now()
+    )
+  `;
+  await client`CREATE INDEX IF NOT EXISTS agent_run_outputs_agent_idx ON agent_run_outputs (agent_id, created_at)`;
+  await client`CREATE INDEX IF NOT EXISTS agent_run_outputs_task_idx ON agent_run_outputs (task_id)`;
+  await client`
+    CREATE TABLE IF NOT EXISTS agent_delegations (
+      id text PRIMARY KEY,
+      parent_task_id text,
+      child_task_id text,
+      from_agent_id text NOT NULL,
+      to_agent_id text NOT NULL,
+      objective text,
+      acceptance_check text NOT NULL,
+      status text NOT NULL DEFAULT 'open',
+      evidence_ref text,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      updated_at timestamptz NOT NULL DEFAULT now(),
+      completed_at timestamptz
+    )
+  `;
+  await client`
+    CREATE TABLE IF NOT EXISTS practice_pitch_runs (
+      id text PRIMARY KEY,
+      lead_id text,
+      company_name text,
+      status text NOT NULL DEFAULT 'planned',
+      plan jsonb NOT NULL DEFAULT '{}'::jsonb,
+      scorecard jsonb,
+      call_ref text,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      updated_at timestamptz NOT NULL DEFAULT now()
+    )
+  `;
+
   // Calendar booking (additive). The exclusion constraint is what makes two
   // concurrent holds for the same slot impossible. btree_gist is required
   // because the constraint mixes equality on organization_id with range overlap.
