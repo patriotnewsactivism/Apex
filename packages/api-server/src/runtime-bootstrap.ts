@@ -32,6 +32,7 @@ import {
   paidLLMFallbackEnabled,
   logProviderRoster,
   startWorkerHeartbeat,
+  startOutboundWebhookLoop,
   type AgentSupervisorHandle,
   type BaseAgent,
   type WorkerHeartbeatHandle,
@@ -246,6 +247,12 @@ export async function bootstrapApexRuntime(options: RuntimeBootstrapOptions): Pr
   // alive" is a row this specific process keeps writing.
   const heartbeat = startWorkerHeartbeat(options.kind);
 
+  // Generic outbound webhook sender (Phase 6 gap closure). Fail-closed:
+  // without APEX_OUTBOUND_WEBHOOK_ENABLED=true + URL + secret this is a
+  // disabled handle, no interval and no sends. Signed deliveries with
+  // capped retries land in the webhook_deliveries audit ledger.
+  const outboundWebhooks = startOutboundWebhookLoop({ log });
+
   // Supervised, not fire-and-forget: see agent-supervisor.ts for the full
   // rationale. Staggered so agents do not all hit the first LLM provider in
   // the same event-loop tick.
@@ -263,6 +270,7 @@ export async function bootstrapApexRuntime(options: RuntimeBootstrapOptions): Pr
   async function shutdown(signal: string): Promise<void> {
     log(`${signal} received; stopping scheduler, campaign runners, executor dispatch, heartbeat, and agent claim loops`);
     clearInterval(leaseRecoveryInterval);
+    outboundWebhooks.stop();
     for (const supervisor of supervisors) supervisor.stop();
     executorDispatch.stop();
     campaignRunner.stop();

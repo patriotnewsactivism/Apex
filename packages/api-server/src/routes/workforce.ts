@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { Router } from 'express';
-import { desc, eq, gte } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
+import { desc, eq, gte, sql } from 'drizzle-orm';
 import {
   agentDelegations,
   agentRunOutputs,
@@ -20,12 +21,25 @@ import {
   getSpendLedgerSnapshot,
   loadOutboundPolicy,
   normalizeCostRoute,
+  runOutputIdFor,
   scorePracticePitch,
   summarizeAgentOutputs,
   tierForRole,
   validateDelegation,
+  validatePracticePitchReadiness,
+  validatePracticePitchScores,
   zeroOutputTasks,
+  decideTrigger,
+  runApexAcceptanceDryRun,
+  triggerDecisionConsumesEvent,
+  deploymentActivationBlockers,
+  normalizeManagedDeployment,
+  schedulerSurface,
+  summarizeProgression,
   type AgentRunOutput,
+  type DeploymentChannel,
+  type ManagedDeployment,
+  type ProgressionFact,
 } from '@workspace/core';
 
 // ─── Workforce accountability routes (overhaul Phase 5) ─────────────────────
@@ -155,9 +169,14 @@ export function createWorkforceRouter() {
         const decision = evaluateModuleBudget({ route, spentMicrosToday: spent, dailyCapMicros: cap, estimatedCostMicros: output.costMicros ?? 0 });
         if (!decision.allowed) return res.status(429).json({ error: decision.reason, budget: decision });
       }
-      const id = crypto.randomUUID();
-      await db.insert(agentRunOutputs).values({
+      // Idempotent when the caller supplies runKey (the runtime auto-write
+      // uses task:<id>:attempt:<n>): a replay returns the existing row
+      // instead of double-counting output.
+      const runKey = typeof body.runKey === 'string' && body.runKey.trim() ? body.runKey.trim() : null;
+      const id = runKey ? runOutputIdFor(runKey) : crypto.randomUUID();
+      const inserted = await db.insert(agentRunOutputs).values({
         id,
+        runKey,
         taskId: output.taskId,
         agentId,
         module: output.module,
@@ -174,9 +193,12 @@ export function createWorkforceRouter() {
         costMicros: output.costMicros ?? 0,
         outcome: output.outcome,
         detail: {},
-      });
+      }).onConflictDoNothing().returning({ id: agentRunOutputs.id });
       const assessment = assessRunOutput({ ...output, costRoute: route });
-      return res.status(201).json({ id, assessment, confirmed: assessment.hasOutput ? 'Output recorded.' : `Recorded and flagged zero-output: ${assessment.reason}.` });
+      if (inserted.length === 0) {
+        return res.json({ id, runKey, deduped: true, assessment, confirmed: 'Already recorded for this run; not double-counted.' });
+      }
+      return res.status(201).json({ id, runKey, deduped: false, assessment, confirmed: assessment.hasOutput ? 'Output recorded.' : `Recorded and flagged zero-output: ${assessment.reason}.` });
     } catch (err) {
       return res.status(500).json({ error: errorMessage(err) });
     }
@@ -265,7 +287,30 @@ export function createWorkforceRouter() {
         pipelineState: lead.pipelineState,
         contactPhone: lead.contactPhone,
       }, Boolean(policy?.rehearsalPhone));
-      if (!result.ok) return res.status(400).json({ error: result.error });
+      if (!result.ok || !result.plan) return res.status(400).json({ error: result.error });
+      // Readiness gate: plan creation never dials, and a plan that fails
+      // any guardrail (operator phone only, explicit click, no auto-dial,
+      // lead number absent) is refused instead of stored.
+      const readiness = validatePracticePitchReadiness({
+        lead: {
+          id: lead.id,
+          companyName: lead.companyName,
+          decisionMakerName: lead.decisionMakerName,
+          industry: lead.industry,
+          city: lead.city,
+          outreachAngle: lead.outreachAngle,
+          pipelineState: lead.pipelineState,
+          contactPhone: lead.contactPhone,
+        },
+        operatorPhone: policy?.rehearsalPhone ?? null,
+        plan: result.plan,
+      });
+      if (!readiness.ready) {
+        return res.status(400).json({
+          error: 'Practice pitch is not ready; no call was placed.',
+          readiness,
+        });
+      }
       const id = crypto.randomUUID();
       await db.insert(practicePitchRuns).values({
         id,
@@ -274,7 +319,13 @@ export function createWorkforceRouter() {
         status: 'planned',
         plan: result.plan as unknown as Record<string, unknown>,
       });
-      return res.json({ runId: id, plan: result.plan, dialEndpoint: `/sales-ops/rehearsal/lead/${lead.id}` });
+      return res.json({
+        runId: id,
+        plan: result.plan,
+        readiness,
+        dialEndpoint: `/sales-ops/rehearsal/lead/${lead.id}`,
+        note: 'Plan only; nothing dialed. The rehearsal endpoint requires your explicit click and calls only your saved rehearsal phone.',
+      });
     } catch (err) {
       return res.status(500).json({ error: errorMessage(err) });
     }
@@ -284,7 +335,22 @@ export function createWorkforceRouter() {
     try {
       const [row] = await db.select().from(practicePitchRuns).where(eq(practicePitchRuns.id, req.params.runId)).limit(1);
       if (!row) return res.status(404).json({ error: 'Practice pitch run not found' });
-      const scores = (req.body?.scores ?? {}) as Record<string, number>;
+      const validation = validatePracticePitchScores(req.body?.scores);
+      if (!validation.ok) {
+        return res.status(400).json({ error: validation.errors.join('; ') });
+      }
+      const scores = validation.scores;
+      // Idempotent replay: same scores on a scored run returns the stored
+      // verdict; different scores are a conflict, not a silent overwrite.
+      if (row.status === 'scored' && row.scorecard) {
+        const prior = (row.scorecard as { scores?: Record<string, number> }).scores ?? {};
+        const same = Object.keys(scores).every((k) => prior[k] === scores[k]);
+        if (!same) {
+          return res.status(409).json({ error: 'This run is already scored with different scores.' });
+        }
+        const scored = scorePracticePitch(scores);
+        return res.json({ runId: row.id, ...scored, deduped: true, confirmed: `Scorecard already saved: ${scored.total}/${scored.max}, ${scored.verdict}.` });
+      }
       const scored = scorePracticePitch(scores);
       await db.update(practicePitchRuns)
         .set({ status: 'scored', scorecard: { scores, ...scored }, callRef: typeof req.body?.callRef === 'string' ? req.body.callRef : row.callRef, updatedAt: new Date() })
@@ -293,6 +359,156 @@ export function createWorkforceRouter() {
     } catch (err) {
       return res.status(500).json({ error: errorMessage(err) });
     }
+  });
+
+  // Round-2 acceptance checks in dry-run: publish/resume/channel-switch,
+  // trigger dedupe/opt-out, packaging instrumentation, calculator pins.
+  // Pure logic only — no DB writes, no sends, no calls.
+  router.get('/acceptance-dry-run', async (_req, res) => {
+    return res.json(runApexAcceptanceDryRun());
+  });
+
+  // ── Manual Phase 4: managed deployment day-to-day surface ──────────────
+  const deploymentFromRow = (r: Record<string, unknown>): ManagedDeployment => normalizeManagedDeployment({
+    id: String(r.id), name: String(r.name), objective: String(r.objective ?? ''),
+    owner: String(r.owner ?? ''), target: String(r.target ?? ''),
+    approvedChannels: (r.approved_channels as DeploymentChannel[]) ?? [],
+    handoffCriteria: String(r.handoff_criteria ?? ''),
+    dailyCostLimitMicros: Number(r.daily_cost_limit_micros) || 0,
+    monthlyCostLimitMicros: Number(r.monthly_cost_limit_micros) || 0,
+    status: (r.status as ManagedDeployment['status']) ?? 'draft',
+    ownerApprovalRequiredFor: (r.owner_approval_required_for as string[]) ?? [],
+  });
+  const rowsOf = <T,>(value: unknown): T[] => Array.from(value as Iterable<T>);
+
+  router.get('/deployments', async (_req, res) => {
+    try {
+      const result = await db.execute(sql`SELECT * FROM managed_deployments ORDER BY created_at DESC LIMIT 100`);
+      const deployments = rowsOf<Record<string, unknown>>(result).map((r) => {
+        const deployment = deploymentFromRow(r);
+        return { ...deployment, activationBlockers: deploymentActivationBlockers(deployment) };
+      });
+      return res.json({ deployments });
+    } catch (err) { return res.status(500).json({ error: errorMessage(err) }); }
+  });
+
+  router.post('/deployments', async (req, res) => {
+    try {
+      const deployment = normalizeManagedDeployment({ ...(req.body ?? {}), id: randomUUID() });
+      if (deployment.status === 'active' && deploymentActivationBlockers(deployment).length > 0) {
+        return res.status(409).json({ error: 'Deployment surface incomplete', activationBlockers: deploymentActivationBlockers(deployment) });
+      }
+      await db.execute(sql`
+        INSERT INTO managed_deployments
+          (id, name, objective, owner, target, approved_channels, handoff_criteria,
+           daily_cost_limit_micros, monthly_cost_limit_micros, status, owner_approval_required_for)
+        VALUES (${deployment.id}, ${deployment.name}, ${deployment.objective}, ${deployment.owner},
+                ${deployment.target}, ${JSON.stringify(deployment.approvedChannels)}::jsonb,
+                ${deployment.handoffCriteria}, ${deployment.dailyCostLimitMicros},
+                ${deployment.monthlyCostLimitMicros}, ${deployment.status},
+                ${JSON.stringify(deployment.ownerApprovalRequiredFor)}::jsonb)
+      `);
+      return res.status(201).json({ deployment, activationBlockers: deploymentActivationBlockers(deployment) });
+    } catch (err) { return res.status(400).json({ error: errorMessage(err) }); }
+  });
+
+  // Event trigger decision with replay/duplicate/opt-out/recovery checks.
+  // Records the decision in the dedupe ledger; sends nothing itself.
+  router.post('/deployments/:id/trigger', async (req, res) => {
+    try {
+      const depResult = await db.execute(sql`SELECT * FROM managed_deployments WHERE id = ${String(req.params.id)} LIMIT 1`);
+      const row = rowsOf<Record<string, unknown>>(depResult)[0];
+      if (!row) return res.status(404).json({ error: 'Deployment not found' });
+      const deployment = deploymentFromRow(row);
+      const eventId = String(req.body?.eventId ?? '').trim().slice(0, 200);
+      if (!eventId) return res.status(400).json({ error: 'eventId is required (dedupe key)' });
+      const channelRaw = String(req.body?.channel ?? 'email');
+      if (!['email', 'sms', 'phone', 'webinar', 'chat'].includes(channelRaw)) {
+        return res.status(400).json({ error: 'channel must be email|sms|phone|webinar|chat' });
+      }
+      const channel = channelRaw as DeploymentChannel;
+      const contactId = req.body?.contactId ? String(req.body.contactId).slice(0, 120) : null;
+      // A deferred (recovery) row does not consume the dedupe key: the
+      // replay after recovery must be decided fresh, not read as duplicate.
+      const seenResult = await db.execute(sql`
+        SELECT event_id FROM deployment_trigger_events
+        WHERE event_id = ${eventId} AND decision <> 'defer_recovery' LIMIT 1
+      `);
+      const optedOut = new Set<string>();
+      if (contactId) {
+        // Fail closed: if the opt-out lookup cannot be proven (bad contact
+        // id shape, query error), the trigger stops instead of processing.
+        // The previous .catch(() => []) silently ignored opt-outs.
+        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(contactId)) {
+          return res.json({
+            decision: { action: 'stop_opt_out', reason: 'Contact id is not a CRM uuid; opt-out cannot be verified (fail closed)' },
+            sendsNothing: true,
+          });
+        }
+        let supResult;
+        try {
+          supResult = await db.execute(sql`
+            SELECT channel FROM suppressions
+            WHERE contact_id = ${contactId}::uuid AND channel IN (${channel}, 'all') AND lifted_at IS NULL
+            LIMIT 1
+          `);
+        } catch {
+          return res.json({
+            decision: { action: 'stop_opt_out', reason: 'Opt-out lookup failed; stopping fail-closed' },
+            sendsNothing: true,
+          });
+        }
+        for (const row of rowsOf<{ channel: string }>(supResult)) {
+          optedOut.add(`${contactId}:${row.channel}`);
+        }
+      }
+      const decision = decideTrigger({
+        deployment,
+        event: { eventId, deploymentId: deployment.id, channel, kind: String(req.body?.kind ?? 'event').slice(0, 80), contactId, occurredAt: new Date().toISOString() },
+        alreadyProcessedEventIds: new Set(rowsOf<{ event_id: string }>(seenResult).map((r) => r.event_id)),
+        optedOutContactChannels: optedOut,
+        systemRecovering: req.body?.systemRecovering === true,
+      });
+      if (decision.action !== 'skip_duplicate') {
+        // Upsert: a prior defer_recovery row is replaced by the terminal
+        // decision; a terminal row is never overwritten by a replay.
+        await db.execute(sql`
+          INSERT INTO deployment_trigger_events (id, event_id, deployment_id, channel, kind, contact_id, decision, reason, occurred_at)
+          VALUES (${randomUUID()}, ${eventId}, ${deployment.id}, ${channel}, ${String(req.body?.kind ?? 'event').slice(0, 80)},
+                  ${contactId}, ${decision.action}, ${decision.reason}, now())
+          ON CONFLICT (event_id) DO UPDATE SET
+            decision = EXCLUDED.decision, reason = EXCLUDED.reason, occurred_at = EXCLUDED.occurred_at
+          WHERE deployment_trigger_events.decision = 'defer_recovery'
+        `);
+      }
+      return res.json({ decision, consumesEvent: triggerDecisionConsumesEvent(decision), sendsNothing: true });
+    } catch (err) { return res.status(500).json({ error: errorMessage(err) }); }
+  });
+
+  // Scheduler last successful run + next due (existing scheduled_jobs).
+  router.get('/scheduler', async (_req, res) => {
+    try {
+      const result = await db.execute(sql`
+        SELECT id, name, job_type, status, last_run_at, next_run_at, error
+        FROM scheduled_jobs ORDER BY next_run_at ASC NULLS LAST LIMIT 200
+      `);
+      const jobs = rowsOf<Record<string, unknown>>(result).map((r) => ({
+        id: String(r.id), name: String(r.name),
+        kind: 'other' as const,
+        lastSuccessfulRunAt: r.last_run_at ? new Date(r.last_run_at as string).toISOString() : null,
+        lastRunOutcome: r.error ? String(r.error).slice(0, 200) : null,
+        nextDueAt: r.next_run_at ? new Date(r.next_run_at as string).toISOString() : null,
+        status: String(r.status ?? 'active'),
+      }));
+      return res.json({ jobs: schedulerSurface(jobs) });
+    } catch (err) { return res.status(500).json({ error: errorMessage(err) }); }
+  });
+
+  // Progression with source + drill-down; projected vs verified distinct.
+  // Caller supplies facts from CRM/reporting; nothing is invented here.
+  router.post('/progression', async (req, res) => {
+    const facts = (Array.isArray(req.body?.facts) ? req.body.facts : []) as ProgressionFact[];
+    return res.json({ stages: summarizeProgression(facts.slice(0, 5000)) });
   });
 
   return router;

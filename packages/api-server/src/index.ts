@@ -71,9 +71,10 @@ import { createPhoneLinesRouter } from './routes/phone-lines.js';
 import { createSalesFloorRouter } from './routes/sales-floor.js';
 import { createPublicWebinarRouter, createWebinarAdminRouter } from './routes/webinars.js';
 import { createWorkforceRouter } from './routes/workforce.js';
+import { createPilotIntakeAdminRouter, createPilotIntakePublicRouter } from './routes/pilot-intake.js';
 import { createReportingIntegrationsRouter } from './routes/reporting-integrations.js';
 import { createQwenVideoRouter } from './routes/qwen-video.js';
-import { requireAdminAuth } from './middleware/auth.js';
+import { requireAdminAuth, requireOwnerPrivate } from './middleware/auth.js';
 import { DeepgramVoiceSession } from './telnyx-deepgram-agent.js';
 import { WebSocketServer } from 'ws';
 import { reconcileVapiInboundLatency } from './vapi-inbound-latency.js';
@@ -640,6 +641,10 @@ async function main() {
   // Operator controls are mounted only after requireAdminAuth below.
   app.use('/api/webinar/public', createPublicWebinarRouter());
 
+  // Public pilot application intake (Manual Phase 1): records the
+  // application only — sends no email/invite/outreach. Listing is admin-only.
+  app.use('/api/pilot', createPilotIntakePublicRouter());
+
   // Everything else under /api is locked down behind a bearer token.
   app.use('/api', requireAdminAuth);
 
@@ -675,7 +680,9 @@ async function main() {
   app.use('/api/territories', createTerritoriesRouter());
   app.use('/api/email-campaigns', createEmailCampaignsRouter());
   app.use('/api/send-safeguard', createSendSafeguardRouter());
-  app.use('/api/newsroom', createNewsroomRouter());
+  // Newsroom is owner-private (Manual Phase 0): admin credential only,
+  // never a commercial/non-owner workspace. See requireOwnerPrivate.
+  app.use('/api/newsroom', requireOwnerPrivate, createNewsroomRouter());
   app.use('/api/artifacts', createArtifactsRouter());
   app.use('/api/autonomy', createAutonomyRouter());
   app.use('/api/governance', createGovernanceRouter());
@@ -685,6 +692,7 @@ async function main() {
   app.use('/api/call-bridge', createCallBridgeRouter());
   app.use('/api/webinar/admin', createWebinarAdminRouter(ceo));
   app.use('/api/workforce', createWorkforceRouter());
+  app.use('/api/pilot/admin', createPilotIntakeAdminRouter());
   app.use('/api/reporting-integrations', createReportingIntegrationsRouter());
 
   // Token spend observability (token-ledger.ts). Before this, "are we about to
