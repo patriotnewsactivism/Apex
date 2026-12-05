@@ -1553,6 +1553,107 @@ export async function migrate() {
     ON CONFLICT (id) DO NOTHING
   `;
 
+  // Manual Phases 2-5 (additive): guided track scoping on the catalog,
+  // one progress record per session+attendee, follow-up requests persisted
+  // only on submit, managed deployments, trigger dedupe ledger, and
+  // packaging measurement instrumentation. No sends happen from these.
+  await client`ALTER TABLE webinars ADD COLUMN IF NOT EXISTS workspace_id text NOT NULL DEFAULT 'apex-commercial'`;
+  await client`ALTER TABLE webinars ADD COLUMN IF NOT EXISTS visibility text NOT NULL DEFAULT 'commercial'`;
+  await client`ALTER TABLE webinars ADD COLUMN IF NOT EXISTS track jsonb NOT NULL DEFAULT '{}'::jsonb`;
+  await client`
+    CREATE TABLE IF NOT EXISTS webinar_progress (
+      id text PRIMARY KEY,
+      session_id text NOT NULL,
+      attendee_id text NOT NULL,
+      track_slug text NOT NULL,
+      channel text NOT NULL DEFAULT 'avatar',
+      current_step_index integer NOT NULL DEFAULT 0,
+      answers jsonb NOT NULL DEFAULT '{}'::jsonb,
+      confirmed_assumptions jsonb NOT NULL DEFAULT '[]'::jsonb,
+      status text NOT NULL DEFAULT 'in_progress',
+      started_at timestamptz NOT NULL DEFAULT now(),
+      completed_at timestamptz,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      updated_at timestamptz NOT NULL DEFAULT now(),
+      UNIQUE (session_id, attendee_id)
+    )
+  `;
+  await client`
+    CREATE TABLE IF NOT EXISTS webinar_followup_requests (
+      id text PRIMARY KEY,
+      session_id text NOT NULL,
+      attendee_id text NOT NULL,
+      track_slug text NOT NULL,
+      kind text NOT NULL,
+      route text,
+      detail jsonb NOT NULL DEFAULT '{}'::jsonb,
+      submitted_at timestamptz NOT NULL DEFAULT now(),
+      created_at timestamptz NOT NULL DEFAULT now()
+    )
+  `;
+  await client`
+    CREATE TABLE IF NOT EXISTS managed_deployments (
+      id text PRIMARY KEY,
+      name text NOT NULL,
+      objective text NOT NULL DEFAULT '',
+      owner text NOT NULL DEFAULT '',
+      target text NOT NULL DEFAULT '',
+      approved_channels jsonb NOT NULL DEFAULT '[]'::jsonb,
+      handoff_criteria text NOT NULL DEFAULT '',
+      daily_cost_limit_micros integer NOT NULL DEFAULT 0,
+      monthly_cost_limit_micros integer NOT NULL DEFAULT 0,
+      status text NOT NULL DEFAULT 'draft',
+      owner_approval_required_for jsonb NOT NULL DEFAULT '[]'::jsonb,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      updated_at timestamptz NOT NULL DEFAULT now()
+    )
+  `;
+  await client`
+    CREATE TABLE IF NOT EXISTS deployment_trigger_events (
+      id text PRIMARY KEY,
+      event_id text NOT NULL UNIQUE,
+      deployment_id text NOT NULL,
+      channel text NOT NULL,
+      kind text NOT NULL,
+      contact_id text,
+      decision text NOT NULL,
+      reason text NOT NULL DEFAULT '',
+      occurred_at timestamptz,
+      created_at timestamptz NOT NULL DEFAULT now()
+    )
+  `;
+  await client`
+    CREATE TABLE IF NOT EXISTS packaging_measurements (
+      id text PRIMARY KEY,
+      track_slug text NOT NULL,
+      deployment_id text,
+      sessions_started integer NOT NULL DEFAULT 0,
+      sessions_completed integer NOT NULL DEFAULT 0,
+      qualified_bookings integer NOT NULL DEFAULT 0,
+      avatar_cost_micros integer NOT NULL DEFAULT 0,
+      model_cost_micros integer NOT NULL DEFAULT 0,
+      setup_minutes integer NOT NULL DEFAULT 0,
+      support_minutes integer NOT NULL DEFAULT 0,
+      created_at timestamptz NOT NULL DEFAULT now()
+    )
+  `;
+
+  // Pilot application intake (Manual Phase 1, additive): recorded handoff
+  // for guided onboarding / sales review. No sends happen from this table.
+  await client`
+    CREATE TABLE IF NOT EXISTS pilot_applications (
+      id text PRIMARY KEY,
+      sell text NOT NULL,
+      reach text NOT NULL,
+      qualified text NOT NULL,
+      email text NOT NULL,
+      status text NOT NULL DEFAULT 'new',
+      dedupe_key text NOT NULL UNIQUE,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      updated_at timestamptz NOT NULL DEFAULT now()
+    )
+  `;
+
   // Workforce accountability (overhaul Phase 5, additive): per-run output
   // ledger, delegation ledger, practice pitch plans/scorecards.
   await client`
@@ -1579,6 +1680,10 @@ export async function migrate() {
   `;
   await client`CREATE INDEX IF NOT EXISTS agent_run_outputs_agent_idx ON agent_run_outputs (agent_id, created_at)`;
   await client`CREATE INDEX IF NOT EXISTS agent_run_outputs_task_idx ON agent_run_outputs (task_id)`;
+  // Phase 5/6 gap closure (additive): deterministic per-run idempotency key
+  // so the runtime auto-write can never double-count a finished run.
+  await client`ALTER TABLE agent_run_outputs ADD COLUMN IF NOT EXISTS run_key text`;
+  await client`CREATE UNIQUE INDEX IF NOT EXISTS agent_run_outputs_run_key_unique ON agent_run_outputs (run_key) WHERE run_key IS NOT NULL`;
   await client`
     CREATE TABLE IF NOT EXISTS agent_delegations (
       id text PRIMARY KEY,
@@ -1629,6 +1734,11 @@ export async function migrate() {
     )
   `;
   await client`CREATE INDEX IF NOT EXISTS webhook_deliveries_status_idx ON webhook_deliveries (status, next_attempt_at)`;
+  // Phase 5/6 gap closure (additive): outbound delivery idempotency key +
+  // recorded HTTP response status for the sender-loop audit ledger.
+  await client`ALTER TABLE webhook_deliveries ADD COLUMN IF NOT EXISTS delivery_key text`;
+  await client`ALTER TABLE webhook_deliveries ADD COLUMN IF NOT EXISTS response_status integer`;
+  await client`CREATE UNIQUE INDEX IF NOT EXISTS webhook_deliveries_delivery_key_unique ON webhook_deliveries (delivery_key) WHERE delivery_key IS NOT NULL`;
   await client`
     CREATE TABLE IF NOT EXISTS automation_runs (
       id text PRIMARY KEY,

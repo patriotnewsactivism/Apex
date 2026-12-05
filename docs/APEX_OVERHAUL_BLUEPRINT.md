@@ -359,9 +359,9 @@ zero-output runs listed with reason):
   dashboard/db typecheck clean; dashboard build passes.
 
 Not done / not claimed: no prod deploy, no live practice-pitch call
-proven, output recording is an API seam (agent runtime does not yet
-auto-write a row per run — zero-output task detection covers finished
-tasks meanwhile), module budget caps need Matthew's numbers per module.
+proven, module budget caps need Matthew's numbers per module. (Output
+recording was an API seam in this phase; the runtime auto-write landed
+in the Phase 5/6 gap closure below.)
 
 ## Phase 6 status (Dec. 5, 2026 — built in PR, not merged, not deployed)
 
@@ -415,10 +415,59 @@ integration health, explainable automations):
   load-flaky timeouts on rerun.
 
 Not done / not claimed: no prod deploy, no real provider webhook proven
-end to end, outbound generic webhook delivery worker is the retry/audit
-seam (no sender loop yet), social publishing remains copy-only until an
-account connects, unified SMS/email inbox thread view and calendar
-booking surface remain suggested additions, not built.
+end to end, social publishing remains copy-only until an account
+connects, unified SMS/email inbox thread view and calendar booking
+surface remain suggested additions, not built. (The outbound sender
+loop landed in the Phase 5/6 gap closure below.)
+
+## Phase 5/6 gap closure (Dec. 5, 2026 — built on branch, not merged, not deployed)
+
+Stacked on Phase 6 (44a1a99), branch `overhaul/phase56-gap-closure`.
+Closes the four code gaps buildable without Matthew decisions; no real
+sends, calls, or provider traffic were made.
+
+- **Per-run output ledger auto-write** (`packages/core/src/agent-run-ledger.ts`,
+  wired into `TaskQueue.complete()`/`fail()`): every finished run writes
+  one `agent_run_outputs` row — artifact (first result artifact, all refs
+  in detail), metric, or explicit zero-output (`output_count = 0` with
+  reason). Deterministic `run_key` (`task:<id>:attempt:<n>`, unique index)
+  makes a retried write dedupe instead of double-counting; a new attempt
+  is a new row. Capacity defers and hard-timeout quarantine are not
+  finished runs and write nothing. Best-effort telemetry: a ledger
+  failure never fails the task; zero-output task detection is the
+  backstop. `POST /api/workforce/outputs` accepts `runKey` idempotently.
+- **Outbound webhook sender loop** (`packages/core/src/outbound-webhooks.ts`,
+  started in runtime bootstrap): enqueue (idempotent on delivery key) →
+  signed POST (`x-apex-signature`) → audit ledger with response status →
+  capped retries (30s doubling, 1h cap, 5 attempts then failed).
+  Fail-closed without `APEX_OUTBOUND_WEBHOOK_ENABLED=true` + https URL +
+  secret; dry-run/test mode records and previews signed requests and
+  sends nothing (`POST /api/reporting-integrations/webhooks/outbound/enqueue|drain`,
+  dry-run default, explicit `dryRun:false` required to send). Tests
+  inject fetch; no test path reaches a real endpoint.
+- **Provider webhook test harness** (`packages/core/src/provider-webhook-harness.ts`):
+  synthetic HMAC-signed email open/click/bounce, SMS reply/opt-out, and
+  call-outcome events verified and normalized through the production
+  path, applied to an in-memory write-back store mirroring
+  `applyEngagementEvent` (timeline, drip stop, suppression, pipeline
+  attribution). Replay of identical signed events is deduped — counts
+  unchanged. Bad signature / no secret / unknown shape write nothing.
+- **Practice-pitch readiness** (`validatePracticePitchReadiness`,
+  `validatePracticePitchScores`): plan route now gates on operator
+  phone saved, operator-only destination, explicit click, no auto-dial,
+  lead number absent from the plan, scorecard present, and returns the
+  checks; scorecard route rejects missing/out-of-range/unknown scores
+  and replays idempotently (different scores on a scored run = 409).
+  No call was placed.
+- Tests: 15 new (`phase56-gap-closure.test.ts`) + existing workforce (10)
+  and reporting (12) suites: 37 passed. Core/api-server/db typecheck
+  clean. Full suite not run (targeted only).
+- Module budget numbers remain Matthew's decision; fail-closed defaults
+  unchanged, no numbers invented.
+
+Still owed (live proofs, not code): a real practice-pitch call to
+Matthew, a real provider webhook end to end, module budget numbers,
+merge/deploy through the reviewed path.
 
 ## Overall overhaul status (Dec. 5, 2026)
 

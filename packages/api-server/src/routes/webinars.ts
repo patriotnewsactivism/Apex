@@ -7,6 +7,19 @@ import { db } from '@workspace/db';
 import { sql } from 'drizzle-orm';
 import {
   attendanceDisplay,
+  BUILD_MY_BOT_CAPTURE_DEPENDENCY,
+  BUILD_MY_BOT_TRACKS,
+  calculateBuyerRoi,
+  followupRequestOnSubmit,
+  normalizeGuidedTrack,
+  previewGuidedTrack,
+  PROPOSED_WEBINAR_PACKAGING,
+  publishGuidedTrack,
+  summarizeGuidedMetrics,
+  summarizePackagingMeasurements,
+  validatePackagingMeasurementFact,
+  type GuidedProgress,
+  type GuidedTrack,
   createLLMClient,
   CRM_ORGANIZATION_ID,
   engagementPromptFor,
@@ -30,6 +43,7 @@ import {
 import type { LLMMessage } from '@workspace/core';
 import type { ApexCEO } from '@workspace/agents';
 import { createAnamSessionToken, webinarAvatarProvider } from './anam-session.js';
+import { requireOwnerPrivate } from '../middleware/auth.js';
 
 type WebinarSessionRow = {
   id: string;
@@ -445,6 +459,9 @@ const catalogSchema = z.object({
   knowledgeDocs: z.array(z.record(z.unknown())).max(50).optional(),
   qualifyingQuestions: z.array(z.record(z.unknown())).max(12).optional(),
   status: z.enum(['draft', 'active', 'archived']).optional(),
+  workspaceId: z.string().trim().max(120).optional(),
+  visibility: z.enum(['commercial', 'owner_private']).optional(),
+  track: z.record(z.unknown()).optional(),
 });
 
 function slugify(value: string): string {
@@ -472,6 +489,7 @@ type WebinarCatalogRow = {
   cta_label: string; cta_url: string;
   slides: WebinarSlide[]; knowledge_docs: WebinarKnowledgeDoc[];
   qualifying_questions: QualifyingQuestion[]; status: string;
+  workspace_id?: string; visibility?: string; track?: GuidedTrack | Record<string, unknown>;
   created_at: Date | string; updated_at: Date | string;
 };
 
@@ -486,6 +504,15 @@ async function sessionSlides(session: WebinarSessionRow): Promise<WebinarSlide[]
   const catalog = await getCatalogById(session.webinar_id);
   const slides = Array.isArray(catalog?.slides) ? catalog.slides : [];
   return slides.length > 0 ? slides : DEFAULT_WEBINAR_SEGMENTS;
+}
+
+/** Guided track for a catalog row: stored track data, else a BuildMyBot draft track by slug. */
+function guidedTrackOf(catalog: WebinarCatalogRow | null): GuidedTrack | null {
+  const stored = catalog?.track as GuidedTrack | undefined;
+  if (stored && Array.isArray(stored.steps) && stored.steps.length > 0) {
+    try { return normalizeGuidedTrack(stored); } catch { return null; }
+  }
+  return BUILD_MY_BOT_TRACKS.find((track) => track.slug === catalog?.slug) ?? null;
 }
 
 function presenterOf(session: WebinarSessionRow): PresenterState {
@@ -892,6 +919,111 @@ export function createPublicWebinarRouter() {
     return res.json({ id: questionId, answer });
   });
 
+  // ── Manual Phase 2/3 public seams ──────────────────────────────────────
+  // One progress record per session+attendee: resume + channel switch
+  // (avatar/voice/chat/text fallback) continue without re-asking.
+  router.post('/:slug/progress', async (req, res) => {
+    const session = await getSessionBySlug(String(req.params.slug));
+    if (!session) return res.status(404).json({ error: 'Webinar not found' });
+    const attendeeId = String(req.body?.attendeeId ?? '').slice(0, 120);
+    if (!attendeeId) return res.status(400).json({ error: 'attendeeId is required' });
+    const catalog = await getCatalogById(session.webinar_id);
+    const track = guidedTrackOf(catalog);
+    const channel = ['avatar', 'voice', 'chat', 'text'].includes(req.body?.channel) ? req.body.channel : 'text';
+    const answers = Object.fromEntries(
+      Object.entries((req.body?.answers && typeof req.body.answers === 'object') ? req.body.answers : {})
+        .slice(0, 50).map(([k, v]) => [String(k).slice(0, 80), String(v).slice(0, 500)]),
+    );
+    const confirmed = Array.isArray(req.body?.confirmedAssumptions) ? req.body.confirmedAssumptions.map(String).slice(0, 50) : [];
+    const status = req.body?.status === 'completed' ? 'completed' : req.body?.status === 'abandoned' ? 'abandoned' : 'in_progress';
+    const result = await db.execute(sql`
+      INSERT INTO webinar_progress
+        (id, session_id, attendee_id, track_slug, channel, current_step_index, answers, confirmed_assumptions, status, completed_at)
+      VALUES
+        (${randomUUID()}, ${session.id}, ${attendeeId}, ${track?.slug ?? catalog?.slug ?? session.slug},
+         ${channel}, ${Math.max(0, Math.floor(Number(req.body?.currentStepIndex) || 0))},
+         ${JSON.stringify(answers)}::jsonb, ${JSON.stringify(confirmed)}::jsonb, ${status},
+         ${status === 'completed' ? new Date() : null})
+      ON CONFLICT (session_id, attendee_id) DO UPDATE SET
+        channel = EXCLUDED.channel,
+        -- Monotonic merge (mirrors mergeGuidedProgress): a stale client
+        -- resuming on another channel cannot regress the step, wipe
+        -- confirmed assumptions, or un-complete a finished session.
+        current_step_index = GREATEST(webinar_progress.current_step_index, EXCLUDED.current_step_index),
+        answers = webinar_progress.answers || EXCLUDED.answers,
+        confirmed_assumptions = (
+          SELECT COALESCE(jsonb_agg(DISTINCT v), '[]'::jsonb)
+          FROM jsonb_array_elements_text(
+            webinar_progress.confirmed_assumptions || EXCLUDED.confirmed_assumptions
+          ) AS v
+        ),
+        status = CASE WHEN webinar_progress.status = 'completed' THEN 'completed' ELSE EXCLUDED.status END,
+        completed_at = COALESCE(webinar_progress.completed_at, EXCLUDED.completed_at),
+        updated_at = now()
+      RETURNING *
+    `);
+    return res.json({ progress: rows<Record<string, unknown>>(result)[0] ?? null });
+  });
+
+  router.get('/:slug/progress', async (req, res) => {
+    const session = await getSessionBySlug(String(req.params.slug));
+    if (!session) return res.status(404).json({ error: 'Webinar not found' });
+    const attendeeId = String(req.query.attendeeId ?? '');
+    if (!attendeeId) return res.status(400).json({ error: 'attendeeId is required' });
+    const result = await db.execute(sql`
+      SELECT * FROM webinar_progress WHERE session_id = ${session.id} AND attendee_id = ${attendeeId} LIMIT 1
+    `);
+    return res.json({ progress: rows<Record<string, unknown>>(result)[0] ?? null });
+  });
+
+  // Booking/application seam: persists ONLY when the attendee submits.
+  // Viewing the summary/CTA (submitted !== true) writes nothing.
+  router.post('/:slug/followup-submit', async (req, res) => {
+    const session = await getSessionBySlug(String(req.params.slug));
+    if (!session) return res.status(404).json({ error: 'Webinar not found' });
+    const attendeeId = String(req.body?.attendeeId ?? '');
+    if (!attendeeId) return res.status(400).json({ error: 'attendeeId is required' });
+    const catalog = await getCatalogById(session.webinar_id);
+    const track = guidedTrackOf(catalog);
+    if (!track) return res.status(404).json({ error: 'No guided track for this webinar' });
+    const progress: GuidedProgress = {
+      sessionId: session.id, attendeeId, trackSlug: track.slug, channel: 'text',
+      currentStepIndex: 0, answers: {}, confirmedAssumptions: [], status: 'in_progress',
+      startedAt: new Date().toISOString(), updatedAt: new Date().toISOString(), completedAt: null,
+    };
+    const request = followupRequestOnSubmit({
+      track, progress, submitted: req.body?.submitted === true,
+      detail: (req.body?.detail && typeof req.body.detail === 'object') ? req.body.detail : {},
+    });
+    if (!request) return res.json({ ok: true, persisted: false });
+    const id = randomUUID();
+    await db.execute(sql`
+      INSERT INTO webinar_followup_requests (id, session_id, attendee_id, track_slug, kind, route, detail, submitted_at)
+      VALUES (${id}, ${request.sessionId}, ${request.attendeeId}, ${request.trackSlug}, ${request.kind},
+              ${request.route}, ${JSON.stringify(request.detail)}::jsonb, ${new Date(request.submittedAt)})
+    `);
+    await recordEvent(session.id, 'followup_submitted', session.current_segment, { attendeeId, kind: request.kind });
+    return res.status(201).json({ ok: true, persisted: true, id, kind: request.kind, route: request.route });
+  });
+
+  // Buyer ROI calculator (estimate-labeled; voice terms flagged unverified).
+  router.post('/:slug/calculate', async (req, res) => {
+    const session = await getSessionBySlug(String(req.params.slug));
+    if (!session) return res.status(404).json({ error: 'Webinar not found' });
+    const body = req.body ?? {};
+    return res.json({
+      result: calculateBuyerRoi({
+        missedCallers: Number(body.missedCallers) || 0,
+        recoveryRate: Number(body.recoveryRate) || 0,
+        closeRate: Number(body.closeRate) || 0,
+        grossProfitPerCustomerUsd: Number(body.grossProfitPerCustomerUsd) || 0,
+        aiCallMinutes: Number(body.aiCallMinutes) || 0,
+        planId: ['lite', 'pro', 'max'].includes(body.planId) ? body.planId : 'lite',
+        otherMonthlyCostsUsd: Number(body.otherMonthlyCostsUsd) || 0,
+      }),
+    });
+  });
+
   return router;
 }
 
@@ -915,16 +1047,31 @@ export function createWebinarAdminRouter(ceo: ApexCEO) {
       return res.status(400).json({ error: error instanceof Error ? error.message : 'Invalid webinar' });
     }
     const id = randomUUID();
+    let guidedTrack: GuidedTrack | null = null;
+    if (parsed.data.track) {
+      try {
+        guidedTrack = normalizeGuidedTrack({
+          ...(parsed.data.track as unknown as GuidedTrack),
+          workspaceId: parsed.data.workspaceId ?? (parsed.data.track as { workspaceId?: string }).workspaceId ?? 'apex-commercial',
+          visibility: parsed.data.visibility ?? 'commercial',
+        });
+      } catch (error) {
+        return res.status(400).json({ error: error instanceof Error ? error.message : 'Invalid track' });
+      }
+    }
     try {
       await db.execute(sql`
         INSERT INTO webinars
           (id, slug, title, topic, description, host_name, host_avatar, avatar_provider, mode,
-           cta_label, cta_url, slides, knowledge_docs, qualifying_questions, status)
+           cta_label, cta_url, slides, knowledge_docs, qualifying_questions, status, workspace_id, visibility, track)
         VALUES
           (${id}, ${entry.slug}, ${entry.title}, ${entry.topic}, ${entry.description}, ${entry.hostName},
            ${entry.hostAvatar}, ${entry.avatarProvider}, ${entry.mode}, ${entry.ctaLabel}, ${entry.ctaUrl},
            ${JSON.stringify(entry.slides)}::jsonb, ${JSON.stringify(entry.knowledgeDocs)}::jsonb,
-           ${JSON.stringify(entry.qualifyingQuestions)}::jsonb, ${entry.status})
+           ${JSON.stringify(entry.qualifyingQuestions)}::jsonb, ${entry.status},
+           ${guidedTrack?.workspaceId ?? parsed.data.workspaceId ?? 'apex-commercial'},
+           ${guidedTrack?.visibility ?? parsed.data.visibility ?? 'commercial'},
+           ${JSON.stringify(guidedTrack ?? {})}::jsonb)
       `);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -962,6 +1109,116 @@ export function createWebinarAdminRouter(ceo: ApexCEO) {
       WHERE id = ${existing.id}
     `);
     return res.json({ webinar: await getCatalogById(existing.id) });
+  });
+
+  // ── Manual Phase 2/3/5 admin seams ─────────────────────────────────────
+  // BuildMyBot tracks as draft data (not live-published) + previews +
+  // capture dependency + proposed (unpublished) packaging.
+  router.get('/tracks', async (_req, res) => {
+    return res.json({
+      tracks: BUILD_MY_BOT_TRACKS.map((track) => ({ track, preview: previewGuidedTrack(track) })),
+      captureDependency: BUILD_MY_BOT_CAPTURE_DEPENDENCY,
+      proposedPackaging: PROPOSED_WEBINAR_PACKAGING,
+    });
+  });
+
+  router.get('/catalog/:id/preview', async (req, res) => {
+    const catalog = await getCatalogById(String(req.params.id));
+    if (!catalog) return res.status(404).json({ error: 'Webinar not found' });
+    const track = guidedTrackOf(catalog);
+    if (!track) return res.status(404).json({ error: 'No guided track on this catalog entry' });
+    return res.json({ preview: previewGuidedTrack(track), track });
+  });
+
+  // Publish gate: preview must be clean (verified finish route, summary,
+  // finish step, captions on real media, no newsroom assets commercially).
+  router.post('/catalog/:id/publish', async (req, res) => {
+    const catalog = await getCatalogById(String(req.params.id));
+    if (!catalog) return res.status(404).json({ error: 'Webinar not found' });
+    const track = guidedTrackOf(catalog);
+    if (!track) return res.status(404).json({ error: 'No guided track on this catalog entry' });
+    let published: GuidedTrack;
+    try {
+      published = publishGuidedTrack(track);
+    } catch (error) {
+      return res.status(409).json({ error: error instanceof Error ? error.message : 'Not publishable', preview: previewGuidedTrack(track) });
+    }
+    await db.execute(sql`
+      UPDATE webinars SET status = 'active', track = ${JSON.stringify(published)}::jsonb, updated_at = now()
+      WHERE id = ${catalog.id}
+    `);
+    return res.json({ ok: true, webinar: await getCatalogById(catalog.id) });
+  });
+
+  // Honest session metrics from progress + submitted follow-ups.
+  router.get('/metrics', async (_req, res) => {
+    const progressResult = await db.execute(sql`
+      SELECT track_slug, status FROM webinar_progress LIMIT 5000
+    `);
+    const followupResult = await db.execute(sql`
+      SELECT track_slug, count(*)::int AS count FROM webinar_followup_requests GROUP BY track_slug
+    `);
+    const qualifiedByTrack = new Map(rows<{ track_slug: string; count: number }>(followupResult).map((r) => [r.track_slug, r.count]));
+    const facts = rows<{ track_slug: string; status: string }>(progressResult).map((r) => ({
+      trackSlug: r.track_slug,
+      status: (r.status === 'completed' ? 'completed' : r.status === 'abandoned' ? 'abandoned' : 'in_progress') as 'completed' | 'abandoned' | 'in_progress',
+      qualifiedBooking: false,
+      deliveryCostMicros: 0,
+      supportMinutes: 0,
+    }));
+    // Qualified bookings = submitted follow-up requests per track (counted
+    // from their own table, not inferred from progress rows).
+    const metrics = summarizeGuidedMetrics(facts).map((m) => ({
+      ...m,
+      qualifiedBookings: qualifiedByTrack.get(m.trackSlug) ?? 0,
+    }));
+    return res.json({
+      metrics,
+      qualifiedBookingsByTrack: Object.fromEntries(qualifiedByTrack),
+      note: 'Delivery cost and support effort come from packaging measurements; zero here means not yet recorded, not free.',
+    });
+  });
+
+  // Phase 5 packaging measurement instrumentation (decision stays Matthew's).
+  router.post('/packaging-measurements', async (req, res) => {
+    let fact;
+    try {
+      // Inconsistent facts (completed > started etc.) are rejected, never
+      // clamped into plausible-looking metrics.
+      fact = validatePackagingMeasurementFact(req.body ?? {});
+    } catch (error) {
+      return res.status(400).json({ error: error instanceof Error ? error.message : 'Invalid measurement' });
+    }
+    const id = randomUUID();
+    await db.execute(sql`
+      INSERT INTO packaging_measurements
+        (id, track_slug, deployment_id, sessions_started, sessions_completed, qualified_bookings,
+         avatar_cost_micros, model_cost_micros, setup_minutes, support_minutes)
+      VALUES (${id}, ${fact.trackSlug}, ${fact.deploymentId},
+              ${fact.sessionsStarted}, ${fact.sessionsCompleted}, ${fact.qualifiedBookings},
+              ${fact.avatarCostMicros}, ${fact.modelCostMicros}, ${fact.setupMinutes}, ${fact.supportMinutes})
+    `);
+    return res.status(201).json({ ok: true, id });
+  });
+
+  router.get('/packaging-measurements', async (req, res) => {
+    const result = await db.execute(sql`SELECT * FROM packaging_measurements ORDER BY created_at DESC LIMIT 1000`);
+    const facts = rows<Record<string, unknown>>(result).map((r) => ({
+      trackSlug: String(r.track_slug),
+      deploymentId: r.deployment_id ? String(r.deployment_id) : null,
+      sessionsStarted: Number(r.sessions_started) || 0,
+      sessionsCompleted: Number(r.sessions_completed) || 0,
+      qualifiedBookings: Number(r.qualified_bookings) || 0,
+      avatarCostMicros: Number(r.avatar_cost_micros) || 0,
+      modelCostMicros: Number(r.model_cost_micros) || 0,
+      setupMinutes: Number(r.setup_minutes) || 0,
+      supportMinutes: Number(r.support_minutes) || 0,
+    }));
+    return res.json({
+      byTrack: summarizePackagingMeasurements(facts, 'track'),
+      byDeployment: summarizePackagingMeasurements(facts, 'deployment'),
+      proposedPackaging: PROPOSED_WEBINAR_PACKAGING,
+    });
   });
 
   router.get('/sessions', async (_req, res) => {
@@ -1159,7 +1416,9 @@ export function createWebinarAdminRouter(ceo: ApexCEO) {
   // Post-webinar follow-up enrollment seam into the Phase 3 newsroom drip.
   // Approval-gated: enrollments wait; process-due stages into Pending Sends.
   // Nothing sends from here.
-  router.post('/:id/followup-enroll', async (req, res) => {
+  // Owner-private: this seam writes into newsroom drip assets, so a
+  // commercial webinar workspace must never reach it (Manual Phase 0).
+  router.post('/:id/followup-enroll', requireOwnerPrivate, async (req, res) => {
     const session = await getSessionById(String(req.params.id));
     if (!session) return res.status(404).json({ error: 'Webinar not found' });
     const sequenceId = req.body?.sequenceId ? String(req.body.sequenceId) : null;

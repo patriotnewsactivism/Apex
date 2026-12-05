@@ -532,6 +532,23 @@ export function WebinarRoom({ slug }: { slug: string }) {
           {segment.demoCue && (
             <div style={{ marginTop: isMobile ? 22 : 34, padding: isMobile ? 12 : 16, borderRadius: 10, background: 'rgba(201,166,107,0.09)', color: '#c9a66b', fontSize: 13, overflowWrap: 'anywhere' }}>{segment.demoCue}</div>
           )}
+          {/* Text fallback + captions: usable with keyboard only, on mobile,
+              or if the avatar, sound, or network drops. */}
+          {segment.narration && (
+            <div aria-live="polite" style={{ marginTop: isMobile ? 18 : 26, padding: isMobile ? 12 : 16, borderRadius: 10, border: '1px solid rgba(255,255,255,0.1)', color: '#d6d2ca', fontSize: 14, lineHeight: 1.6, overflowWrap: 'anywhere' }}>
+              <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.14em', color: '#777b85', marginBottom: 6 }}>Captions / text path</div>
+              {segment.narration}
+            </div>
+          )}
+          {qualifyingDone && Object.keys(qualifyingAnswers).length > 0 && (
+            <div style={{ marginTop: 16, padding: isMobile ? 12 : 16, borderRadius: 10, background: 'rgba(120,181,140,0.08)', color: '#d6d2ca', fontSize: 14, lineHeight: 1.6 }}>
+              <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.14em', color: '#78b58c', marginBottom: 6 }}>Your summary</div>
+              {(snapshot.qualifyingQuestions ?? []).filter((q) => qualifyingAnswers[q.id]).map((q) => (
+                <div key={q.id}>{q.prompt} <strong>{qualifyingAnswers[q.id]}</strong></div>
+              ))}
+              <div style={{ marginTop: 8 }}>Next step: {snapshot.session.ctaLabel}</div>
+            </div>
+          )}
           {segment.id === 'roi' && (
             <div style={{ marginTop: isMobile ? 22 : 30, padding: isMobile ? 14 : 20, borderRadius: 12, border: '1px solid rgba(201,166,107,0.22)', background: 'rgba(0,0,0,0.18)', minWidth: 0 }}>
               <div style={{ color: '#c9a66b', fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.14em' }}>Live ROI worksheet</div>

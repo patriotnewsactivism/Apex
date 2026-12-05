@@ -1508,6 +1508,9 @@ export const webinars = pgTable('webinars', {
   knowledgeDocs: jsonb('knowledge_docs').$type<Array<Record<string, unknown>>>().notNull().default([]),
   qualifyingQuestions: jsonb('qualifying_questions').$type<Array<Record<string, unknown>>>().notNull().default([]),
   status: text('status').notNull().default('active'), // draft | active | archived
+  workspaceId: text('workspace_id').notNull().default('apex-commercial'),
+  visibility: text('visibility').notNull().default('commercial'), // commercial | owner_private
+  track: jsonb('track').$type<Record<string, unknown>>().notNull().default({}),
   createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
 });
@@ -1527,11 +1530,107 @@ export const webinarQualifyingAnswers = pgTable('webinar_qualifying_answers', {
 export type WebinarRow = typeof webinars.$inferSelect;
 export type WebinarQualifyingAnswerRow = typeof webinarQualifyingAnswers.$inferSelect;
 
+// Manual Phases 2-5 (additive): guided progress (one record per
+// session+attendee), follow-up requests (persisted only on submit),
+// managed deployments, trigger dedupe ledger, packaging measurements.
+export const webinarProgress = pgTable('webinar_progress', {
+  id: text('id').primaryKey(),
+  sessionId: text('session_id').notNull(),
+  attendeeId: text('attendee_id').notNull(),
+  trackSlug: text('track_slug').notNull(),
+  channel: text('channel').notNull().default('avatar'), // avatar | voice | chat | text
+  currentStepIndex: integer('current_step_index').notNull().default(0),
+  answers: jsonb('answers').$type<Record<string, string>>().notNull().default({}),
+  confirmedAssumptions: jsonb('confirmed_assumptions').$type<string[]>().notNull().default([]),
+  status: text('status').notNull().default('in_progress'),
+  startedAt: timestamp('started_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  completedAt: timestamp('completed_at', { withTimezone: true, mode: 'date' }),
+  createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+});
+
+export const webinarFollowupRequests = pgTable('webinar_followup_requests', {
+  id: text('id').primaryKey(),
+  sessionId: text('session_id').notNull(),
+  attendeeId: text('attendee_id').notNull(),
+  trackSlug: text('track_slug').notNull(),
+  kind: text('kind').notNull(),
+  route: text('route'),
+  detail: jsonb('detail').$type<Record<string, string>>().notNull().default({}),
+  submittedAt: timestamp('submitted_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+});
+
+export const managedDeployments = pgTable('managed_deployments', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  objective: text('objective').notNull().default(''),
+  owner: text('owner').notNull().default(''),
+  target: text('target').notNull().default(''),
+  approvedChannels: jsonb('approved_channels').$type<string[]>().notNull().default([]),
+  handoffCriteria: text('handoff_criteria').notNull().default(''),
+  dailyCostLimitMicros: integer('daily_cost_limit_micros').notNull().default(0),
+  monthlyCostLimitMicros: integer('monthly_cost_limit_micros').notNull().default(0),
+  status: text('status').notNull().default('draft'),
+  ownerApprovalRequiredFor: jsonb('owner_approval_required_for').$type<string[]>().notNull().default([]),
+  createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+});
+
+export const deploymentTriggerEvents = pgTable('deployment_trigger_events', {
+  id: text('id').primaryKey(),
+  eventId: text('event_id').notNull().unique(),
+  deploymentId: text('deployment_id').notNull(),
+  channel: text('channel').notNull(),
+  kind: text('kind').notNull(),
+  contactId: text('contact_id'),
+  decision: text('decision').notNull(),
+  reason: text('reason').notNull().default(''),
+  occurredAt: timestamp('occurred_at', { withTimezone: true, mode: 'date' }),
+  createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+});
+
+export const packagingMeasurements = pgTable('packaging_measurements', {
+  id: text('id').primaryKey(),
+  trackSlug: text('track_slug').notNull(),
+  deploymentId: text('deployment_id'),
+  sessionsStarted: integer('sessions_started').notNull().default(0),
+  sessionsCompleted: integer('sessions_completed').notNull().default(0),
+  qualifiedBookings: integer('qualified_bookings').notNull().default(0),
+  avatarCostMicros: integer('avatar_cost_micros').notNull().default(0),
+  modelCostMicros: integer('model_cost_micros').notNull().default(0),
+  setupMinutes: integer('setup_minutes').notNull().default(0),
+  supportMinutes: integer('support_minutes').notNull().default(0),
+  createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+});
+
+export type WebinarProgressRow = typeof webinarProgress.$inferSelect;
+export type ManagedDeploymentRow = typeof managedDeployments.$inferSelect;
+export type PackagingMeasurementRow = typeof packagingMeasurements.$inferSelect;
+
+// Pilot application intake (Manual Phase 1, additive).
+export const pilotApplications = pgTable('pilot_applications', {
+  id: text('id').primaryKey(),
+  sell: text('sell').notNull(),
+  reach: text('reach').notNull(),
+  qualified: text('qualified').notNull(),
+  email: text('email').notNull(),
+  status: text('status').notNull().default('new'),
+  dedupeKey: text('dedupe_key').notNull().unique(),
+  createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+});
+export type PilotApplicationRow = typeof pilotApplications.$inferSelect;
+
 // Workforce accountability (overhaul Phase 5): every agent run records its
 // objective, cost route, and the artifact/metric it produced. A finished
 // task with no output row is flagged zero-output, not celebrated.
 export const agentRunOutputs = pgTable('agent_run_outputs', {
   id: text('id').primaryKey(),
+  // Deterministic per-run identity (task + attempt). Unique when present so
+  // the agent runtime can auto-write one row per finished run and a retry
+  // of that write can never double-count output.
+  runKey: text('run_key'),
   taskId: text('task_id'),
   agentId: text('agent_id').notNull(),
   module: text('module'),
@@ -1552,6 +1651,7 @@ export const agentRunOutputs = pgTable('agent_run_outputs', {
 }, (table) => ({
   agentIdx: index('agent_run_outputs_agent_idx').on(table.agentId, table.createdAt),
   taskIdx: index('agent_run_outputs_task_idx').on(table.taskId),
+  runKeyUniq: uniqueIndex('agent_run_outputs_run_key_unique').on(table.runKey).where(sql`run_key IS NOT NULL`),
 }));
 
 // Delegation ledger: parent/child task, who delegated to whom, the
@@ -1595,20 +1695,25 @@ export type PracticePitchRunRow = typeof practicePitchRuns.$inferSelect;
 // record outbound deliveries and automation evaluations.
 export const webhookDeliveries = pgTable('webhook_deliveries', {
   id: text('id').primaryKey(),
+  // Caller-supplied idempotency key for outbound deliveries: enqueueing the
+  // same event twice returns the existing audit row instead of sending twice.
+  deliveryKey: text('delivery_key'),
   direction: text('direction').notNull().default('outbound'), // outbound | inbound
   provider: text('provider').notNull().default('generic'),
   eventType: text('event_type').notNull(),
   targetUrl: text('target_url'),
-  status: text('status').notNull().default('queued'), // queued | delivered | retry_scheduled | failed | received | rejected_signature
+  status: text('status').notNull().default('queued'), // queued | delivered | retry_scheduled | failed | dry_run | received | rejected_signature
   attempt: integer('attempt').notNull().default(0),
   nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true, mode: 'date' }),
   signatureValid: boolean('signature_valid'),
+  responseStatus: integer('response_status'),
   payload: jsonb('payload').$type<Record<string, unknown>>().notNull().default({}),
   lastError: text('last_error'),
   createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
 }, (table) => ({
   statusIdx: index('webhook_deliveries_status_idx').on(table.status, table.nextAttemptAt),
+  deliveryKeyUniq: uniqueIndex('webhook_deliveries_delivery_key_unique').on(table.deliveryKey).where(sql`delivery_key IS NOT NULL`),
 }));
 
 export const automationRuns = pgTable('automation_runs', {

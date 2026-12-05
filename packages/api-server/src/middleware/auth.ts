@@ -108,3 +108,22 @@ export function requireAdminAuth(req: Request, res: Response, next: NextFunction
   }
   res.status(401).json({ error: 'Invalid token' });
 }
+
+/**
+ * Owner-private boundary (Manual Phase 0): the newsroom is private to the
+ * owner/operator. Only the full admin credential may reach newsroom routes
+ * or any seam that writes into newsroom assets (e.g. webinar follow-up
+ * enrollment into the newsroom drip). Scoped non-owner credentials
+ * (outcome ingest, Vapi SMS, lead import) and any future commercial
+ * workspace credential are denied here even if a route is later mounted
+ * for them, and unauthenticated requests never pass. Defense in depth on
+ * top of requireAdminAuth, which already rejects those credentials on
+ * newsroom paths today.
+ */
+export function requireOwnerPrivate(req: Request, res: Response, next: NextFunction): void {
+  if (requestAuthKind(req) === 'admin' || validateAdminToken(req.headers.authorization)) {
+    next();
+    return;
+  }
+  res.status(403).json({ error: 'Owner-private resource' });
+}

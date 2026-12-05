@@ -7,6 +7,29 @@ import type { TaskInput } from './types.js';
 import { recordDequeueAttempt, recordDequeueSuccess, recordDequeueFailure, recordHardTimeoutQuarantine } from './runtime-health.js';
 import { logTaskOutcome } from './execution-outcome.js';
 import {
+  finishedRunInputForTask,
+  recordFinishedRunOutput,
+  type FinishedRunInput,
+} from './agent-run-ledger.js';
+
+/**
+ * Per-run output ledger auto-write (Phase 5 gap closure): every finished
+ * run records an artifact/metric row or an explicit zero-output row,
+ * idempotent on (task, attempt). Best-effort telemetry — a ledger failure
+ * must never turn a finished task into a failed one; zero-output task
+ * detection remains the backstop.
+ */
+async function recordRunLedgerBestEffort(input: FinishedRunInput): Promise<void> {
+  try {
+    await recordFinishedRunOutput(input);
+  } catch (err) {
+    console.warn(
+      `[TaskQueue] run-output ledger write failed for task ${input.taskId}:`,
+      err instanceof Error ? err.message : err,
+    );
+  }
+}
+import {
   getLLMPauseRetryAt,
   getTransientLLMRetryDelayMs,
   isTransientLLMChainFailure,
@@ -422,6 +445,7 @@ export class TaskQueue {
    * execution may close its quarantine successfully.
    */
   async complete(taskId: string, result: string): Promise<void> {
+    let completedRow: Task | null = null;
     try {
       const [completed] = await db
         .update(tasks)
@@ -446,13 +470,14 @@ export class TaskQueue {
             ),
           ),
         )
-        .returning({ id: tasks.id });
+        .returning();
 
       if (!completed) {
         throw new Error(
           `Task ${taskId} completion rejected because it is no longer owned by this execution state`,
         );
       }
+      completedRow = completed;
     } catch (err) {
       requireDurabilityOrAllowLocalFallback('complete', err);
     }
@@ -470,6 +495,11 @@ export class TaskQueue {
       memTask.nextRetryAt = null;
       memTask.leasedAt = null;
       memTask.completedAt = new Date();
+    }
+
+    const finished = completedRow ?? memTask;
+    if (finished) {
+      await recordRunLedgerBestEffort(finishedRunInputForTask(finished, 'done'));
     }
   }
 
@@ -573,6 +603,11 @@ export class TaskQueue {
             leasedAt: null,
             updatedAt: new Date(),
           }).where(eq(tasks.id, taskId));
+          // This attempt finished (and will retry): ledger it under the
+          // pre-increment attempt number so the next attempt is a new run.
+          await recordRunLedgerBestEffort(
+            finishedRunInputForTask(task, 'failed_retry_scheduled', { error }),
+          );
         } else {
           await db.update(tasks).set({
             status: 'failed',
@@ -581,6 +616,9 @@ export class TaskQueue {
             leasedAt: null,
             updatedAt: new Date(),
           }).where(eq(tasks.id, taskId));
+          await recordRunLedgerBestEffort(
+            finishedRunInputForTask(task, 'failed', { error }),
+          );
         }
         return;
       }
@@ -619,6 +657,9 @@ export class TaskQueue {
       memTask.status = 'failed';
       memTask.errorMessage = error;
       memTask.leasedAt = null;
+      await recordRunLedgerBestEffort(
+        finishedRunInputForTask(memTask, 'failed', { error }),
+      );
     }
   }
 

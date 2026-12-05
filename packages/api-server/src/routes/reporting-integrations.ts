@@ -15,10 +15,13 @@ import {
   applyEngagementEvent,
   buildIntegrationRegistry,
   crossModuleOverview,
+  drainOutboundWebhooks,
   dryRunAutomation,
+  enqueueOutboundWebhook,
   explainAutomation,
   listMarketingConnections,
   normalizeEngagementEvent,
+  outboundWebhookConfig,
   overviewCsvRows,
   reportRowsToCsv,
   verifyWebhookSignature,
@@ -198,6 +201,68 @@ export function createReportingIntegrationsRouter() {
       res.json({ deliveries: rows });
     } catch (err) {
       res.status(500).json({ error: errorMessage(err) });
+    }
+  });
+
+  // Outbound generic webhook: queue / test / drain. Fail-closed without
+  // APEX_OUTBOUND_WEBHOOK_ENABLED + URL + secret. Test mode is dry-run:
+  // it records what would be sent and sends nothing. Drain sends only
+  // when the caller explicitly passes { dryRun: false } AND config is
+  // ready; the background loop (runtime bootstrap) is the normal sender.
+  router.get('/webhooks/outbound/status', async (_req, res) => {
+    const config = outboundWebhookConfig();
+    res.json({
+      enabled: config.enabled,
+      configured: Boolean(config.targetUrl && config.secret),
+      targetConfigured: Boolean(config.targetUrl),
+      secretConfigured: Boolean(config.secret),
+      disabledReason: config.disabledReason,
+    });
+  });
+
+  router.post('/webhooks/outbound/enqueue', async (req, res) => {
+    try {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const eventType = typeof body.eventType === 'string' ? body.eventType.trim() : '';
+      if (!eventType) return res.status(400).json({ error: 'eventType required' });
+      const payload = (body.payload && typeof body.payload === 'object' && !Array.isArray(body.payload))
+        ? body.payload as Record<string, unknown> : {};
+      const dryRun = body.dryRun !== false; // default dry-run; explicit false queues for real
+      const queued = await enqueueOutboundWebhook(
+        {
+          eventType,
+          payload,
+          deliveryKey: typeof body.deliveryKey === 'string' ? body.deliveryKey : undefined,
+        },
+        { dryRun },
+      );
+      return res.status(queued.deduped ? 200 : 201).json({
+        ...queued,
+        confirmed: dryRun
+          ? 'Dry-run recorded in the delivery audit ledger; nothing sent.'
+          : queued.deduped
+            ? 'Already queued for this delivery key; not queued twice.'
+            : 'Queued for signed delivery; sender loop will deliver with capped retries.',
+      });
+    } catch (err) {
+      return res.status(500).json({ error: errorMessage(err) });
+    }
+  });
+
+  router.post('/webhooks/outbound/drain', async (req, res) => {
+    try {
+      const dryRun = req.body?.dryRun !== false; // explicit false required to send
+      const result = await drainOutboundWebhooks({ dryRun });
+      return res.json({
+        ...result,
+        note: dryRun
+          ? 'dry-run: signed previews built, nothing sent'
+          : result.disabledReason
+            ? `not sent: ${result.disabledReason}`
+            : 'drain pass complete; outcomes in the delivery audit ledger',
+      });
+    } catch (err) {
+      return res.status(500).json({ error: errorMessage(err) });
     }
   });
 

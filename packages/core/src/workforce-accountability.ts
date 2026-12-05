@@ -424,6 +424,91 @@ export function practicePitchDestinationAllowed(destinationPhone: string | null 
   return digits(destinationPhone) === digits(operatorPhone) && digits(operatorPhone).length >= 10;
 }
 
+export const PRACTICE_PITCH_SCORECARD_KEYS = ['opening', 'angle', 'qualifying', 'objections', 'close'] as const;
+
+/**
+ * Simulation readiness check, run before any dial is even offered:
+ * operator phone saved, plan targets only that phone, explicit click
+ * required, no auto-dial, and the lead's number appears nowhere in the
+ * plan. Pure — placing the call stays the existing rehearsal endpoint.
+ */
+export function validatePracticePitchReadiness(input: {
+  lead: PracticePitchLead;
+  operatorPhone: string | null | undefined;
+  plan: PracticePitchPlan | null | undefined;
+}): { ready: boolean; checks: Array<{ key: string; passed: boolean; detail: string }> } {
+  const digits = (v: string) => v.replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
+  const operatorSaved = Boolean(input.operatorPhone && digits(input.operatorPhone).length >= 10);
+  const plan = input.plan ?? null;
+  const leadDigits = input.lead.contactPhone ? digits(input.lead.contactPhone) : '';
+  const planJson = plan ? JSON.stringify(plan) : '';
+  const checks = [
+    {
+      key: 'operator_phone_saved',
+      passed: operatorSaved,
+      detail: operatorSaved ? 'operator rehearsal phone saved' : 'save the operator rehearsal phone first',
+    },
+    {
+      key: 'destination_operator_only',
+      passed: plan?.destination === 'operator_rehearsal_phone',
+      detail: 'destination is the operator rehearsal phone, never the lead',
+    },
+    {
+      key: 'explicit_click_required',
+      passed: plan?.requiresExplicitClick === true,
+      detail: 'one explicit click authorizes one call',
+    },
+    {
+      key: 'no_auto_dial',
+      passed: plan?.autoDial === false,
+      detail: 'never auto-dials on page load or plan creation',
+    },
+    {
+      key: 'lead_number_absent',
+      passed: !leadDigits || !planJson.replace(/\D/g, '').includes(leadDigits),
+      detail: 'lead phone number appears nowhere in the simulation plan',
+    },
+    {
+      key: 'scorecard_present',
+      passed: Boolean(plan && plan.scorecard.length === PRACTICE_PITCH_SCORECARD_KEYS.length),
+      detail: 'scorecard covers opening, angle, qualifying, objections, close',
+    },
+  ];
+  return { ready: checks.every((c) => c.passed), checks };
+}
+
+/**
+ * Scorecard input validation: every key present, numeric, 0–2, no
+ * unknown keys. scorePracticePitch clamps for display math; the route
+ * rejects malformed input instead of silently recording a clamped lie.
+ */
+export function validatePracticePitchScores(
+  scores: unknown,
+): { ok: boolean; errors: string[]; scores: Record<string, number> } {
+  const errors: string[] = [];
+  const clean: Record<string, number> = {};
+  if (!scores || typeof scores !== 'object' || Array.isArray(scores)) {
+    return { ok: false, errors: ['scores object required'], scores: clean };
+  }
+  const record = scores as Record<string, unknown>;
+  for (const key of Object.keys(record)) {
+    if (!(PRACTICE_PITCH_SCORECARD_KEYS as readonly string[]).includes(key)) {
+      errors.push(`unknown scorecard key: ${key}`);
+    }
+  }
+  for (const key of PRACTICE_PITCH_SCORECARD_KEYS) {
+    const value = record[key];
+    if (typeof value !== 'number' || !Number.isFinite(value)) {
+      errors.push(`${key} score required (0-2)`);
+    } else if (value < 0 || value > 2) {
+      errors.push(`${key} score out of range (0-2)`);
+    } else {
+      clean[key] = value;
+    }
+  }
+  return { ok: errors.length === 0, errors, scores: clean };
+}
+
 export function scorePracticePitch(scores: Record<string, number>): { total: number; max: number; verdict: string } {
   const keys = ['opening', 'angle', 'qualifying', 'objections', 'close'];
   let total = 0;
