@@ -27,10 +27,17 @@ type WebinarSnapshot = {
     startedAt: string | null;
     ctaLabel: string;
     ctaUrl: string;
+    presenterState?: string;
+    scheduledAt?: string | null;
+    topic?: string | null;
+    hostAvatar?: string | null;
   };
   currentSegment: Segment;
   segments: Segment[];
-  attendeeCount: number;
+  attendeeCount: number | null;
+  attendance?: { label: string; showCount: boolean; count: number | null };
+  engagementPrompt?: string | null;
+  qualifyingQuestions?: Array<{ id: string; prompt: string; kind: string; choices?: string[] }>;
   questions: Array<{
     id: string;
     question: string;
@@ -74,6 +81,8 @@ export function WebinarRoom({ slug }: { slug: string }) {
   const [company, setCompany] = useState('');
   const [phone, setPhone] = useState('');
   const [question, setQuestion] = useState('');
+  const [qualifyingAnswers, setQualifyingAnswers] = useState<Record<string, string>>({});
+  const [qualifyingDone, setQualifyingDone] = useState(false);
   const [answering, setAnswering] = useState(false);
   const [joinError, setJoinError] = useState('');
   const [interactiveHostConsent, setInteractiveHostConsent] = useState(false);
@@ -330,6 +339,17 @@ export function WebinarRoom({ slug }: { slug: string }) {
     }
   };
 
+  const submitQualifying = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!attendeeId) return;
+    const res = await fetch(`/api/webinar/public/${encodeURIComponent(slug)}/qualifying`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ attendeeId, answers: qualifyingAnswers }),
+    });
+    if (res.ok) setQualifyingDone(true);
+  };
+
   const clickCta = () => {
     if (!snapshot || !attendeeId) return;
     void fetch(`/api/webinar/public/${encodeURIComponent(slug)}/engagement`, {
@@ -456,7 +476,7 @@ export function WebinarRoom({ slug }: { slug: string }) {
           <div style={{ fontSize: isMobile ? 12 : 14, marginTop: 4, color: '#d6d2ca', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{snapshot.session.title}</div>
         </div>
         <div className="webinar-room-header-actions" style={{ display: 'flex', alignItems: 'center', gap: isMobile ? 7 : 12, flexShrink: 0 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 5, color: '#9b9da4', fontSize: isMobile ? 10 : 12, whiteSpace: 'nowrap' }}><Users size={isMobile ? 12 : 14} /> {snapshot.attendeeCount}{isMobile ? '' : ' live'}</div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 5, color: '#9b9da4', fontSize: isMobile ? 10 : 12, whiteSpace: 'nowrap' }}><Users size={isMobile ? 12 : 14} /> {snapshot.attendance?.label ?? 'Live now'}</div>
           {tavusHostState === 'error' ? (
             <button onClick={() => {
               if (!startedAudio) {
@@ -564,6 +584,36 @@ export function WebinarRoom({ slug }: { slug: string }) {
               The AI video host runs a separate live conversation for this attendee while APEX keeps the webinar state, slides, Q&A, engagement and follow-up workflow synchronized.
             </div>
           </div>
+
+          {(snapshot.qualifyingQuestions?.length ?? 0) > 0 && !qualifyingDone && (
+            <div style={{ ...card, padding: isMobile ? 15 : 20, minWidth: 0 }}>
+              <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.14em', color: '#777b85', marginBottom: 8 }}>Quick questions</div>
+              <form onSubmit={submitQualifying} style={{ display: 'grid', gap: 12 }}>
+                {snapshot.qualifyingQuestions!.map((q) => (
+                  <label key={q.id} style={{ display: 'grid', gap: 6, fontSize: 13, color: '#d6d2ca' }}>
+                    {q.prompt}
+                    {q.kind === 'choice' && q.choices?.length ? (
+                      <select
+                        value={qualifyingAnswers[q.id] ?? ''}
+                        onChange={(e) => setQualifyingAnswers((prev) => ({ ...prev, [q.id]: e.target.value }))}
+                        style={{ ...inputStyle, width: '100%', boxSizing: 'border-box' }}
+                      >
+                        <option value="">Choose…</option>
+                        {q.choices.map((choice) => <option key={choice} value={choice}>{choice}</option>)}
+                      </select>
+                    ) : (
+                      <input
+                        value={qualifyingAnswers[q.id] ?? ''}
+                        onChange={(e) => setQualifyingAnswers((prev) => ({ ...prev, [q.id]: e.target.value }))}
+                        style={{ ...inputStyle, width: '100%', boxSizing: 'border-box' }}
+                      />
+                    )}
+                  </label>
+                ))}
+                <button type="submit" style={{ ...buttonStyle, width: '100%' }}>Send answers</button>
+              </form>
+            </div>
+          )}
 
           <div style={{ ...card, padding: isMobile ? 15 : 20, minWidth: 0 }}>
             <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.14em', color: '#777b85', marginBottom: 8 }}>Text question backup</div>

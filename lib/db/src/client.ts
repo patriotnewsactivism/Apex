@@ -1494,6 +1494,65 @@ export async function migrate() {
   await client`CREATE INDEX IF NOT EXISTS newsroom_messages_story_idx ON newsroom_messages (story_id, created_at)`;
   await client`CREATE INDEX IF NOT EXISTS newsroom_messages_contact_idx ON newsroom_messages (contact_id, created_at)`;
 
+  // Webinar platform (overhaul Phase 4, additive): catalog as data,
+  // sessions reference a catalog entry, presenter state for co-host
+  // handoff, scheduled start, qualifying answers, attendee->contact link.
+  await client`
+    CREATE TABLE IF NOT EXISTS webinars (
+      id text PRIMARY KEY,
+      slug text NOT NULL UNIQUE,
+      title text NOT NULL,
+      topic text NOT NULL DEFAULT '',
+      description text NOT NULL DEFAULT '',
+      host_name text NOT NULL DEFAULT 'Don',
+      host_avatar text NOT NULL DEFAULT '',
+      avatar_provider text NOT NULL DEFAULT 'anam',
+      mode text NOT NULL DEFAULT 'autonomous',
+      cta_label text NOT NULL DEFAULT 'Learn more',
+      cta_url text NOT NULL DEFAULT '',
+      slides jsonb NOT NULL DEFAULT '[]'::jsonb,
+      knowledge_docs jsonb NOT NULL DEFAULT '[]'::jsonb,
+      qualifying_questions jsonb NOT NULL DEFAULT '[]'::jsonb,
+      status text NOT NULL DEFAULT 'active',
+      created_at timestamptz NOT NULL DEFAULT now(),
+      updated_at timestamptz NOT NULL DEFAULT now()
+    )
+  `;
+  await client`ALTER TABLE webinar_sessions ADD COLUMN IF NOT EXISTS webinar_id text`;
+  await client`ALTER TABLE webinar_sessions ADD COLUMN IF NOT EXISTS scheduled_at timestamptz`;
+  await client`ALTER TABLE webinar_sessions ADD COLUMN IF NOT EXISTS presenter_state text NOT NULL DEFAULT 'autonomous'`;
+  await client`ALTER TABLE webinar_attendees ADD COLUMN IF NOT EXISTS contact_id text`;
+  await client`
+    CREATE TABLE IF NOT EXISTS webinar_qualifying_answers (
+      id text PRIMARY KEY,
+      session_id text NOT NULL,
+      attendee_id text NOT NULL,
+      question_id text NOT NULL,
+      answer text NOT NULL,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      updated_at timestamptz NOT NULL DEFAULT now(),
+      UNIQUE (session_id, attendee_id, question_id)
+    )
+  `;
+  await client`CREATE INDEX IF NOT EXISTS webinar_qualifying_answers_session_idx ON webinar_qualifying_answers (session_id, attendee_id)`;
+  // Seed: the existing APEX + BuildMyBot webinar as first catalog entry.
+  // Empty slides = the built-in default segment deck until edited as data.
+  await client`
+    INSERT INTO webinars (id, slug, title, topic, description, host_name, host_avatar, avatar_provider, mode, cta_label, cta_url, qualifying_questions, knowledge_docs)
+    VALUES (
+      'webinar-catalog-apex-buildmybot',
+      'apex-buildmybot',
+      'The AI Workforce: APEX + BuildMyBot Live',
+      'AI workforce for prospecting, customer conversations, follow-up, and revenue operations',
+      'See how APEX and BuildMyBot work together as an AI workforce.',
+      'Don', '', 'anam', 'autonomous',
+      'Explore BuildMyBot.app', 'https://buildmybot.app',
+      '[{"id":"biggest-pain","prompt":"What is the biggest revenue leak in your business right now?","kind":"choice","choices":["Missed calls","Slow follow-up","Not enough qualified leads","Manual busywork"],"intentValues":["missed calls","slow follow-up","not enough qualified leads"],"tag":"pain"},{"id":"timeline","prompt":"When do you want this fixed?","kind":"choice","choices":["Now","This month","This quarter","Just researching"],"intentValues":["now","this month"],"tag":"timeline"}]'::jsonb,
+      '[{"id":"product-brief","title":"APEX + BuildMyBot product brief","body":"APEX is an autonomous workforce and control plane: lead research, decision-maker enrichment, campaign segmentation, outreach operations, pipeline, follow-up, spend observability, and operator approvals. BuildMyBot.app is the customer-facing AI employee layer: phone, website chat, SMS, lead qualification, scheduling, and follow-up with preserved context. Pricing, custom integrations, and commitments are confirmed by Matthew; do not invent customer counts, conversion rates, or guaranteed ROI."}]'::jsonb
+    )
+    ON CONFLICT (id) DO NOTHING
+  `;
+
   // Calendar booking (additive). The exclusion constraint is what makes two
   // concurrent holds for the same slot impossible. btree_gist is required
   // because the constraint mixes equality on organization_id with range overlap.
