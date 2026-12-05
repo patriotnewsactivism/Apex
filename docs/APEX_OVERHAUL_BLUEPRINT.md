@@ -218,3 +218,55 @@ acceptance criteria:
 Not done / not claimed: no prod deploy, no Atlas data migrated, drag
 stage remains select-to-move (existing board behavior), graduation
 requires QUALIFIED+ unless forced by the operator.
+
+## Phase 3 status (Dec. 5, 2026 — built in PR, not merged, not deployed)
+
+Stacked on Phase 2 (PR #417). What was built against the Phase 3
+acceptance criteria (publish story → dry-run shows per-contact
+personalized messages + drip schedule → operator approves → staged
+jobs only):
+
+- **Article intake**: manual entry gains source URL + topic tags;
+  operator-configured RSS/Atom feed import (`POST /newsroom/feed/import`)
+  lands articles as drafts with guid/link dedupe. Both paths built;
+  default is manual, feed only from a URL Matthew configures, private
+  hosts refused. Article-source decision (wtpnews.org/manual/both)
+  remains his — nothing auto-publishes.
+- **Audience segments** (`newsroom_segments`, criteria JSON): tags,
+  lifecycle stages, unified pipeline stages, companies, industries,
+  states, territories, prior-topic interest, require-prior-discussion.
+  Consent (denied/revoked), suppressions (incl. email/phone-only rows),
+  and do-not-contact are hard gates per channel — no segment can
+  include a suppressed or opted-out contact on that channel, and
+  exclusions are counted by reason in the preview.
+- **Personalization** (`packages/core/src/newsroom-hub.ts`,
+  deterministic, zero tokens): per-contact email/text/call copy
+  referencing the last timeline discussion (topic + summary), template
+  tokens, optional LLM rewrite seam with deterministic fallback. Every
+  generated message is stored in `newsroom_messages` exactly as staged,
+  tagged with its generator and prior-discussion reference.
+- **Drip sequences** (`newsroom_sequences` +
+  `newsroom_drip_enrollments`): default text day 0 → email day 2 →
+  call day 5, custom steps/templates, enrollment from a published
+  story, per-contact state, stop on reply (reply after enrollment),
+  opt-out, suppression, or operator stop; terminal states never move.
+  Due steps stage only into Pending Sends (`process-due` re-checks
+  consent/suppression/reply before staging).
+- **Approval gating**: dry-run preview writes nothing and shows exact
+  per-contact messages + schedule; enroll/process-due create only
+  send-safeguard jobs awaiting operator confirmation. No real sends
+  were made or proven in this phase; tests use the pure core.
+- **UI**: hub section in Newsroom — feed import, segment/sequence
+  creation, story/segment/sequence pickers, dry-run preview, enroll,
+  process-due, enrollment list with stop, pending-approval count,
+  outbound vs received logs separated. Every action confirms on
+  screen immediately with counts; no ambiguous pending state.
+- Tests: 13 new (segmentation/consent gates, personalization,
+  drip state machine, feed parsing). Core/api-server/dashboard/db
+  typecheck clean; dashboard build passes. Full api-server suite:
+  330 passed, 33 skipped, 1 pre-existing failure in
+  sales-playbook-call-line (untouched by this phase).
+
+Not done / not claimed: no prod deploy, no real send/call proven,
+engagement write-back is read-side (inbound timeline + reply-stop);
+opens/call-outcome attribution to pipeline is Phase 6 reporting.

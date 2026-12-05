@@ -9,6 +9,7 @@ import {
   openOutboundSendJob,
   SendSafeguardError,
 } from '@workspace/core';
+import { registerNewsroomHub } from './newsroom-hub.js';
 
 // ─── Newsroom — mass news dissemination ──────────────────────────────────────
 //
@@ -32,6 +33,8 @@ const storySchema = z.object({
   body: z.string().max(50000).optional().default(''),
   category: z.string().trim().max(60).optional().default('general'),
   urgency: z.enum(['standard', 'developing', 'urgent']).optional().default('standard'),
+  sourceUrl: z.string().trim().url().max(2000).optional(),
+  topicTags: z.array(z.string().trim().min(1).max(80)).max(20).optional().default([]),
 });
 
 const updateStorySchema = storySchema.partial().extend({
@@ -187,6 +190,9 @@ export function createNewsroomRouter() {
         category: parsed.data.category,
         urgency: parsed.data.urgency,
         status: 'draft',
+        sourceKind: 'manual',
+        sourceUrl: parsed.data.sourceUrl ?? null,
+        topicTags: parsed.data.topicTags,
         createdBy: 'operator',
         createdAt: now,
         updatedAt: now,
@@ -496,6 +502,8 @@ export function createNewsroomRouter() {
 
     res.status(201).json({ storyId: story.id, audience: label, reachableContacts: people.length, staged });
   });
+
+  registerNewsroomHub(router);
 
   return router;
 }
