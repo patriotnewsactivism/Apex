@@ -381,10 +381,33 @@ export interface WebinarAdminSession {
   updated_at: string;
   attendee_count?: number;
   question_count?: number;
+  webinar_id?: string | null;
+  scheduled_at?: string | null;
+  presenter_state?: string | null;
+}
+
+export interface WebinarCatalogEntry {
+  id: string;
+  slug: string;
+  title: string;
+  topic: string;
+  description: string;
+  host_name: string;
+  host_avatar: string;
+  avatar_provider: string;
+  mode: 'autonomous' | 'cohost';
+  cta_label: string;
+  cta_url: string;
+  slides: Array<Record<string, unknown>>;
+  knowledge_docs: Array<Record<string, unknown>>;
+  qualifying_questions: Array<Record<string, unknown>>;
+  status: string;
 }
 
 export interface WebinarAdminDashboard {
   session: WebinarAdminSession;
+  catalog?: WebinarCatalogEntry | null;
+  qualifyingAnswers?: Array<{ attendee_id: string; question_id: string; answer: string }>;
   segments: Array<{
     id: string;
     title: string;
@@ -1214,7 +1237,14 @@ export const api = {
   webinars: {
     list: () =>
       apiFetch<{ sessions: WebinarAdminSession[] }>('/webinar/admin/sessions').then((r) => r.sessions),
-    create: (body?: { title?: string; description?: string; mode?: 'autonomous' | 'cohost'; ctaLabel?: string; ctaUrl?: string }) =>
+    catalog: () =>
+      apiFetch<{ webinars: WebinarCatalogEntry[] }>('/webinar/admin/catalog').then((r) => r.webinars),
+    createCatalog: (body: { title: string; topic?: string; mode?: 'autonomous' | 'cohost'; hostAvatar?: string }) =>
+      apiFetch<{ webinar: WebinarCatalogEntry }>('/webinar/admin/catalog', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }).then((r) => r.webinar),
+    create: (body?: { title?: string; description?: string; mode?: 'autonomous' | 'cohost'; ctaLabel?: string; ctaUrl?: string; webinarId?: string; scheduledAt?: string }) =>
       apiFetch<{ session: WebinarAdminSession }>('/webinar/admin/sessions', {
         method: 'POST',
         body: JSON.stringify(body ?? {}),
@@ -1244,6 +1274,16 @@ export const api = {
         method: 'POST',
         body: JSON.stringify({ message }),
       }),
+    presenter: (id: string, action: 'handoff_to_avatar' | 'take_back' | 'start_autonomous' | 'stop_autonomous' | 'end') =>
+      apiFetch<{ session: WebinarAdminSession; presenterState: string }>(
+        `/webinar/admin/${encodeURIComponent(id)}/presenter`,
+        { method: 'POST', body: JSON.stringify({ action }) },
+      ),
+    followupEnroll: (id: string) =>
+      apiFetch<{ ok: boolean; enrolled: number; eligible: number; approvalGated: boolean }>(
+        `/webinar/admin/${encodeURIComponent(id)}/followup-enroll`,
+        { method: 'POST', body: JSON.stringify({}) },
+      ),
     followup: (id: string) =>
       apiFetch<{ goalId: string; qualifiedAttendees: number }>(
         `/webinar/admin/${encodeURIComponent(id)}/followup`,
