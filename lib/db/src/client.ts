@@ -1421,6 +1421,79 @@ export async function migrate() {
   `;
   await client`CREATE INDEX IF NOT EXISTS newsroom_disseminations_story_idx ON newsroom_disseminations (story_id, created_at)`;
 
+  // Newsroom hub (overhaul Phase 3, additive): article source fields, saved
+  // segments, drip plans/enrollments, per-contact message audit.
+  await client`ALTER TABLE newsroom_stories ADD COLUMN IF NOT EXISTS source_kind text NOT NULL DEFAULT 'manual'`;
+  await client`ALTER TABLE newsroom_stories ADD COLUMN IF NOT EXISTS source_url text`;
+  await client`ALTER TABLE newsroom_stories ADD COLUMN IF NOT EXISTS external_id text`;
+  await client`ALTER TABLE newsroom_stories ADD COLUMN IF NOT EXISTS topic_tags text[] NOT NULL DEFAULT ARRAY[]::text[]`;
+  await client`
+    CREATE TABLE IF NOT EXISTS newsroom_segments (
+      id text PRIMARY KEY,
+      name text NOT NULL,
+      criteria jsonb NOT NULL DEFAULT '{}'::jsonb,
+      status text NOT NULL DEFAULT 'active',
+      created_by text NOT NULL DEFAULT 'operator',
+      created_at timestamptz NOT NULL DEFAULT now(),
+      updated_at timestamptz NOT NULL DEFAULT now()
+    )
+  `;
+  await client`
+    CREATE TABLE IF NOT EXISTS newsroom_sequences (
+      id text PRIMARY KEY,
+      name text NOT NULL,
+      steps jsonb NOT NULL DEFAULT '[]'::jsonb,
+      templates jsonb NOT NULL DEFAULT '{}'::jsonb,
+      status text NOT NULL DEFAULT 'active',
+      created_by text NOT NULL DEFAULT 'operator',
+      created_at timestamptz NOT NULL DEFAULT now(),
+      updated_at timestamptz NOT NULL DEFAULT now()
+    )
+  `;
+  await client`
+    CREATE TABLE IF NOT EXISTS newsroom_drip_enrollments (
+      id text PRIMARY KEY,
+      story_id text NOT NULL,
+      segment_id text,
+      sequence_id text,
+      contact_id text NOT NULL,
+      status text NOT NULL DEFAULT 'waiting',
+      step_index integer NOT NULL DEFAULT 0,
+      steps jsonb NOT NULL DEFAULT '[]'::jsonb,
+      templates jsonb NOT NULL DEFAULT '{}'::jsonb,
+      next_at timestamptz,
+      stop_reason text,
+      enrolled_at timestamptz NOT NULL DEFAULT now(),
+      created_at timestamptz NOT NULL DEFAULT now(),
+      updated_at timestamptz NOT NULL DEFAULT now()
+    )
+  `;
+  await client`CREATE INDEX IF NOT EXISTS newsroom_drip_enrollments_story_contact_idx ON newsroom_drip_enrollments (story_id, contact_id)`;
+  await client`CREATE INDEX IF NOT EXISTS newsroom_drip_enrollments_due_idx ON newsroom_drip_enrollments (status, next_at)`;
+  await client`
+    CREATE TABLE IF NOT EXISTS newsroom_messages (
+      id text PRIMARY KEY,
+      story_id text NOT NULL,
+      enrollment_id text,
+      contact_id text NOT NULL,
+      step_index integer NOT NULL DEFAULT 0,
+      channel text NOT NULL,
+      destination text NOT NULL,
+      subject text,
+      body text NOT NULL,
+      prior_discussion_ref text,
+      generator text NOT NULL DEFAULT 'deterministic',
+      status text NOT NULL DEFAULT 'planned',
+      send_job_id text,
+      scheduled_at timestamptz,
+      detail jsonb NOT NULL DEFAULT '{}'::jsonb,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      updated_at timestamptz NOT NULL DEFAULT now()
+    )
+  `;
+  await client`CREATE INDEX IF NOT EXISTS newsroom_messages_story_idx ON newsroom_messages (story_id, created_at)`;
+  await client`CREATE INDEX IF NOT EXISTS newsroom_messages_contact_idx ON newsroom_messages (contact_id, created_at)`;
+
   // Calendar booking (additive). The exclusion constraint is what makes two
   // concurrent holds for the same slot impossible. btree_gist is required
   // because the constraint mixes equality on organization_id with range overlap.
