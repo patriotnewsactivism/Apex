@@ -7,6 +7,7 @@ import {
   type NewsroomStory,
   type NewsroomStagedResult,
 } from '../lib/api.js';
+import { NewsroomHubPanel } from './NewsroomHubPanel.js';
 import {
   AlertTriangle,
   Check,
@@ -1037,6 +1038,7 @@ export function NewsroomPanel() {
           </div>
         )}
       </div>
+      <NewsroomHubPanel stories={stories} />
     </div>
   );
 }

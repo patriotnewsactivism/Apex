@@ -73,6 +73,7 @@ export * from './specialists/index.js';
 export * from './crm/index.js';
 export * from './decision-maker.js';
 export * from './lead-pipeline.js';
+export * from './newsroom-hub.js';
 export {
   getCalendarBookingService,
   calendarBookingConfigured,
