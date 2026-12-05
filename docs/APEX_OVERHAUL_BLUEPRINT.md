@@ -176,3 +176,45 @@ maps to artifacts. No new paid resources without Matthew's say-so.
 3. Webinar topics/order after AI Workforce (BuildMyBot-only first?),
    and which avatar hosts each.
 4. Newsroom article source: wtpnews.org feed, manual entry, or both.
+
+## Phase 2 status (Dec. 5, 2026 — built in PR, not merged, not deployed)
+
+Stacked on Phase 1 (PR #416). What was built against the Phase 2
+acceptance criteria:
+
+- **One pipeline vocabulary** (`crm/unified-pipeline.ts`): 12 unified
+  stages from discovered to won/lost; lead `pipelineState` and deal
+  stage/status both map onto it deterministically; auto-advance state
+  machine (forward only, terminal stages never move, replies are
+  engagement not a stage). Deals carry `unifiedStage`; the board shows
+  the unified lead→deal funnel (`GET /crm/pipeline/unified`).
+- **Qualified lead becomes a deal in one click**
+  (`crm/graduate.ts`, `POST /crm/leads/:id/graduate`, "Make deal" in
+  Prospects): matches or creates company (domain, then name key) and
+  contact (email, then phone, then prior import stamp), opens a deal in
+  the first board stage, stamps the lead. Idempotent — a second click
+  returns the same deal. Board reflects it immediately.
+- **Searchable companies**: server-side search across name, domain,
+  website, industry, and contact name/email; sort by name/open
+  value/won value/contacts/recent; pagination with total. Company page
+  returns contacts + deals + timeline across its contacts.
+- **CRM nav**: Pipeline/Contacts/Companies/Territories folded under one
+  CRM group. Territories kept as the exclusivity/availability guard
+  (decision still Matthew's; nothing removed).
+- **Backfill**: `POST /crm/companies/backfill-links` (dry-run default)
+  links orphan contacts to companies and deals to their contact's
+  company. Idempotent, fills empty links only.
+- **Atlas CRM seam**: `crm/atlas-import.ts` +
+  `POST /crm/atlas/import/preview` normalize an Atlas export into
+  contact/company candidates with a dry-run plan and unknown-column
+  report. Writes nothing; merge/embed/retire and what data lives at
+  crm.apexwork.org remain Matthew's decision.
+- Tests: 10 new (state machine, mapping, matching, Atlas plan);
+  core/api-server/dashboard typecheck clean. The Phase 1 api-server
+  typecheck errors were a worktree symlink artifact (@workspace/db
+  resolving to the older checkout); with links pointed at the worktree
+  they are gone.
+
+Not done / not claimed: no prod deploy, no Atlas data migrated, drag
+stage remains select-to-move (existing board behavior), graduation
+requires QUALIFIED+ unless forced by the operator.
