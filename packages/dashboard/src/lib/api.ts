@@ -1234,6 +1234,18 @@ export const api = {
   },
 
 
+  workforce: {
+    overview: () => apiFetch<WorkforceOverview>('/workforce/overview'),
+    activity: (limit = 50) =>
+      apiFetch<{ activity: WorkforceActivityItem[] }>(`/workforce/activity?limit=${limit}`).then((r) => r.activity),
+    delegations: () =>
+      apiFetch<{ delegations: WorkforceDelegation[] }>('/workforce/delegations').then((r) => r.delegations),
+    practicePitchPlan: (leadId: string) =>
+      apiFetch<{ runId: string; plan: PracticePitchPlan; dialEndpoint: string }>(
+        `/workforce/practice-pitch/lead/${encodeURIComponent(leadId)}/plan`,
+      ),
+  },
+
   webinars: {
     list: () =>
       apiFetch<{ sessions: WebinarAdminSession[] }>('/webinar/admin/sessions').then((r) => r.sessions),
@@ -3056,4 +3068,86 @@ export interface SuggestionsResponse {
       nextRunAt: string | null;
     }>;
   };
+}
+
+// ─── Workforce accountability (overhaul Phase 5) ─────────────────────────────
+
+export interface WorkforceAgentRow {
+  id: string;
+  name: string;
+  role: string;
+  tier: number;
+  tierLabel: string;
+  parentId: string | null;
+  status: string;
+  runs: number;
+  outputs: number;
+  zeroOutputRuns: number;
+  consecutiveZero: number;
+  paused: boolean;
+  pauseMinutes: number;
+  costMicros: number;
+  paidCostMicros: number;
+  tokens: number;
+  counters: Record<string, number>;
+  lastOutputAt: string | null;
+  lastArtifact: string | null;
+  outputPerDollar: number | null;
+  yesterday: { outputs: number; costMicros: number; paidCostMicros: number };
+}
+
+export interface WorkforceOverview {
+  workforce: WorkforceAgentRow[];
+  tiers: Array<{ tier: number; label: string; agents: number }>;
+  zeroOutputTasks: Array<{
+    taskId: string;
+    title: string;
+    status: string;
+    assignedAgentId: string | null;
+    completedAt: string | null;
+    reason: string;
+  }>;
+  burn: Record<string, unknown>;
+  totals: { outputs: number; zeroOutputRuns: number; paidCostMicros: number };
+}
+
+export interface WorkforceActivityItem {
+  at: string;
+  agentId: string;
+  headline: string;
+  detail: string;
+  kind: 'output' | 'zero_output' | 'delegation';
+}
+
+export interface WorkforceDelegation {
+  id: string;
+  parentTaskId: string | null;
+  childTaskId: string | null;
+  fromAgentId: string;
+  toAgentId: string;
+  objective: string | null;
+  acceptanceCheck: string;
+  status: string;
+  evidenceRef: string | null;
+  createdAt: string;
+}
+
+export interface PracticePitchPlan {
+  leadId: string;
+  companyName: string;
+  destination: 'operator_rehearsal_phone';
+  simulation: {
+    buyerName: string;
+    companyName: string;
+    industry: string;
+    city: string;
+    outreachAngle: string;
+    openingLine: string;
+    qualifyingQuestions: string[];
+    objectionDrills: string[];
+  };
+  guardrails: string[];
+  scorecard: Array<{ key: string; label: string }>;
+  requiresExplicitClick: true;
+  autoDial: false;
 }
