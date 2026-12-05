@@ -1365,6 +1365,12 @@ export const newsroomStories = pgTable('newsroom_stories', {
   urgency: text('urgency').notNull().default('standard'),
   /** draft | published | archived */
   status: text('status').notNull().default('draft'),
+  /** manual | feed — how the article entered the Newsroom (Phase 3). */
+  sourceKind: text('source_kind').notNull().default('manual'),
+  sourceUrl: text('source_url'),
+  /** Feed guid/id/link, the import dedupe key. Null for manual stories. */
+  externalId: text('external_id'),
+  topicTags: text('topic_tags').array().notNull().default(sql`ARRAY[]::text[]`),
   createdBy: text('created_by').notNull().default('operator'),
   publishedAt: timestamp('published_at', { withTimezone: true, mode: 'date' }),
   createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
@@ -1396,6 +1402,85 @@ export const newsroomDisseminations = pgTable('newsroom_disseminations', {
 
 export type NewsroomStoryRow = typeof newsroomStories.$inferSelect;
 export type NewsroomDisseminationRow = typeof newsroomDisseminations.$inferSelect;
+
+// Newsroom hub (overhaul Phase 3): saved audience segments, drip plans,
+// per-contact enrollments, and the per-contact message audit record. Every
+// generated message is stored exactly as staged; staging still only creates
+// Pending Sends jobs, so nothing here can send on its own.
+
+export const newsroomSegments = pgTable('newsroom_segments', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  /** SegmentCriteria JSON (tags, stages, companies, territories, topics…). */
+  criteria: jsonb('criteria').$type<Record<string, unknown>>().notNull().default({}),
+  status: text('status').notNull().default('active'), // active | archived
+  createdBy: text('created_by').notNull().default('operator'),
+  createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+});
+
+export const newsroomSequences = pgTable('newsroom_sequences', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  /** DripStep[] JSON: [{ channel, delayDays }] text → email → call by default. */
+  steps: jsonb('steps').$type<Array<{ channel: string; delayDays: number }>>().notNull().default([]),
+  /** MessageTemplates JSON. */
+  templates: jsonb('templates').$type<Record<string, unknown>>().notNull().default({}),
+  status: text('status').notNull().default('active'), // active | archived
+  createdBy: text('created_by').notNull().default('operator'),
+  createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+});
+
+export const newsroomDripEnrollments = pgTable('newsroom_drip_enrollments', {
+  id: text('id').primaryKey(),
+  storyId: text('story_id').notNull(),
+  segmentId: text('segment_id'),
+  sequenceId: text('sequence_id'),
+  contactId: text('contact_id').notNull(),
+  /** active | waiting | completed | stopped_reply | stopped_opt_out | stopped_operator | stopped_suppressed */
+  status: text('status').notNull().default('waiting'),
+  stepIndex: integer('step_index').notNull().default(0),
+  steps: jsonb('steps').$type<Array<{ channel: string; delayDays: number }>>().notNull().default([]),
+  templates: jsonb('templates').$type<Record<string, unknown>>().notNull().default({}),
+  nextAt: timestamp('next_at', { withTimezone: true, mode: 'date' }),
+  stopReason: text('stop_reason'),
+  enrolledAt: timestamp('enrolled_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+}, (table) => ({
+  storyContactIdx: index('newsroom_drip_enrollments_story_contact_idx').on(table.storyId, table.contactId),
+  dueIdx: index('newsroom_drip_enrollments_due_idx').on(table.status, table.nextAt),
+}));
+
+export const newsroomMessages = pgTable('newsroom_messages', {
+  id: text('id').primaryKey(),
+  storyId: text('story_id').notNull(),
+  enrollmentId: text('enrollment_id'),
+  contactId: text('contact_id').notNull(),
+  stepIndex: integer('step_index').notNull().default(0),
+  channel: text('channel').notNull(), // email | sms | phone
+  destination: text('destination').notNull(),
+  subject: text('subject'),
+  body: text('body').notNull(),
+  priorDiscussionRef: text('prior_discussion_ref'),
+  generator: text('generator').notNull().default('deterministic'), // deterministic | llm
+  /** planned | awaiting_clearance | blocked | failed | skipped_stopped */
+  status: text('status').notNull().default('planned'),
+  sendJobId: text('send_job_id'),
+  scheduledAt: timestamp('scheduled_at', { withTimezone: true, mode: 'date' }),
+  detail: jsonb('detail').$type<Record<string, unknown>>().notNull().default({}),
+  createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+}, (table) => ({
+  storyIdx: index('newsroom_messages_story_idx').on(table.storyId, table.createdAt),
+  contactIdx: index('newsroom_messages_contact_idx').on(table.contactId, table.createdAt),
+}));
+
+export type NewsroomSegmentRow = typeof newsroomSegments.$inferSelect;
+export type NewsroomSequenceRow = typeof newsroomSequences.$inferSelect;
+export type NewsroomDripEnrollmentRow = typeof newsroomDripEnrollments.$inferSelect;
+export type NewsroomMessageRow = typeof newsroomMessages.$inferSelect;
 
 export type SendJobRow = typeof sendJobs.$inferSelect;
 export type SendJobRecipientRow = typeof sendJobRecipients.$inferSelect;

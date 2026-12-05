@@ -964,6 +964,9 @@ export interface NewsroomStory {
   category: string;
   urgency: 'standard' | 'developing' | 'urgent';
   status: 'draft' | 'published' | 'archived';
+  sourceKind?: string;
+  sourceUrl?: string | null;
+  topicTags?: string[];
   createdBy: string;
   publishedAt: string | null;
   createdAt: string;
@@ -1013,6 +1016,92 @@ export interface NewsroomStagedResult {
   recipientCount: number;
   sendJobId: string | null;
   reason?: string;
+}
+
+export interface NewsroomSegment {
+  id: string;
+  name: string;
+  criteria: Record<string, unknown>;
+  status: string;
+  createdAt: string;
+}
+
+export interface NewsroomSequence {
+  id: string;
+  name: string;
+  steps: Array<{ channel: string; delayDays: number }>;
+  templates: Record<string, unknown>;
+  status: string;
+  createdAt: string;
+}
+
+export interface NewsroomEnrollment {
+  id: string;
+  storyId: string;
+  contactId: string;
+  status: string;
+  stepIndex: number;
+  nextAt: string | null;
+  stopReason: string | null;
+  enrolledAt: string;
+}
+
+export interface NewsroomHubMessage {
+  id: string;
+  storyId: string;
+  contactId: string;
+  stepIndex: number;
+  channel: string;
+  destination: string;
+  subject: string | null;
+  body: string;
+  status: string;
+  sendJobId: string | null;
+  scheduledAt: string | null;
+  createdAt: string;
+}
+
+export interface NewsroomHub {
+  segments: NewsroomSegment[];
+  sequences: NewsroomSequence[];
+  enrollments: NewsroomEnrollment[];
+  logs: {
+    outbound: NewsroomHubMessage[];
+    received: Array<{
+      id: string;
+      contactId: string | null;
+      channel: string;
+      subject: string | null;
+      bodyText: string | null;
+      occurredAt: string;
+    }>;
+  };
+  pendingApprovals: number;
+}
+
+export interface NewsroomPreview {
+  dryRun: true;
+  includedContacts: number;
+  excludedCounts: Record<string, number>;
+  messages: Array<{
+    contactId: string;
+    contactName: string | null;
+    stepIndex: number;
+    channel: string;
+    scheduledAt: string;
+    destination: string;
+    subject: string | null;
+    body: string;
+    priorDiscussionRef: string | null;
+  }>;
+  confirmation: string;
+}
+
+export interface NewsroomPlanRequest {
+  segmentId?: string;
+  criteria?: Record<string, unknown>;
+  sequenceId?: string;
+  steps?: Array<{ channel: 'email' | 'sms' | 'phone'; delayDays: number }>;
 }
 
 export const api = {
@@ -1083,6 +1172,42 @@ export const api = {
         `/newsroom/stories/${encodeURIComponent(id)}/disseminate`,
         { method: 'POST', body: JSON.stringify(body) },
       ),
+    hub: () => apiFetch<NewsroomHub>('/newsroom/hub'),
+    createSegment: (body: { name: string; criteria: Record<string, unknown> }) =>
+      apiFetch<{ confirmation: string }>('/newsroom/segments', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
+    createSequence: (body: { name: string }) =>
+      apiFetch<{ confirmation: string }>('/newsroom/sequences', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
+    importFeed: (feedUrl: string) =>
+      apiFetch<{ imported: number; skippedDuplicates: number; confirmation: string }>(
+        '/newsroom/feed/import',
+        { method: 'POST', body: JSON.stringify({ feedUrl }) },
+      ),
+    preview: (id: string, body: NewsroomPlanRequest) =>
+      apiFetch<NewsroomPreview>(`/newsroom/stories/${encodeURIComponent(id)}/preview`, {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
+    enroll: (id: string, body: NewsroomPlanRequest) =>
+      apiFetch<{ enrolled: number; plannedMessages: number; confirmation: string }>(
+        `/newsroom/stories/${encodeURIComponent(id)}/enroll`,
+        { method: 'POST', body: JSON.stringify(body) },
+      ),
+    processDue: () =>
+      apiFetch<{ due: number; staged: number; stopped: number; confirmation: string }>(
+        '/newsroom/drip/process-due',
+        { method: 'POST', body: JSON.stringify({}) },
+      ),
+    stopEnrollment: (id: string) =>
+      apiFetch<{ confirmation: string }>(`/newsroom/enrollments/${encodeURIComponent(id)}/stop`, {
+        method: 'POST',
+        body: JSON.stringify({}),
+      }),
   },
 
 
