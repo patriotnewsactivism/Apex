@@ -25,6 +25,7 @@ import {
 import { CRM_ORGANIZATION_ID, OPERATOR_ACTOR, lifecycleStageChangeAllowed } from './pure.js';
 import { asExecutor, insertTimelineEvent, type CrmDb } from './store.js';
 import { CrmWriteError } from './operator.js';
+import { unifiedStageForDeal, type UnifiedStage } from './unified-pipeline.js';
 
 export const DEAL_STATUSES = ['open', 'qualified', 'proposed', 'negotiated', 'won', 'lost', 'stalled'] as const;
 export type DealStatus = (typeof DEAL_STATUSES)[number];
@@ -134,6 +135,8 @@ export interface DealRow {
   stagePosition: number | null;
   contactId: string | null;
   contactName: string | null;
+  /** Where this deal sits on the one unified lead->deal pipeline. */
+  unifiedStage: UnifiedStage;
   companyId: string | null;
   companyName: string | null;
   createdAt: Date;
@@ -168,6 +171,11 @@ function toDealRow(row: {
     stagePosition: row.stagePosition,
     contactId: row.deal.contactId,
     contactName: person || row.contactOrg || null,
+    unifiedStage: unifiedStageForDeal({
+      status: row.deal.status,
+      stagePosition: row.stagePosition,
+      stageName: row.stageName,
+    }),
     companyId: row.deal.companyId,
     companyName: row.companyName,
     createdAt: row.deal.createdAt,
@@ -604,14 +612,41 @@ export interface CompanyRow {
   wonValueUsd: number;
 }
 
-export async function listCompanies(input: { query?: string | null; industry?: string | null; limit?: number } = {}): Promise<CompanyRow[]> {
+export type CompanySort = 'name' | 'open_value' | 'won_value' | 'contacts' | 'recent';
+
+export interface CompanySearchResult {
+  companies: CompanyRow[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export async function listCompanies(input: {
+  query?: string | null;
+  industry?: string | null;
+  limit?: number;
+  offset?: number;
+  sort?: CompanySort | string | null;
+} = {}): Promise<CompanySearchResult> {
   const clauses = [eq(companies.organizationId, CRM_ORGANIZATION_ID)];
   const term = clean(input.query);
   if (term) {
+    const like = `%${term.toLowerCase()}%`;
     clauses.push(sql`(
-      lower(${companies.name}) LIKE ${`%${term.toLowerCase()}%`}
-      OR lower(coalesce(${companies.domain}, '')) LIKE ${`%${term.toLowerCase()}%`}
-      OR lower(coalesce(${companies.industry}, '')) LIKE ${`%${term.toLowerCase()}%`}
+      lower(${companies.name}) LIKE ${like}
+      OR lower(coalesce(${companies.domain}, '')) LIKE ${like}
+      OR lower(coalesce(${companies.website}, '')) LIKE ${like}
+      OR lower(coalesce(${companies.industry}, '')) LIKE ${like}
+      OR EXISTS (
+        SELECT 1 FROM contacts c
+        WHERE c.company_id = "companies"."id"
+          AND c.organization_id = ${CRM_ORGANIZATION_ID}
+          AND c.status <> 'merged'
+          AND (
+            lower(coalesce(c.first_name, '') || ' ' || coalesce(c.last_name, '')) LIKE ${like}
+            OR lower(coalesce(c.email, '')) LIKE ${like}
+          )
+      )
     )`);
   }
   const industry = clean(input.industry);
@@ -620,6 +655,22 @@ export async function listCompanies(input: { query?: string | null; industry?: s
   // which inside these subqueries resolves to the deal's or contact's OWN id, so
   // every count and total came back 0. Qualify it by hand.
   const outerCompanyId = sql.raw('"companies"."id"');
+  const limit = Math.min(Math.max(input.limit ?? 200, 1), 500);
+  const offset = Math.max(input.offset ?? 0, 0);
+  const sortClause = (() => {
+    switch (input.sort) {
+      case 'open_value':
+        return sql`(SELECT coalesce(sum(d.amount_cents), 0) FROM sales_opportunities d WHERE d.company_id = "companies"."id" AND d.status NOT IN ('won', 'lost')) DESC`;
+      case 'won_value':
+        return sql`(SELECT coalesce(sum(d.amount_cents), 0) FROM sales_opportunities d WHERE d.company_id = "companies"."id" AND d.status = 'won') DESC`;
+      case 'contacts':
+        return sql`(SELECT count(*) FROM contacts c WHERE c.company_id = "companies"."id" AND c.organization_id = ${CRM_ORGANIZATION_ID} AND c.status <> 'merged') DESC`;
+      case 'recent':
+        return desc(companies.updatedAt);
+      default:
+        return asc(companies.name);
+    }
+  })();
   const rows = await db
     .select({
       company: companies,
@@ -642,9 +693,18 @@ export async function listCompanies(input: { query?: string | null; industry?: s
     })
     .from(companies)
     .where(and(...clauses))
-    .orderBy(asc(companies.name))
-    .limit(Math.min(Math.max(input.limit ?? 200, 1), 500));
-  return rows.map((row) => ({
+    .orderBy(sortClause)
+    .limit(limit)
+    .offset(offset);
+  const [countRow] = await db
+    .select({ n: sql<number>`count(*)` })
+    .from(companies)
+    .where(and(...clauses));
+  return {
+    total: Number(countRow?.n ?? 0),
+    limit,
+    offset,
+    companies: rows.map((row) => ({
     id: row.company.id,
     name: row.company.name,
     domain: row.company.domain,
@@ -655,7 +715,8 @@ export async function listCompanies(input: { query?: string | null; industry?: s
     openDeals: Number(row.openDeals ?? 0),
     openValueUsd: amountToNumber(row.openValue),
     wonValueUsd: amountToNumber(row.wonValue),
-  }));
+    })),
+  };
 }
 
 export interface CompanyPage {
@@ -677,6 +738,17 @@ export interface CompanyPage {
   totals: { openValueUsd: number; openCount: number; wonValueUsd: number; wonCount: number; lostCount: number };
   openTasks: number;
   lastActivityAt: Date | null;
+  /** Recent history across every contact at the company, newest first. */
+  timeline: Array<{
+    id: string;
+    contactId: string | null;
+    contactName: string | null;
+    channel: string;
+    direction: string;
+    eventKind: string;
+    bodyText: string | null;
+    occurredAt: Date;
+  }>;
 }
 
 /** One page per company: every contact, every deal, and what it adds up to. */
@@ -721,6 +793,26 @@ export async function getCompanyPage(input: { companyId: string }): Promise<Comp
         .from(contactTimeline)
         .where(inArray(contactTimeline.contactId, contactIds))
     : [{ last: null }];
+  const timelineRows = contactIds.length
+    ? await db
+        .select({
+          id: contactTimeline.id,
+          contactId: contactTimeline.contactId,
+          channel: contactTimeline.channel,
+          direction: contactTimeline.direction,
+          eventKind: contactTimeline.eventKind,
+          bodyText: contactTimeline.bodyText,
+          occurredAt: contactTimeline.occurredAt,
+        })
+        .from(contactTimeline)
+        .where(inArray(contactTimeline.contactId, contactIds))
+        .orderBy(desc(contactTimeline.occurredAt))
+        .limit(100)
+    : [];
+  const nameByContact = new Map(contactRows.map((row) => [
+    row.id,
+    [row.firstName, row.lastName].filter(Boolean).join(' ') || row.organizationName || null,
+  ]));
   const openDeals = deals.filter((deal) => isOpenDealStatus(deal.status));
   const wonDeals = deals.filter((deal) => deal.status === 'won');
   return {
@@ -748,6 +840,10 @@ export async function getCompanyPage(input: { companyId: string }): Promise<Comp
     },
     openTasks: Number(taskRow?.n ?? 0),
     lastActivityAt: (activity?.last as Date | null) ?? null,
+    timeline: timelineRows.map((row) => ({
+      ...row,
+      contactName: row.contactId ? nameByContact.get(row.contactId) ?? null : null,
+    })),
   };
 }
 

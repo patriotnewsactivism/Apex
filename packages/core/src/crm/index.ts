@@ -9,3 +9,6 @@ export * from './backfill.js';
 export * from './reporting.js';
 export * from './integrations.js';
 export { createCrmTools } from './tools.js';
+export * from './unified-pipeline.js';
+export * from './graduate.js';
+export * from './atlas-import.js';

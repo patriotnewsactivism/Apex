@@ -552,6 +552,7 @@ export interface CrmDeal {
   stagePosition: number | null;
   contactId: string | null;
   contactName: string | null;
+  unifiedStage?: string;
   companyId: string | null;
   companyName: string | null;
   createdAt: string;
@@ -602,6 +603,24 @@ export interface CrmCompanyPage {
   openTasks: number;
   lastActivityAt: string | null;
   lastActivityChicago: string | null;
+  timeline?: Array<{
+    id: string;
+    contactId: string | null;
+    contactName: string | null;
+    channel: string;
+    direction: string;
+    eventKind: string;
+    bodyText: string | null;
+    occurredAt: string;
+    occurredChicago?: string | null;
+  }>;
+}
+
+export interface CrmUnifiedPipeline {
+  timezone: string;
+  stages: Array<{ stage: string; label: string; owner: 'lead' | 'deal'; count: number }>;
+  totalLeads: number;
+  totalDeals: number;
 }
 
 // ─── Phase 3: reporting ──────────────────────────────────────────────────────
@@ -1592,6 +1611,12 @@ export const api = {
 
     // ─── Phase 2: the pipeline, and the company behind it ──────────────────
     pipeline: () => apiFetch<CrmPipelineBoard>('/crm/pipeline'),
+    unifiedPipeline: () => apiFetch<CrmUnifiedPipeline>('/crm/pipeline/unified'),
+    graduateLead: (leadId: string) =>
+      apiFetch<{ ok: boolean; contactId: string; companyId: string; dealId: string; created: { contact: boolean; company: boolean; deal: boolean } }>(
+        `/crm/leads/${encodeURIComponent(leadId)}/graduate`,
+        { method: 'POST', body: JSON.stringify({}) },
+      ),
     deals: {
       list: (params?: { contactId?: string; companyId?: string }) => {
         const qs = new URLSearchParams();
@@ -1628,12 +1653,15 @@ export const api = {
         ),
     },
     companies: {
-      list: (params?: { q?: string; industry?: string }) => {
+      list: (params?: { q?: string; industry?: string; sort?: string; limit?: number; offset?: number }) => {
         const qs = new URLSearchParams();
         if (params?.q) qs.set('q', params.q);
         if (params?.industry) qs.set('industry', params.industry);
+        if (params?.sort) qs.set('sort', params.sort);
+        if (params?.limit) qs.set('limit', String(params.limit));
+        if (params?.offset) qs.set('offset', String(params.offset));
         const query = qs.toString();
-        return apiFetch<{ timezone: string; companies: CrmCompanyRow[] }>(`/crm/companies${query ? `?${query}` : ''}`);
+        return apiFetch<{ timezone: string; companies: CrmCompanyRow[]; total: number; limit: number; offset: number }>(`/crm/companies${query ? `?${query}` : ''}`);
       },
       get: (id: string) => apiFetch<CrmCompanyPage>(`/crm/companies/${encodeURIComponent(id)}`),
     },

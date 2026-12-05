@@ -330,13 +330,18 @@ function Sidebar({
       items: [
         { id: 'sales-ops', label: 'Revenue Operations', icon: <Rocket size={16} /> },
         { id: 'leads', label: 'Prospects', icon: <Search size={16} /> },
-        { id: 'contacts', label: 'Contacts', icon: <BookUser size={16} /> },
-        { id: 'deals', label: 'Pipeline', icon: <CircleDollarSign size={16} /> },
-        { id: 'companies', label: 'Companies', icon: <Building2 size={16} /> },
-        { id: 'territories', label: 'Territories', icon: <MapPinned size={16} /> },
         { id: 'webinars', label: 'Webinar Director', icon: <Presentation size={16} /> },
         { id: 'reporting', label: 'Reporting', icon: <BarChart3 size={16} /> },
         { id: 'integrations', label: 'Integrations', icon: <Plug size={16} /> },
+      ],
+    },
+    {
+      label: 'CRM',
+      items: [
+        { id: 'deals', label: 'Pipeline', icon: <CircleDollarSign size={16} /> },
+        { id: 'contacts', label: 'Contacts', icon: <BookUser size={16} /> },
+        { id: 'companies', label: 'Companies', icon: <Building2 size={16} /> },
+        { id: 'territories', label: 'Territories', icon: <MapPinned size={16} /> },
       ],
     },
     {
