@@ -13,7 +13,7 @@ import {
   Square,
   Users,
 } from 'lucide-react';
-import { api, type WebinarAdminDashboard, type WebinarAdminSession } from '../lib/api.js';
+import { api, type WebinarAdminDashboard, type WebinarAdminSession, type WebinarCatalogEntry } from '../lib/api.js';
 import { useIsMobile } from '../hooks/useIsMobile.js';
 
 export function WebinarDirector() {
@@ -26,6 +26,9 @@ export function WebinarDirector() {
   const [hostMessage, setHostMessage] = useState('');
   const [copied, setCopied] = useState(false);
   const [followupResult, setFollowupResult] = useState<{ goalId: string; qualifiedAttendees: number } | null>(null);
+  const [catalog, setCatalog] = useState<WebinarCatalogEntry[]>([]);
+  const [catalogId, setCatalogId] = useState('');
+  const [enrollResult, setEnrollResult] = useState<string>('');
 
   const refreshList = useCallback(async () => {
     const next = await api.webinars.list();
@@ -48,6 +51,10 @@ export function WebinarDirector() {
 
   useEffect(() => {
     void refreshList().catch((err) => setError(err instanceof Error ? err.message : String(err)));
+    void api.webinars.catalog().then((entries) => {
+      setCatalog(entries);
+      if (entries[0]) setCatalogId(entries[0].id);
+    }).catch(() => {});
   }, [refreshList]);
 
   useEffect(() => {
@@ -75,7 +82,7 @@ export function WebinarDirector() {
 
   const createToday = async () => {
     await run('create', async () => {
-      const session = await api.webinars.create({
+      const session = await api.webinars.create(catalogId ? { webinarId: catalogId } : {
         title: 'The AI Workforce: APEX + BuildMyBot Live',
         mode: 'autonomous',
         ctaLabel: 'Explore BuildMyBot.app',
@@ -150,7 +157,15 @@ export function WebinarDirector() {
               </span>
             </div>
           </div>
-          <button className="webinar-director-new-room" onClick={() => void createToday()} style={secondaryButton}><Plus size={15} /> New room</button>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            {catalog.length > 0 && (
+              <select value={catalogId} onChange={(e) => setCatalogId(e.target.value)} aria-label="Webinar catalog"
+                style={{ background: 'var(--color-apex-bg)', color: 'var(--color-apex-text)', border: '1px solid var(--color-apex-line)', borderRadius: 6, padding: '9px', fontSize: 13, maxWidth: 260 }}>
+                {catalog.map((entry) => <option key={entry.id} value={entry.id}>{entry.title} · {entry.mode}</option>)}
+              </select>
+            )}
+            <button className="webinar-director-new-room" onClick={() => void createToday()} style={secondaryButton}><Plus size={15} /> New room</button>
+          </div>
         </div>
 
         {sessions.length > 1 && (
@@ -236,6 +251,27 @@ export function WebinarDirector() {
                   <Bot size={15} /> {session.autonomous ? 'Autonomous on' : 'Cohost mode'}
                 </button>
               )}
+              {session && session.status === 'live' && session.presenter_state !== 'avatar_led' && (
+                <button onClick={() => void run('presenter', () => api.webinars.presenter(session.id, 'handoff_to_avatar'))} disabled={Boolean(busy)} className="webinar-control-action" style={secondaryButton}>
+                  <Bot size={15} /> Hand to avatar
+                </button>
+              )}
+              {session && session.status === 'live' && session.presenter_state === 'avatar_led' && (
+                <button onClick={() => void run('presenter', () => api.webinars.presenter(session.id, 'take_back'))} disabled={Boolean(busy)} className="webinar-control-action" style={secondaryButton}>
+                  <Users size={15} /> Take back from avatar
+                </button>
+              )}
+              {session && (
+                <button
+                  onClick={() => void run('enroll', async () => {
+                    const result = await api.webinars.followupEnroll(session.id);
+                    setEnrollResult(`Follow-up drip enrolled ${result.enrolled} of ${result.eligible} contacts (approval-gated, nothing sent).`);
+                  })}
+                  disabled={Boolean(busy)} className="webinar-control-action" style={secondaryButton}
+                >
+                  <Users size={15} /> Enroll follow-up drip
+                </button>
+              )}
             </div>
 
             <div className="webinar-metrics" style={{ marginTop: isMobile ? 14 : 20, display: 'grid', gridTemplateColumns: isMobile ? 'repeat(2, minmax(0, 1fr))' : 'repeat(4, minmax(0, 1fr))', gap: 8, minWidth: 0 }}>
@@ -244,6 +280,11 @@ export function WebinarDirector() {
               <Metric label="Questions" value={dashboard?.questions.length ?? session?.question_count ?? 0} />
               <Metric label="High intent" value={hotAttendees} />
             </div>
+            {enrollResult && (
+              <div style={{ marginTop: 12, padding: 11, borderRadius: 7, background: 'rgba(106,159,120,0.1)', border: '1px solid rgba(106,159,120,0.28)', color: 'var(--color-apex-green)', fontSize: 12 }}>
+                {enrollResult}
+              </div>
+            )}
             {followupResult && (
               <div style={{ marginTop: 12, padding: 11, borderRadius: 7, background: 'rgba(106,159,120,0.1)', border: '1px solid rgba(106,159,120,0.28)', color: 'var(--color-apex-green)', fontSize: 12 }}>
                 APEX follow-up deployed for {followupResult.qualifiedAttendees} qualified attendee{followupResult.qualifiedAttendees === 1 ? '' : 's'} · goal {followupResult.goalId}
