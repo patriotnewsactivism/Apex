@@ -362,3 +362,73 @@ Not done / not claimed: no prod deploy, no live practice-pitch call
 proven, output recording is an API seam (agent runtime does not yet
 auto-write a row per run — zero-output task detection covers finished
 tasks meanwhile), module budget caps need Matthew's numbers per module.
+
+## Phase 6 status (Dec. 5, 2026 — built in PR, not merged, not deployed)
+
+Stacked on Phase 5 (PR #420). What was built against the Phase 6
+acceptance criteria (cross-module funnel, webinar → pipeline attribution,
+integration health, explainable automations):
+
+- **Cross-module reporting** (`packages/core/src/reporting-integrations.ts`,
+  `GET /api/reporting-integrations/overview`, CSV at `export.csv`):
+  lead → qualified → deal → won funnel with null-safe conversion rates;
+  campaign performance by channel/story plus angle and segment qualified
+  rates; Newsroom enrollment/reply engagement; webinar attendees,
+  qualifying answer rate, attendee-contact deals and conversion; agent
+  outputs, paid burn, and cost per outcome (null on free burn, never a
+  flattering zero); pipeline velocity, aging buckets, stale deals; usage
+  ledger burn. Date ranges supported; drill-down is the existing CRM
+  record pages. Sent and received are counted separately from timeline
+  directions and never netted; reconciliation note states the sources.
+- **Engagement write-back**: provider events normalize to one engagement
+  shape (email open/click/bounce/complaint, SMS reply/opt-out, call
+  outcome) with deterministic actions — timeline append, drip stop on
+  reply/opt-out, suppression on bounce/complaint/opt-out, pipeline
+  attribution (last engagement + touch history on the contact's latest
+  deal). Ingestion is idempotent on provider_events unique
+  (provider, external_event_id): a replayed webhook writes nothing twice.
+- **Integration registry** (`GET /api/reporting-integrations/registry`):
+  Telnyx, Cartesia, Resend, Stripe, Google Calendar, social, and the
+  marketing providers with honest state — connected, configured
+  (credentials present, no sync recorded), stub (social: prepared copy
+  only), or not_connected — plus last sync/error where recorded.
+- **Generic webhooks**: HMAC-SHA256 signing/verification
+  (`x-apex-signature: sha256=<hex>`), exponential retry schedule capped
+  at 1h / 5 attempts, delivery audit ledger (`webhook_deliveries`).
+  Inbound generic webhook fails closed without
+  `APEX_GENERIC_WEBHOOK_SECRET` and feeds engagement write-back.
+- **Explainable automations** (`GET /api/reporting-integrations/automations`,
+  `POST .../:id/explain`, `POST .../:id/dry-run`): Newsroom drip sequences
+  and CRM sequences surface trigger, conditions, actions, status, and
+  last run; explain evaluates a record condition-by-condition with
+  expected vs actual; dry-run counts matches over records, logs the run
+  (`automation_runs`), and sends/stages nothing.
+- **UI**: Reporting view gains the cross-module panel (funnel, sent/
+  received, Newsroom/webinar/agent economics, CSV download), registry
+  list, and automation cards with dry-run.
+- Tests: 12 new (funnel math, sent/received separation, webinar
+  conversion, cost-per-outcome, velocity/aging, engagement normalization
+  actions, webhook signing/retry, registry honesty, automation
+  explain/dry-run, CSV escaping). Core/api-server/dashboard/db typecheck
+  clean; dashboard build passes. Full api-server suite: 360 passed,
+  33 skipped, 1 pre-existing failure (sales-playbook-call-line) plus
+  load-flaky timeouts on rerun.
+
+Not done / not claimed: no prod deploy, no real provider webhook proven
+end to end, outbound generic webhook delivery worker is the retry/audit
+seam (no sender loop yet), social publishing remains copy-only until an
+account connects, unified SMS/email inbox thread view and calendar
+booking surface remain suggested additions, not built.
+
+## Overall overhaul status (Dec. 5, 2026)
+
+All six phases are built as stacked PRs: Phase 1 (#416) and Phase 2
+(#417) merged to main; Phase 3 (#418), Phase 4 (#419), Phase 5 (#420),
+and Phase 6 (this PR) open in merge order. Nothing from Phases 3–6 is
+deployed. Completing the overhaul means: merge #418 → #419 → #420 →
+Phase 6 in order, deploy through the normal reviewed path, then live
+proofs still owed — a real Newsroom drip approval, a live webinar
+co-host handoff, a practice-pitch call to Matthew, provider webhook
+write-back, and the decisions still Matthew's (Atlas CRM merge/embed/
+retire, territories, webinar topics/hosts, Newsroom article source,
+module budget numbers).

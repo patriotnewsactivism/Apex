@@ -1609,6 +1609,42 @@ export async function migrate() {
     )
   `;
 
+  // Reporting + integrations (overhaul Phase 6, additive): webhook delivery
+  // audit/retry ledger and explainable automation run log.
+  await client`
+    CREATE TABLE IF NOT EXISTS webhook_deliveries (
+      id text PRIMARY KEY,
+      direction text NOT NULL DEFAULT 'outbound',
+      provider text NOT NULL DEFAULT 'generic',
+      event_type text NOT NULL,
+      target_url text,
+      status text NOT NULL DEFAULT 'queued',
+      attempt integer NOT NULL DEFAULT 0,
+      next_attempt_at timestamptz,
+      signature_valid boolean,
+      payload jsonb NOT NULL DEFAULT '{}'::jsonb,
+      last_error text,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      updated_at timestamptz NOT NULL DEFAULT now()
+    )
+  `;
+  await client`CREATE INDEX IF NOT EXISTS webhook_deliveries_status_idx ON webhook_deliveries (status, next_attempt_at)`;
+  await client`
+    CREATE TABLE IF NOT EXISTS automation_runs (
+      id text PRIMARY KEY,
+      automation_id text NOT NULL,
+      automation_name text,
+      trigger text,
+      mode text NOT NULL DEFAULT 'dry_run',
+      matched integer NOT NULL DEFAULT 0,
+      total integer NOT NULL DEFAULT 0,
+      outcome text,
+      detail jsonb NOT NULL DEFAULT '{}'::jsonb,
+      created_at timestamptz NOT NULL DEFAULT now()
+    )
+  `;
+  await client`CREATE INDEX IF NOT EXISTS automation_runs_automation_idx ON automation_runs (automation_id, created_at)`;
+
   // Calendar booking (additive). The exclusion constraint is what makes two
   // concurrent holds for the same slot impossible. btree_gist is required
   // because the constraint mixes equality on organization_id with range overlap.

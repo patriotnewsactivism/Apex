@@ -76,6 +76,7 @@ export * from './lead-pipeline.js';
 export * from './newsroom-hub.js';
 export * from './webinar-platform.js';
 export * from './workforce-accountability.js';
+export * from './reporting-integrations.js';
 export {
   getCalendarBookingService,
   calendarBookingConfigured,

@@ -22,6 +22,7 @@ import { LeadsPanel } from './components/LeadsPanel.js';
 import { ContactsPanel } from './components/ContactsPanel.js';
 import { CompaniesPanel, DealsPipelinePanel } from './components/CrmPipelinePanels.js';
 import { CrmReportingPanel } from './components/CrmReportingPanel.js';
+import { ReportingIntegrationsPanel } from './components/ReportingIntegrationsPanel.js';
 import { CrmIntegrationsPanel } from './components/CrmIntegrationsPanel.js';
 import { SalesOperationsPanel } from './components/SalesOperationsPanel.js';
 import { TerritoryAvailabilityPanel } from './components/TerritoryAvailabilityPanel.js';
@@ -914,7 +915,12 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
     companies: <CompaniesPanel />,
     territories: <TerritoryAvailabilityPanel />,
     webinars: <WebinarDirector />,
-    reporting: <CrmReportingPanel />,
+    reporting: (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 24, minWidth: 0 }}>
+        <CrmReportingPanel />
+        <ReportingIntegrationsPanel />
+      </div>
+    ),
     integrations: <CrmIntegrationsPanel />,
     control: <ControlRoom />,
     artifacts: <ArtifactsPanel />,
