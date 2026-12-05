@@ -19,6 +19,7 @@ import { LearningPanel } from './components/LearningPanel.js';
 import { PipelinePanel } from './components/PipelinePanel.js';
 import { MultiAppPanel } from './components/MultiAppPanel.js';
 import { LeadsPanel } from './components/LeadsPanel.js';
+import { AtlasCrmPanel } from './components/AtlasCrmPanel.js';
 import { ContactsPanel } from './components/ContactsPanel.js';
 import { CompaniesPanel, DealsPipelinePanel } from './components/CrmPipelinePanels.js';
 import { CrmReportingPanel } from './components/CrmReportingPanel.js';
@@ -339,6 +340,7 @@ function Sidebar({
     {
       label: 'CRM',
       items: [
+        { id: 'atlas-crm', label: 'Atlas CRM', icon: <BookUser size={16} /> },
         { id: 'deals', label: 'Pipeline', icon: <CircleDollarSign size={16} /> },
         { id: 'contacts', label: 'Contacts', icon: <BookUser size={16} /> },
         { id: 'companies', label: 'Companies', icon: <Building2 size={16} /> },
@@ -757,7 +759,16 @@ function MobileBottomBar({
 
 /** Compose the authenticated dashboard shell and its navigable panels. */
 function AppContent({ onLogout }: { onLogout: () => void }) {
-  const [activePage, setActivePage] = useState('command');
+  const [activePage, applyActivePage] = useState('command');
+  const [crmRecord, setCrmRecord] = useState<{ page: 'contacts' | 'companies'; id: string } | null>(null);
+  const setActivePage = useCallback((page: string) => {
+    setCrmRecord(null);
+    applyActivePage(page);
+  }, []);
+  const openCrmRecord = (page: 'contacts' | 'companies', id: string) => {
+    setCrmRecord({ page, id });
+    applyActivePage(page);
+  };
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [copilotActive, setCopilotActive] = useState(false);
   const [copilotBusy, setCopilotBusy] = useState(false);
@@ -860,7 +871,7 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
       }
       if (copilotRunRef.current === run) setCopilotBusy(false);
     },
-    [copilotActive, copilotAvailable],
+    [copilotActive, copilotAvailable, setActivePage],
   );
 
   useEffect(() => {
@@ -910,9 +921,10 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
     newsroom: <NewsroomPanel />,
     'sales-ops': <SalesOperationsPanel />,
     leads: <LeadsPanel />,
-    contacts: <ContactsPanel />,
-    deals: <DealsPipelinePanel onOpenCompany={() => setActivePage('companies')} />,
-    companies: <CompaniesPanel />,
+    'atlas-crm': <AtlasCrmPanel onNavigate={setActivePage} onOpenContact={(id) => openCrmRecord('contacts', id)} />,
+    contacts: <ContactsPanel initialContactId={crmRecord?.page === 'contacts' ? crmRecord.id : undefined} />,
+    deals: <DealsPipelinePanel onOpenCompany={(id) => openCrmRecord('companies', id)} />,
+    companies: <CompaniesPanel initialCompanyId={crmRecord?.page === 'companies' ? crmRecord.id : undefined} />,
     territories: <TerritoryAvailabilityPanel />,
     webinars: <WebinarDirector />,
     reporting: (
@@ -958,6 +970,7 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
     newsroom: { title: 'Newsroom', kicker: 'Newsroom' },
     'sales-ops': { title: 'Revenue Operations', kicker: 'Revenue' },
     leads: { title: 'Prospects', kicker: 'Revenue' },
+    'atlas-crm': { title: 'Atlas CRM', kicker: 'CRM' },
     contacts: { title: 'Contacts', kicker: 'Revenue' },
     deals: { title: 'Pipeline', kicker: 'Revenue' },
     companies: { title: 'Companies', kicker: 'Revenue' },

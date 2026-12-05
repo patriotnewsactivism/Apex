@@ -116,7 +116,8 @@ export function DueTodayPanel({ onOpenContact }: { onOpenContact?: (contactId: s
           {due.data ? `${tasks.length} open follow-up${tasks.length === 1 ? '' : 's'} due${due.data.date ? ` ${due.data.date}` : ''}` : 'loading'}
         </span>
       </div>
-      {tasks.length === 0 && !due.isLoading && <div style={{ ...label }}>Nothing due today.</div>}
+      {due.isError && <div style={label} role="status">Follow-ups unavailable. <button type="button" style={buttonStyle} onClick={() => void due.refetch()}>Retry</button></div>}
+      {tasks.length === 0 && due.isSuccess && <div style={label}>Nothing due today.</div>}
       {tasks.map((task) => (
         <div key={task.id} style={{ ...row, justifyContent: 'space-between', borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: 8 }}>
           <div style={{ ...wrap, flex: '1 1 220px' }}>
