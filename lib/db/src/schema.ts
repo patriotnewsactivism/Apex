@@ -1526,3 +1526,65 @@ export const webinarQualifyingAnswers = pgTable('webinar_qualifying_answers', {
 
 export type WebinarRow = typeof webinars.$inferSelect;
 export type WebinarQualifyingAnswerRow = typeof webinarQualifyingAnswers.$inferSelect;
+
+// Workforce accountability (overhaul Phase 5): every agent run records its
+// objective, cost route, and the artifact/metric it produced. A finished
+// task with no output row is flagged zero-output, not celebrated.
+export const agentRunOutputs = pgTable('agent_run_outputs', {
+  id: text('id').primaryKey(),
+  taskId: text('task_id'),
+  agentId: text('agent_id').notNull(),
+  module: text('module'),
+  objective: text('objective'),
+  artifactType: text('artifact_type'),
+  artifactRef: text('artifact_ref'),
+  metricName: text('metric_name'),
+  metricValue: real('metric_value'),
+  costRoute: text('cost_route').notNull().default('none'), // free | byok | paid | none
+  provider: text('provider'),
+  model: text('model'),
+  tokensIn: integer('tokens_in'),
+  tokensOut: integer('tokens_out'),
+  costMicros: integer('cost_micros').notNull().default(0),
+  outcome: text('outcome'),
+  detail: jsonb('detail').$type<Record<string, unknown>>().notNull().default({}),
+  createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+}, (table) => ({
+  agentIdx: index('agent_run_outputs_agent_idx').on(table.agentId, table.createdAt),
+  taskIdx: index('agent_run_outputs_task_idx').on(table.taskId),
+}));
+
+// Delegation ledger: parent/child task, who delegated to whom, the
+// acceptance check, and the artifact evidence that closed it.
+export const agentDelegations = pgTable('agent_delegations', {
+  id: text('id').primaryKey(),
+  parentTaskId: text('parent_task_id'),
+  childTaskId: text('child_task_id'),
+  fromAgentId: text('from_agent_id').notNull(),
+  toAgentId: text('to_agent_id').notNull(),
+  objective: text('objective'),
+  acceptanceCheck: text('acceptance_check').notNull(),
+  status: text('status').notNull().default('open'), // open | completed | cancelled
+  evidenceRef: text('evidence_ref'),
+  createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  completedAt: timestamp('completed_at', { withTimezone: true, mode: 'date' }),
+});
+
+// Practice pitch runs: simulation plan + scorecard. Destination is always
+// the operator saved rehearsal phone; the lead is never contacted.
+export const practicePitchRuns = pgTable('practice_pitch_runs', {
+  id: text('id').primaryKey(),
+  leadId: text('lead_id'),
+  companyName: text('company_name'),
+  status: text('status').notNull().default('planned'), // planned | called | scored
+  plan: jsonb('plan').$type<Record<string, unknown>>().notNull().default({}),
+  scorecard: jsonb('scorecard').$type<Record<string, unknown>>(),
+  callRef: text('call_ref'),
+  createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+});
+
+export type AgentRunOutputRow = typeof agentRunOutputs.$inferSelect;
+export type AgentDelegationRow = typeof agentDelegations.$inferSelect;
+export type PracticePitchRunRow = typeof practicePitchRuns.$inferSelect;

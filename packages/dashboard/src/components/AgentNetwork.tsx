@@ -1,6 +1,7 @@
 import { motion } from 'framer-motion';
 import type { Agent } from '../lib/api.js';
 import { useWebSocket } from '../hooks/useWebSocket.js';
+import { WorkforcePanel } from './WorkforcePanel.js';
 
 type RoutedAgent = Agent & { routeLabel?: string };
 
@@ -170,6 +171,7 @@ export function AgentNetwork({ agents }: AgentNetworkProps) {
           </div>
         );
       })}
+      <WorkforcePanel />
     </div>
   );
 }
