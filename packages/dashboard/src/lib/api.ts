@@ -646,6 +646,32 @@ export interface CrmUnifiedPipeline {
   totalDeals: number;
 }
 
+// ─── Overhaul Phase 6: cross-module reporting + integrations ────────────────
+export interface CrossModuleOverview {
+  funnel: { leads: number; qualified: number; deals: number; won: number; wonUsd: number; leadToWon: number | null };
+  campaign: {
+    byChannel: Array<{ key: string; staged: number; replies: number; replyRate: number | null }>;
+    sent: number; received: number; opens: number; clicks: number;
+  };
+  newsroom: { enrollments: number; activeEnrollments: number; stoppedReply: number; replyRate: number | null };
+  webinar: { attendees: number; answerRate: number | null; conversionRate: number | null; dealsFromAttendees: number };
+  agents: { totalOutputs: number; totalPaidBurnUsd: number; costPerOutcomeUsd: number | null };
+  velocity: { openDeals: number; avgAgeDays: number | null; staleDeals: number };
+  usageBurnUsd: number;
+  asOf: string;
+}
+export interface IntegrationRegistryRow {
+  id: string; label: string; category: string;
+  state: 'connected' | 'configured' | 'stub' | 'not_connected';
+  lastSyncAt: string | null; lastError: string | null; detail: string;
+}
+export interface AutomationRow {
+  id: string; name: string; trigger: string;
+  conditions: Array<{ field: string; op: string; value?: unknown }>;
+  actions: string[]; status: string;
+  lastRunAt: string | null; lastRunOutcome: string | null;
+}
+
 // ─── Phase 3: reporting ──────────────────────────────────────────────────────
 // Shapes returned by /api/crm/reporting/*. Each report carries the display
 // timezone the server rendered it in, plus an `asOf` stamp for the forecast.
@@ -1853,6 +1879,17 @@ export const api = {
         apiFetch<{ timezone: string; sources: CrmSourceRow[] }>(`/crm/reporting/sources${crmRangeQuery(range)}`),
       activity: (range?: CrmReportingRange) => apiFetch<CrmActivityReport>(`/crm/reporting/activity${crmRangeQuery(range)}`),
       contacts: (range?: CrmReportingRange) => apiFetch<CrmContactGrowthReport>(`/crm/reporting/contacts${crmRangeQuery(range)}`),
+      crossModule: (range?: CrmReportingRange) =>
+        apiFetch<CrossModuleOverview>(`/reporting-integrations/overview${crmRangeQuery(range)}`),
+      registry: () =>
+        apiFetch<{ integrations: IntegrationRegistryRow[] }>('/reporting-integrations/registry'),
+      automations: () =>
+        apiFetch<{ automations: AutomationRow[] }>('/reporting-integrations/automations'),
+      automationDryRun: (id: string, records: Array<Record<string, unknown>>) =>
+        apiFetch<{ matched: number; total: number; note: string }>(
+          `/reporting-integrations/automations/${encodeURIComponent(id)}/dry-run`,
+          { method: 'POST', body: JSON.stringify({ records }) },
+        ),
     },
 
     // ─── Phase 3: marketing integrations ────────────────────────────────────
