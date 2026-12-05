@@ -32,6 +32,7 @@ import { ArtifactsPanel } from './components/ArtifactsPanel.js';
 import { ScheduledJobsPanel } from './components/ScheduledJobsPanel.js';
 import { SpendBurnPanel } from './components/SpendBurnPanel.js';
 import { CommandCenter } from './components/CommandCenter.js';
+import { BriefingStrip } from './components/BriefingStrip.js';
 import { LoginScreen } from './components/LoginScreen.js';
 import { PublicLanding } from './components/PublicLanding.js';
 import { WebinarDirector } from './components/WebinarDirector.js';
@@ -902,7 +903,12 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
   });
 
   const pages: Record<string, ReactNode> = {
-    command: <CommandCenter agents={agents} onNavigate={setActivePage} />,
+    command: (
+      <>
+        <BriefingStrip />
+        <CommandCenter agents={agents} onNavigate={setActivePage} />
+      </>
+    ),
     chat: <QuickChat />,
     mission: <MissionsDashboard />,
     agents: <AgentNetwork agents={agents} />,

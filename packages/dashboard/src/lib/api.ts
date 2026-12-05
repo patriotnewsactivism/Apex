@@ -1153,9 +1153,61 @@ export interface NewsroomPlanRequest {
   steps?: Array<{ channel: 'email' | 'sms' | 'phone'; delayDays: number }>;
 }
 
+
+export type BriefingRange = 'today' | 'week';
+export interface BriefingDrill {
+  kind: string;
+  city?: string;
+  source?: string;
+  disposition?: string;
+}
+export interface BriefingHeadline {
+  id: string; text: string; count: number;
+  area: string | null; source: string | null; drill: BriefingDrill;
+}
+export interface BriefingResponse {
+  timezone: string;
+  range: BriefingRange;
+  window: { from: string; to: string };
+  generatedAt: string;
+  status: 'ok' | 'no_activity' | 'unavailable';
+  counters: {
+    callsAttempted: number | null;
+    callsAnswered: number | null;
+    contactsAdded: number | null;
+    uniqueLeadsFound: number | null;
+  };
+  counterSources: Record<string, string>;
+  headlines: BriefingHeadline[];
+  outcomes: Array<{ id: string; text: string; count: number; drill: BriefingDrill }>;
+  urgent: Array<{ id: string; text: string; drill: BriefingDrill }>;
+}
+export interface BriefingRecordsResponse {
+  timezone: string;
+  range: BriefingRange;
+  window: { from: string; to: string };
+  total: number | null;
+  records: Array<{
+    id: string; label: string; at: string;
+    area: string | null; source: string | null; status: string | null;
+  }>;
+}
+
 export const api = {
   auth: {
     websocketTicket: () => apiFetch<{ ticket: string }>('/auth/websocket-ticket', { method: 'POST' }),
+  },
+
+
+  briefing: {
+    get: (range: BriefingRange) => apiFetch<BriefingResponse>(`/briefing?range=${range}`),
+    records: (range: BriefingRange, drill: BriefingDrill, limit = 50, offset = 0) => {
+      const qs = new URLSearchParams({ range, kind: drill.kind, limit: String(limit), offset: String(offset) });
+      if (drill.city !== undefined) qs.set('city', drill.city);
+      if (drill.source !== undefined) qs.set('source', drill.source);
+      if (drill.disposition !== undefined) qs.set('disposition', drill.disposition);
+      return apiFetch<BriefingRecordsResponse>(`/briefing/records?${qs.toString()}`);
+    },
   },
 
   sendSafeguard: {
@@ -1929,6 +1981,20 @@ export const api = {
 
   suggestions: {
     list: () => apiFetch<SuggestionsResponse>('/suggestions'),
+    github: (repo?: string) =>
+      apiFetch<GitHubSuggestionsResponse>(`/suggestions/github${repo ? `?repo=${encodeURIComponent(repo)}` : ''}`),
+    githubReview: () =>
+      apiFetch<GitHubSuggestionsResponse & { reviewedRepos: number }>('/suggestions/github/review', { method: 'POST' }),
+    githubRepoIncluded: (fullName: string, included: boolean) =>
+      apiFetch<GitHubSuggestionsResponse>('/suggestions/github/repos', {
+        method: 'PATCH',
+        body: JSON.stringify({ fullName, included }),
+      }),
+    githubSuggestionAction: (id: string, action: 'save' | 'dismiss' | 'restore') =>
+      apiFetch<{ success: boolean; status: string; museTask: string }>(
+        `/suggestions/github/suggestions/${encodeURIComponent(id)}/${action}`,
+        { method: 'POST' },
+      ),
     discover: () => apiFetch<{ success: boolean; message: string }>('/suggestions/discover', { method: 'POST' }),
     implement: (id: string) =>
       apiFetch<{ success: boolean; goalId: string }>(`/suggestions/${id}/implement`, { method: 'POST' }),
@@ -3088,6 +3154,43 @@ export interface SuggestionRow {
   goalTitle: string;
   goalDescription: string;
   goalPriority: number;
+}
+
+export interface GitHubRepoReviewRow {
+  fullName: string;
+  htmlUrl: string;
+  isPrivate: boolean;
+  defaultBranch: string;
+  included: boolean;
+  reviewedAt: string | null;
+  openPullRequestsChecked: boolean;
+  openPullRequestCount: number | null;
+  defaultBranchChecked: boolean;
+}
+
+export interface GitHubSuggestionRow {
+  id: string;
+  repoFullName: string;
+  repoIsPrivate: boolean;
+  title: string;
+  change: string;
+  whyItMatters: string;
+  firstStep: string;
+  effort: 'small' | 'medium' | 'large';
+  confidence: number;
+  status: 'proposed' | 'saved' | 'dismissed';
+  evidence: Array<{ label: string; url: string }>;
+  reviewedAt: string | null;
+  museTask?: string;
+}
+
+export interface GitHubSuggestionsResponse {
+  connected: boolean;
+  lastReviewAt: string | null;
+  repos: GitHubRepoReviewRow[];
+  topOpportunities: GitHubSuggestionRow[];
+  smallerImprovements: GitHubSuggestionRow[];
+  saved: GitHubSuggestionRow[];
 }
 
 export interface SuggestionsResponse {

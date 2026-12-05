@@ -7,6 +7,7 @@ export * from './inbound.js';
 export * from './gmail.js';
 export * from './backfill.js';
 export * from './reporting.js';
+export * from './briefing.js';
 export * from './integrations.js';
 export { createCrmTools } from './tools.js';
 export * from './unified-pipeline.js';

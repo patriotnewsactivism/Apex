@@ -45,6 +45,7 @@ import { createDiagnosticsRouter } from './routes/diagnostics.js';
 import { createJobsRouter } from './routes/jobs.js';
 import { createLearningRouter } from './routes/learning.js';
 import { createSuggestionsRouter } from './routes/suggestions.js';
+import { createGitHubSuggestionsRouter } from './routes/github-suggestions.js';
 import { createVapiWebhookRouter } from './routes/vapi.js';
 import { createTelnyxWebhookRouter } from './routes/telnyx-webhook.js';
 import { createTelnyxAssistantRouter } from './routes/telnyx-assistant.js';
@@ -59,6 +60,7 @@ import { createMultiappRouter } from './routes/multiapp.js';
 import { createPredictiveRouter } from './routes/predictive.js';
 import { createLeadsRouter } from './routes/leads.js';
 import { createCrmRouter } from './routes/crm.js';
+import { createBriefingRouter } from './routes/briefing.js';
 import { createCampaignsRouter } from './routes/campaigns.js';
 import { createTerritoriesRouter } from './routes/territories.js';
 import { createEmailCampaignsRouter } from './routes/email-campaigns.js';
@@ -668,6 +670,9 @@ async function main() {
   app.use('/api/jobs', createJobsRouter());
   app.use('/api/calendar', createCalendarRouter());
   app.use('/api/learning', createLearningRouter(workforce));
+  // GitHub Suggestions is owner-private (private repos included): admin
+  // credential only, mounted before the general suggestions router.
+  app.use('/api/suggestions/github', requireOwnerPrivate, createGitHubSuggestionsRouter());
   app.use('/api/suggestions', createSuggestionsRouter());
   app.use('/api/cicd', createCicdRouter());
   app.use('/api/applications', createMultiappRouter());
@@ -676,6 +681,7 @@ async function main() {
   app.use('/api/qwen-video', createQwenVideoRouter());
   app.use('/api/leads', createLeadsRouter());
   app.use('/api/crm', createCrmRouter());
+  app.use('/api/briefing', createBriefingRouter());
   app.use('/api/campaigns', createCampaignsRouter());
   app.use('/api/territories', createTerritoriesRouter());
   app.use('/api/email-campaigns', createEmailCampaignsRouter());
