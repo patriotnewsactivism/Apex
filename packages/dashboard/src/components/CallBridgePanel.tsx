@@ -33,6 +33,7 @@ const labelStyle: React.CSSProperties = {
 };
 
 const STATUS_LABEL: Record<CallBridgeStatus, string> = {
+  awaiting_go: 'You answered — the AI is waiting for your go',
   dialing_operator: 'Calling you…',
   dialing_customer: 'You answered — calling the customer…',
   active: 'Live: you + customer',
@@ -43,6 +44,7 @@ const STATUS_LABEL: Record<CallBridgeStatus, string> = {
 };
 
 const STATUS_COLOR: Record<CallBridgeStatus, string> = {
+  awaiting_go: '#c9a84a',
   dialing_operator: '#c9a84a',
   dialing_customer: '#c9a84a',
   active: '#6a9f78',
@@ -354,6 +356,16 @@ function LiveSession({ id, onEnded }: { id: string; onEnded: () => void }) {
     onError: onActionError,
   });
 
+  const [direction, setDirection] = useState('');
+  const go = useMutation({
+    mutationFn: () => api.callBridge.dialerGo(id),
+    onError: (err: unknown) => setActionError(err instanceof Error ? err.message : String(err)),
+  });
+  const sendDirection = useMutation({
+    mutationFn: () => api.callBridge.dialerDirection(id, direction.trim()),
+    onSuccess: () => setDirection(''),
+    onError: (err: unknown) => setActionError(err instanceof Error ? err.message : String(err)),
+  });
   const end = useMutation({
     mutationFn: () => api.callBridge.end(id),
     onSuccess: () => onEnded(),
@@ -462,6 +474,21 @@ function LiveSession({ id, onEnded }: { id: string; onEnded: () => void }) {
       )}
 
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+        {!isDone && session.sessionMode === 'apex_dialer' && session.status === 'awaiting_go' && (
+          <button
+            className="btn-primary"
+            style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}
+            disabled={go.isPending}
+            onClick={() => {
+              setActionError(null);
+              go.mutate();
+            }}
+            title="Tell the AI to dial the target now (you can also just say go)"
+          >
+            <PhoneCall size={14} />
+            {go.isPending ? 'Dialing the target…' : 'Go — dial the target'}
+          </button>
+        )}
         {!isDone && !session.operatorCallControlId && (
           <button
             className="btn-secondary"
@@ -556,6 +583,32 @@ function LiveSession({ id, onEnded }: { id: string; onEnded: () => void }) {
           <button className="btn-secondary" style={{ fontSize: 12 }} onClick={onEnded}>
             New call
           </button>
+        )}
+        {!isDone && session.sessionMode === 'apex_dialer' && (
+          <div style={{ display: 'flex', gap: 8, width: '100%', flexWrap: 'wrap' }}>
+            <input
+              value={direction}
+              onChange={(e) => setDirection(e.target.value)}
+              placeholder="Quick direction for the AI (e.g. ask for the sheriff)"
+              style={{ ...inputStyle, flex: 1 }}
+            />
+            <button
+              className="btn-secondary"
+              style={{ fontSize: 12 }}
+              disabled={!direction.trim() || sendDirection.isPending}
+              onClick={() => sendDirection.mutate()}
+            >
+              Send direction
+            </button>
+          </div>
+        )}
+        {session.sessionMode === 'apex_dialer' && (
+          <div style={{ width: '100%', fontSize: 11.5, color: 'var(--color-apex-muted)', lineHeight: 1.5 }}>
+            <div style={{ fontWeight: 600 }}>Call notes (running transcript)</div>
+            <div style={{ whiteSpace: 'pre-wrap', maxHeight: 180, overflowY: 'auto' }}>
+              {session.transcriptTail?.trim() ? session.transcriptTail : 'No transcript captured yet.'}
+            </div>
+          </div>
         )}
         {actionError && (
           <span style={{ fontSize: 12, color: 'var(--color-apex-red)', fontFamily: 'var(--font-mono)' }}>{actionError}</span>
@@ -694,6 +747,93 @@ function LiveCallMonitor({ onOpen }: { onOpen: (id: string) => void }) {
 }
 
 /** Load and compose the operator-call-with-AI-takeover section of the Calls tab. */
+/** APEX AI Dialer (spec Dec 9, 2026): pick Marcus, Hank or Jason; the AI calls you
+ *  from 0065, says it is on the line and staying quiet, and asks if you are ready.
+ *  The target is dialed only after your go (spoken, or the Go button). */
+function DialerStartForm({ onStarted }: { onStarted: (id: string) => void }) {
+  const [participant, setParticipant] = useState('marcus');
+  const [tone, setTone] = useState<'compassionate' | 'professional'>('professional');
+  const [targetNumber, setTargetNumber] = useState('');
+  const [topic, setTopic] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const participants = useQuery({
+    queryKey: ['call-bridge', 'dialer-participants'],
+    queryFn: () => api.callBridge.dialerParticipants(),
+  });
+  const start = useMutation({
+    mutationFn: () =>
+      api.callBridge.dialerStart({
+        targetNumber: targetNumber.trim(),
+        participant,
+        tone,
+        ...(topic.trim() ? { topic: topic.trim() } : {}),
+      }),
+    onSuccess: (res) => {
+      if (res.error) {
+        setError(res.error);
+        return;
+      }
+      onStarted(res.id);
+    },
+    onError: (err: unknown) => setError(err instanceof Error ? err.message : 'Could not start the dialer.'),
+  });
+  const list = participants.data?.participants ?? [
+    { id: 'marcus', displayName: 'Marcus', voice: 'existing' },
+    { id: 'hank', displayName: 'Hank', voice: 'existing' },
+    { id: 'jason', displayName: 'Jason', voice: 'planned_clone_of_atlas' },
+  ];
+  return (
+    <div className="glass-card" style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--color-apex-text)' }}>APEX AI Dialer — AI-takeover call</div>
+      <div style={{ fontSize: 11.5, color: 'var(--color-apex-muted)', lineHeight: 1.5 }}>
+        The AI you pick calls you first from 0065, tells you it is on the line and staying quiet, and asks if you are ready. It dials the
+        target only after you say go (or tap Go). Recording is on.
+      </div>
+      <div>
+        <label style={labelStyle}>AI participant</label>
+        <select value={participant} onChange={(e) => setParticipant(e.target.value)} style={inputStyle}>
+          {list.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.displayName}
+              {p.voice === 'planned_clone_of_atlas' ? ' (voice clone of Atlas — planned)' : ''}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div>
+        <label style={labelStyle}>Tone</label>
+        <select value={tone} onChange={(e) => setTone(e.target.value as 'compassionate' | 'professional')} style={inputStyle}>
+          <option value="professional">Professional</option>
+          <option value="compassionate">Compassionate (outreach)</option>
+        </select>
+      </div>
+      <div>
+        <label style={labelStyle}>Target number (E.164)</label>
+        <input value={targetNumber} onChange={(e) => setTargetNumber(e.target.value)} placeholder="+1…" style={inputStyle} />
+      </div>
+      <div>
+        <label style={labelStyle}>What this call is about (optional)</label>
+        <input value={topic} onChange={(e) => setTopic(e.target.value)} style={inputStyle} />
+      </div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
+        <button
+          className="btn-primary"
+          style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}
+          disabled={!targetNumber.trim() || start.isPending}
+          onClick={() => {
+            setError(null);
+            start.mutate();
+          }}
+        >
+          <PhoneCall size={14} />
+          {start.isPending ? 'Calling you…' : 'Have the AI call me'}
+        </button>
+        {error && <span style={{ fontSize: 12, color: 'var(--color-apex-red)', fontFamily: 'var(--font-mono)' }}>{error}</span>}
+      </div>
+    </div>
+  );
+}
+
 export function CallBridgePanel() {
   const [activeId, setActiveId] = useState<string | null>(null);
 
@@ -703,6 +843,7 @@ export function CallBridgePanel() {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       <StartForm onStarted={setActiveId} />
+      <DialerStartForm onStarted={setActiveId} />
       <LiveCallMonitor onOpen={setActiveId} />
     </div>
   );

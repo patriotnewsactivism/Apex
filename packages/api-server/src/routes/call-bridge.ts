@@ -4,6 +4,18 @@ import { db, callBridgeSessions, integrationSettings } from '@workspace/db';
 import { SendBlockedError, assertContactSendable, commitSendRecord } from '@workspace/core';
 import { and, desc, eq } from 'drizzle-orm';
 import { normalizeE164 } from './sales-ops.js';
+import {
+  APEX_DIALER_CALLER_ID,
+  APEX_DIALER_MODE,
+  DIALER_PARTICIPANTS,
+  decodeDialerMeta,
+  dialerParticipantBriefing,
+  encodeDialerMeta,
+  isGoUtterance,
+  readyPromptText,
+  resolveDialerParticipant,
+  resolveDialerTone,
+} from '../apex-dialer.js';
 
 // ─── Call Bridge — operator call with live AI takeover ─────────────────────
 //
@@ -753,6 +765,19 @@ export function assistantArmVariablesForBridge(
   session: typeof callBridgeSessions.$inferSelect,
   campaign: { dynamicVariables: Record<string, string> } | null,
 ): Record<string, string> {
+  const dialer = session.sessionMode === APEX_DIALER_MODE ? decodeDialerMeta(session.assistantTopic) : null;
+  if (dialer) {
+    const p = resolveDialerParticipant(dialer.meta.participant);
+    return {
+      desk_name: p?.displayName ?? dialer.meta.participant,
+      callback_number: '(346) 646-0065',
+      office: campaign?.dynamicVariables['office'] ?? '',
+      contact_name_or_role: campaign?.dynamicVariables['contact_name_or_role'] ?? 'Matthew',
+      question_list: campaign?.dynamicVariables['question_list'] ?? '',
+      fact: dialer.topic ?? '',
+      caller_context: dialerParticipantBriefing(dialer.meta, dialer.topic),
+    };
+  }
   return {
     desk_name: 'Hank Vance',
     callback_number: '(346) 646-1352',
@@ -1126,6 +1151,70 @@ async function maybeSendRehearsalFollowUp(sessionId: string): Promise<void> {
 }
 
 /** Operator-facing control endpoints. Mount behind requireAdminAuth. */
+/** APEX AI Dialer: dial the target only after Matthew's go. Idempotent — a
+ *  second go (spoken and button) does not dial the target twice. */
+async function dialerDialTarget(
+  sessionId: string,
+  source: 'button' | 'spoken',
+): Promise<{ ok: true } | { error: string; status: number }> {
+  const [session] = await db.select().from(callBridgeSessions).where(eq(callBridgeSessions.id, sessionId)).limit(1);
+  if (!session) return { error: 'Call bridge session not found.', status: 404 };
+  if (session.sessionMode !== APEX_DIALER_MODE) return { error: 'This is not an APEX AI Dialer session.', status: 409 };
+  if (session.status !== 'awaiting_go') {
+    return { error: `The target can only be dialed while waiting for your go (now: ${session.status}).`, status: 409 };
+  }
+  const decoded = decodeDialerMeta(session.assistantTopic);
+  const claimed = await db
+    .update(callBridgeSessions)
+    .set({
+      status: 'dialing_customer',
+      ...(decoded ? { assistantTopic: encodeDialerMeta({ ...decoded.meta, goGiven: true }, decoded.topic) } : {}),
+      updatedAt: new Date(),
+    })
+    .where(and(eq(callBridgeSessions.id, session.id), eq(callBridgeSessions.status, 'awaiting_go')))
+    .returning({ id: callBridgeSessions.id });
+  if (!claimed.length) return { error: 'The target is already being dialed.', status: 409 };
+  console.info('[APEX Dialer] go received', { sessionId, source });
+  const result = await dialBridgeLeg({
+    to: session.customerNumber,
+    role: 'customer',
+    sessionId: session.id,
+    endConferenceOnExit: true,
+    fromNumber: session.fromNumber ?? APEX_DIALER_CALLER_ID,
+    operatorInitiated: true,
+  });
+  if ('error' in result) {
+    await db.update(callBridgeSessions).set({ status: 'failed', lastError: result.error, updatedAt: new Date() }).where(eq(callBridgeSessions.id, session.id));
+    return { error: result.error, status: 502 };
+  }
+  await recordCustomerLegDialed(session.id, result.callControlId);
+  return { ok: true };
+}
+
+/** APEX AI Dialer: Matthew answered. Announce (Telnyx speak, played only to his
+ *  leg), start transcription on his leg so a spoken "go" and the notes work,
+ *  bring the selected AI in muted, and wait for go. */
+async function dialerOnOperatorAnswered(session: typeof callBridgeSessions.$inferSelect, operatorCcid: string | null): Promise<void> {
+  await db.update(callBridgeSessions).set({ status: 'awaiting_go', updatedAt: new Date() }).where(eq(callBridgeSessions.id, session.id));
+  const decoded = decodeDialerMeta(session.assistantTopic);
+  const participant = resolveDialerParticipant(decoded?.meta.participant ?? 'marcus') ?? DIALER_PARTICIPANTS[0];
+  const ccid = operatorCcid ?? session.operatorCallControlId;
+  if (ccid) {
+    const speakError = await telnyxCommand(ccid, 'speak', {
+      payload: readyPromptText(participant, decoded?.meta.tone ?? 'professional'),
+      voice: 'female',
+      language: 'en-US',
+    });
+    if (speakError) console.warn('[APEX Dialer] ready prompt speak failed', { sessionId: session.id, speakError });
+    const txError = await telnyxCommand(ccid, 'transcription_start', { language: 'en', transcription_tracks: 'inbound' });
+    if (txError) console.warn('[APEX Dialer] transcription_start failed', { sessionId: session.id, txError });
+  }
+  if (session.aiAutoJoin && aiLegTransport() === 'leg' && !session.aiCallControlId) {
+    const [fresh] = await db.select().from(callBridgeSessions).where(eq(callBridgeSessions.id, session.id)).limit(1);
+    if (fresh) await dialAiLegMuted(fresh, { operatorInitiated: true });
+  }
+}
+
 export function createCallBridgeRouter(): Router {
   const router = Router();
 
@@ -1424,6 +1513,10 @@ export function createCallBridgeRouter(): Router {
   });
 
   // ── GET /:id — poll for live status ─────────────────────────────────────────
+  router.get('/dialer/participants', (_req, res) => {
+    res.json({ participants: DIALER_PARTICIPANTS, callerId: APEX_DIALER_CALLER_ID });
+  });
+
   router.get('/:id', async (req, res) => {
     try {
       const [session] = await db.select().from(callBridgeSessions).where(eq(callBridgeSessions.id, req.params.id)).limit(1);
@@ -1580,6 +1673,141 @@ export function createCallBridgeRouter(): Router {
     }
   });
 
+  // ─── APEX AI Dialer (spec Dec 9, 2026) ────────────────────────────────────
+  // The selected AI participant calls Matthew first from 0065, announces it is
+  // on the line and staying quiet, and asks if he is ready. The target is NOT
+  // dialed when Matthew answers (unlike POST /start): it waits for his "go",
+  // either spoken (transcription on his leg) or the Go button (POST /:id/go).
+  // Then the target is dialed into the same conference. Takeover / hand-back
+  // reuse the existing conference mute endpoints.
+
+  router.post('/dialer/start', async (req, res) => {
+    try {
+      const body = (req.body ?? {}) as { operatorNumber?: string; targetNumber?: string; participant?: string; tone?: string; topic?: string };
+      const participant = resolveDialerParticipant(body.participant ?? 'marcus');
+      if (!participant) {
+        res.status(400).json({ error: `participant must be one of: ${DIALER_PARTICIPANTS.map((p) => p.displayName).join(', ')}.` });
+        return;
+      }
+      const operatorNumber =
+        normalizeE164(body.operatorNumber) ??
+        (body.operatorNumber === undefined ? (await readDialSettings()).defaultOperatorNumber : null);
+      const targetNumber = normalizeE164(body.targetNumber);
+      if (!operatorNumber || !targetNumber) {
+        res.status(400).json({ error: 'A valid targetNumber in E.164 format is required (operatorNumber defaults to the saved operator line).' });
+        return;
+      }
+      try {
+        await assertContactSendable({ channel: 'phone', destination: targetNumber });
+      } catch (error) {
+        if (error instanceof SendBlockedError) {
+          res.status(409).json({ error: error.message, doNotContact: true });
+          return;
+        }
+        throw error;
+      }
+      const topic = typeof body.topic === 'string' ? body.topic.trim().slice(0, 600) : null;
+      const id = crypto.randomUUID();
+      await db.insert(callBridgeSessions).values({
+        id,
+        status: 'dialing_operator',
+        operatorNumber,
+        customerNumber: targetNumber,
+        conferenceName: id,
+        createdByAgentId: 'operator',
+        fromNumber: APEX_DIALER_CALLER_ID,
+        assistantTopic: encodeDialerMeta({ participant: participant.id, tone: resolveDialerTone(body.tone), directions: [], goGiven: false }, topic),
+        aiAutoJoin: true,
+        aiMuted: true,
+        sessionMode: APEX_DIALER_MODE,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
+      const result = await dialBridgeLeg({
+        to: operatorNumber,
+        role: 'operator',
+        sessionId: id,
+        endConferenceOnExit: true,
+        fromNumber: APEX_DIALER_CALLER_ID,
+        operatorInitiated: true,
+      });
+      if ('error' in result) {
+        await db.update(callBridgeSessions).set({ status: 'failed', lastError: result.error, updatedAt: new Date() }).where(eq(callBridgeSessions.id, id));
+        res.status(409).json({ error: result.error, id, ...(result.awaitingSafeguard ? { awaitingSafeguard: true, sendJobId: result.sendJobId } : {}) });
+        return;
+      }
+      await db.update(callBridgeSessions).set({ operatorCallControlId: result.callControlId, updatedAt: new Date() }).where(eq(callBridgeSessions.id, id));
+      res.status(201).json({ id, status: 'dialing_operator', participant: participant.id });
+    } catch (err) {
+      res.status(500).json({ error: errorMessage(err) });
+    }
+  });
+
+  // POST /:id/go — Matthew's go: dial the target into the conference.
+  router.post('/:id/go', async (req, res) => {
+    try {
+      const outcome = await dialerDialTarget(req.params.id, 'button');
+      if ('error' in outcome) {
+        res.status(outcome.status).json({ error: outcome.error });
+        return;
+      }
+      res.json({ ok: true, status: 'dialing_customer' });
+    } catch (err) {
+      res.status(500).json({ error: errorMessage(err) });
+    }
+  });
+
+  // POST /:id/direction — quick direction from Matthew to the AI. Stored on the
+  // session and shown on the desk. NOT pushed to the live Telnyx assistant:
+  // that would rewrite the assistant's dynamic variables mid-call (see PR notes).
+  router.post('/:id/direction', async (req, res) => {
+    try {
+      const text = typeof req.body?.direction === 'string' ? req.body.direction.trim().slice(0, 500) : '';
+      if (!text) {
+        res.status(400).json({ error: 'A direction is required.' });
+        return;
+      }
+      const [session] = await db.select().from(callBridgeSessions).where(eq(callBridgeSessions.id, req.params.id)).limit(1);
+      if (!session) {
+        res.status(404).json({ error: 'Call bridge session not found.' });
+        return;
+      }
+      const decoded = decodeDialerMeta(session.assistantTopic);
+      if (session.sessionMode !== APEX_DIALER_MODE || !decoded) {
+        res.status(409).json({ error: 'This is not an APEX AI Dialer session.' });
+        return;
+      }
+      const meta = { ...decoded.meta, directions: [...decoded.meta.directions, text].slice(-20) };
+      await db.update(callBridgeSessions)
+        .set({ assistantTopic: encodeDialerMeta(meta, decoded.topic), coachNote: text, updatedAt: new Date() })
+        .where(eq(callBridgeSessions.id, session.id));
+      res.json({ ok: true, directions: meta.directions, deliveredToAi: false });
+    } catch (err) {
+      res.status(500).json({ error: errorMessage(err) });
+    }
+  });
+
+  // GET /:id/notes — continuous notes for the call (running transcript) plus directions.
+  router.get('/:id/notes', async (req, res) => {
+    try {
+      const [session] = await db.select().from(callBridgeSessions).where(eq(callBridgeSessions.id, req.params.id)).limit(1);
+      if (!session) {
+        res.status(404).json({ error: 'Call bridge session not found.' });
+        return;
+      }
+      const decoded = decodeDialerMeta(session.assistantTopic);
+      res.json({
+        id: session.id,
+        participant: decoded?.meta.participant ?? null,
+        transcript: session.transcriptTail ?? '',
+        directions: decoded?.meta.directions ?? [],
+        recording: 'conference recording (started when the AI leg joins the conference)',
+      });
+    } catch (err) {
+      res.status(500).json({ error: errorMessage(err) });
+    }
+  });
+
   return router;
 }
 
@@ -1660,7 +1888,11 @@ export function createCallBridgeWebhookRouter(): Router {
           callControlId: typeof payload.call_control_id === 'string' ? payload.call_control_id : undefined,
           receivedAt: new Date().toISOString(),
         });
-        if (state.role === 'operator') {
+        if (state.role === 'operator' && session.sessionMode === APEX_DIALER_MODE) {
+          // APEX AI Dialer: do not dial the target yet. Announce, listen for
+          // Matthew's go, and bring the selected AI in muted.
+          await dialerOnOperatorAnswered(session, typeof payload.call_control_id === 'string' ? payload.call_control_id : null);
+        } else if (state.role === 'operator') {
           await db
             .update(callBridgeSessions)
             .set({ status: 'dialing_customer', updatedAt: new Date() })
@@ -1709,8 +1941,18 @@ export function createCallBridgeWebhookRouter(): Router {
         const transcript = extractTranscript(payload);
         if (transcript) {
           const prior = session.transcriptTail ?? '';
-          const next = `${prior} ${transcript}`.trim().slice(-800);
+          // Dialer notes keep more of the call (continuous note-taking).
+          const next = `${prior} ${transcript}`.trim().slice(session.sessionMode === APEX_DIALER_MODE ? -20000 : -800);
           await db.update(callBridgeSessions).set({ transcriptTail: next, updatedAt: new Date() }).where(eq(callBridgeSessions.id, session.id));
+          if (
+            session.sessionMode === APEX_DIALER_MODE &&
+            session.status === 'awaiting_go' &&
+            state.role === 'operator' &&
+            isGoUtterance(transcript)
+          ) {
+            const outcome = await dialerDialTarget(session.id, 'spoken');
+            if ('error' in outcome) console.warn('[APEX Dialer] spoken go did not dial', { sessionId: session.id, error: outcome.error });
+          }
         }
       } else if (eventType === 'call.hangup') {
         const cause = typeof payload.hangup_cause === 'string' ? payload.hangup_cause : 'unknown';
