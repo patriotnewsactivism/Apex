@@ -51,3 +51,31 @@ No database migration: dialer metadata rides in the existing assistant_topic col
 - Merge and deploy of this PR.
 - Any live test call.
 - Any Telnyx assistant or number configuration (per-participant voices, Jason clone).
+
+## Turn-taking settings (from the Dec 9 outreach call review)
+
+Tuned on the temporary silent Marcus assistant and verified against the call recording. Carry these into any assistant the dialer arms (the dialer does not set them; they live on the Telnyx assistant, and changing a live assistant still needs Matthew's yes).
+
+| Setting | Before (default on the call) | Recommended |
+|---|---|---|
+| transcription.model | deepgram/flux | deepgram/flux (keep) |
+| transcription.settings.eot_threshold | 0.8 | 0.85 (more certainty a statement is finished) |
+| transcription.settings.eager_eot_threshold | 0.8 | 0.85 (no speculative starts before the real end of turn) |
+| transcription.settings.eot_timeout_ms | 5000 | 3000 (still answers a finished but low-confidence statement sooner) |
+| interruption_settings.enable | true | true (stop instantly when interrupted) |
+| start_speaking_plan.wait_seconds | 0.1 | 0.5 |
+| transcription_endpointing_plan.on_punctuation_seconds | 0.1 | 0.5 (finished sentence: answer fast) |
+| transcription_endpointing_plan.on_no_punctuation_seconds | 0.1 | 2.5 (trailing "Marcus," or fragment: wait for the rest of the cue) |
+| transcription_endpointing_plan.on_number_seconds | 0.1 | 1.0 |
+| voice speed / pitch / style | unchanged | unchanged (no pitch or tempo changes) |
+
+Prompt rules that matter as much as the numbers (the call showed the model skipping a complete question because the turn did not contain the name, and starting on a bare "Marcus,"):
+
+1. Read the last several turns together. A name said earlier in the same thought still counts as the cue.
+2. Complete cue and the speaker has stopped: answer at once, substance first, no "I'm here" lead-in.
+3. Never start on a partial cue: bare name with a comma, trailing fragment, or filler word means wait.
+4. A bare name with nothing else gets only "Yes, sir?" and then silence.
+5. After an interruption, stop and stay silent until a fresh complete cue. Do not resume the old sentence.
+6. When the speaker asks a question and keeps talking, answer after the whole thought ends.
+
+Evidence (call on 2026-12-09, recording clock): 10:37.8 question to Marcus went unanswered until Matthew said "Hello, Marcus?" at 10:44 (late); starts at 13:40 and 13:52 landed before Matthew finished his cue (premature); the 9:12, 10:45, 12:12 and 13:54 answers came 0.5 to 1.4 s after the speaker stopped (good).
