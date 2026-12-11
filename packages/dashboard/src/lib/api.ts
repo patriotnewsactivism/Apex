@@ -2122,6 +2122,28 @@ export const api = {
         method: 'POST',
         body: JSON.stringify({ note }),
       }),
+    /** APEX AI Dialer: selectable AI participants (Marcus, Hank, Jason, …). */
+    dialerParticipants: () =>
+      apiFetch<{ participants: Array<{ id: string; displayName: string; voice: string }>; callerId: string }>(
+        '/call-bridge/dialer/participants',
+      ),
+    /** APEX AI Dialer: the selected AI calls the operator first from 0065 and waits for his go. */
+    dialerStart: (body: { operatorNumber?: string; targetNumber: string; participant: string; tone?: 'compassionate' | 'professional'; topic?: string }) =>
+      apiFetch<{ id: string; status: string; participant?: string; error?: string }>('/call-bridge/dialer/start', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
+    dialerGo: (id: string) =>
+      apiFetch<{ ok: boolean; status: string; error?: string }>(`/call-bridge/${encodeURIComponent(id)}/go`, { method: 'POST' }),
+    dialerDirection: (id: string, direction: string) =>
+      apiFetch<{ ok: boolean; directions: string[]; deliveredToAi: boolean; error?: string }>(
+        `/call-bridge/${encodeURIComponent(id)}/direction`,
+        { method: 'POST', body: JSON.stringify({ direction }) },
+      ),
+    dialerNotes: (id: string) =>
+      apiFetch<{ id: string; participant: string | null; transcript: string; directions: string[] }>(
+        `/call-bridge/${encodeURIComponent(id)}/notes`,
+      ),
     /** Hang up every leg of the session. */
     end: (id: string) => apiFetch<{ ok: boolean; status: string }>(`/call-bridge/${encodeURIComponent(id)}/end`, { method: 'POST' }),
     /** The operator's saved dial settings: their own default line and the
@@ -2361,6 +2383,7 @@ export interface SmsSendResult {
 }
 
 export type CallBridgeStatus =
+  | 'awaiting_go'
   | 'dialing_operator'
   | 'dialing_customer'
   | 'active'
