@@ -6,20 +6,32 @@ export function webinarAvatarProvider(env: AnamEnv = process.env): 'anam' | 'tav
   return String(env.AVATAR_PROVIDER ?? '').trim().toLowerCase() === 'tavus' ? 'tavus' : 'anam';
 }
 
+export type AnamPersonaOverrides = {
+  /** Per-webinar avatar (selected in the portal); falls back to ANAM_AVATAR_ID. */
+  avatarId?: string | null;
+  voiceId?: string | null;
+  personaName?: string | null;
+  /** Per-webinar presenter prompt; falls back to ANAM_SYSTEM_PROMPT. */
+  systemPrompt?: string | null;
+};
+
 export async function createAnamSessionToken(
   env: AnamEnv = process.env,
   request: typeof fetch = fetch,
+  overrides: AnamPersonaOverrides = {},
 ): Promise<string> {
   const apiKey = env.ANAM_API_KEY;
-  const avatarId = env.ANAM_AVATAR_ID;
+  const avatarId = overrides.avatarId || env.ANAM_AVATAR_ID;
   if (!apiKey || !avatarId) throw new Error('Anam is not configured (ANAM_API_KEY / ANAM_AVATAR_ID).');
   const personaConfig: Record<string, string> = {
-    name: env.ANAM_PERSONA_NAME || 'Marcus Cole',
+    name: overrides.personaName || env.ANAM_PERSONA_NAME || 'Marcus Cole',
     avatarId,
   };
-  if (env.ANAM_VOICE_ID) personaConfig.voiceId = env.ANAM_VOICE_ID;
+  const voiceId = overrides.voiceId || env.ANAM_VOICE_ID;
+  if (voiceId) personaConfig.voiceId = voiceId;
   if (env.ANAM_LLM_ID) personaConfig.llmId = env.ANAM_LLM_ID;
-  if (env.ANAM_SYSTEM_PROMPT) personaConfig.systemPrompt = env.ANAM_SYSTEM_PROMPT;
+  const systemPrompt = overrides.systemPrompt || env.ANAM_SYSTEM_PROMPT;
+  if (systemPrompt) personaConfig.systemPrompt = systemPrompt;
   const response = await request(new URL('/v1/auth/session-token', env.ANAM_API_BASE || 'https://api.anam.ai'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },

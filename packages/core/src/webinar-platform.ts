@@ -24,6 +24,12 @@ export interface WebinarSlide {
   demoCue?: string;
   tags?: string[];
   engagementPrompt?: string;
+  /** Content block type for the portal builder (default 'slide'). */
+  blockType?: 'slide' | 'text' | 'media' | 'cta' | 'pricing';
+  mediaUrl?: string;
+  mediaKind?: 'image' | 'video';
+  ctaLabel?: string;
+  ctaUrl?: string;
 }
 
 export interface WebinarKnowledgeDoc {
@@ -80,6 +86,11 @@ function cleanSlide(slide: WebinarSlide, index: number): WebinarSlide {
     demoCue: slide.demoCue ? String(slide.demoCue).trim().slice(0, 300) : undefined,
     tags: (slide.tags ?? []).map((t) => String(t).trim().toLowerCase()).filter(Boolean).slice(0, 8),
     engagementPrompt: slide.engagementPrompt ? String(slide.engagementPrompt).trim().slice(0, 300) : undefined,
+    ...(slide.blockType && ['slide', 'text', 'media', 'cta', 'pricing'].includes(slide.blockType) ? { blockType: slide.blockType } : {}),
+    ...(slide.mediaUrl ? { mediaUrl: String(slide.mediaUrl).trim().slice(0, 500) } : {}),
+    ...(slide.mediaKind === 'image' || slide.mediaKind === 'video' ? { mediaKind: slide.mediaKind } : {}),
+    ...(slide.ctaLabel ? { ctaLabel: String(slide.ctaLabel).trim().slice(0, 80) } : {}),
+    ...(slide.ctaUrl ? { ctaUrl: String(slide.ctaUrl).trim().slice(0, 500) } : {}),
   };
 }
 

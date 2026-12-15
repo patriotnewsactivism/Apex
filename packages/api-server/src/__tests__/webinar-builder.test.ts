@@ -1,0 +1,284 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import express from 'express';
+import type { AddressInfo } from 'node:net';
+import type { Server } from 'node:http';
+import {
+  applyWebinarBuilderOps,
+  buildWebinarBuilderSystemPrompt,
+  buildWebinarPresenterMessages,
+  buildWebinarPresenterSystemPrompt,
+  cleanPresenterSpeech,
+  normalizeWebinarCatalog,
+  normalizeWebinarDraft,
+  parseWebinarBuilderReply,
+  resolveWebinarAvatar,
+  MARCUS_COLE_CARTESIA_VOICE_ID,
+  BUILDMYBOT_SALES_FACTS,
+  scoreLeadInterest,
+  buildLeadSummary,
+  type LeadTurn,
+} from '@workspace/core';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createWebinarBuilderRouter } from '../routes/webinar-builder.js';
+import { createAnamSessionToken } from '../routes/anam-session.js';
+
+const base = () => normalizeWebinarDraft({
+  title: 'Never Miss a Lead',
+  slides: [
+    { id: 'a', title: 'Hook', kicker: '', durationSeconds: 60, bullets: [], narration: 'Hi' },
+    { id: 'b', title: 'Problem', kicker: '', durationSeconds: 60, bullets: [], narration: '' },
+    { id: 'c', title: 'Pricing', kicker: '', durationSeconds: 60, bullets: [], narration: '' },
+  ],
+});
+
+describe('webinar builder ops', () => {
+  it('sets title, adds/moves/removes/updates blocks with 1-based numbers', () => {
+    const { draft, applied, rejected } = applyWebinarBuilderOps(base(), [
+      { op: 'set_title', title: 'Stop Losing After-Hours Customers' },
+      { op: 'add_block', position: 2, block: { blockType: 'media', title: 'Demo', mediaUrl: 'https://example.com/demo.mp4', mediaKind: 'video' } },
+      { op: 'move_block', from: 4, to: 1 },
+      { op: 'remove_block', slide: 3 },
+      { op: 'update_block', slide: 1, patch: { blockType: 'pricing', narration: 'Starter is $29.' } },
+      { op: 'set_cta', label: 'Start free', url: 'https://buildmybot.app' },
+    ]);
+    expect(rejected).toEqual([]);
+    expect(applied).toHaveLength(6);
+    expect(draft.title).toBe('Stop Losing After-Hours Customers');
+    expect(draft.slides.map((s) => s.title)).toEqual(['Pricing', 'Hook', 'Problem']);
+    expect(draft.slides[0]!.blockType).toBe('pricing');
+    expect(draft.slides[0]!.narration).toBe('Starter is $29.');
+    expect(draft.ctaLabel).toBe('Start free');
+  });
+
+  it('rejects bad ops without throwing', () => {
+    const { draft, rejected } = applyWebinarBuilderOps(base(), [
+      { op: 'remove_block', slide: 9 },
+      { op: 'set_avatar', avatar: 'tavus-someone' },
+      { op: 'set_title', title: 'x' },
+      { op: 'launch_rockets' },
+    ]);
+    expect(rejected).toHaveLength(4);
+    expect(draft.slides).toHaveLength(3);
+    expect(draft.hostAvatar).toBe('marcus-cole');
+  });
+
+  it('swaps avatars to a preset or a pasted Anam avatar', () => {
+    let r = applyWebinarBuilderOps(base(), [{ op: 'set_avatar', avatar: 'don-matthews' }]);
+    expect(r.draft.hostAvatar).toBe('don-matthews');
+    r = applyWebinarBuilderOps(base(), [{ op: 'set_avatar', avatar: 'anam:abc-123', hostName: 'Ava' }]);
+    expect(r.draft.hostAvatar).toBe('anam:abc-123');
+    expect(r.draft.hostName).toBe('Ava');
+  });
+
+  it('parses fenced, bare, and non-JSON model replies', () => {
+    expect(parseWebinarBuilderReply('\u0060\u0060\u0060json\n{"reply":"ok","ops":[{"op":"set_title","title":"abc"}]}\n\u0060\u0060\u0060').ops).toHaveLength(1);
+    expect(parseWebinarBuilderReply('Sure! {"reply":"done","ops":[]}').reply).toBe('done');
+    expect(parseWebinarBuilderReply('just text')).toEqual({ reply: 'just text', ops: [] });
+  });
+
+  it('salvages complete ops from a truncated model reply', () => {
+    const cut = '{"reply":"Built 8 slides.","ops":[{"op":"set_title","title":"Never Miss a Call"},{"op":"add_block","block":{"title":"Hook","narration":"He said \\"hi\\" {ok}"}},{"op":"add_block","block":{"title":"Pri';
+    const parsed = parseWebinarBuilderReply(cut);
+    expect(parsed.reply).toBe('Built 8 slides.');
+    expect(parsed.ops).toHaveLength(2);
+    expect((parsed.ops[1] as { block: { narration: string } }).block.narration).toBe('He said "hi" {ok}');
+  });
+
+  it('keeps block fields through catalog normalization', () => {
+    const entry = normalizeWebinarCatalog({ title: 'Webinar', slides: [{ id: 'x', title: 'CTA', kicker: '', durationSeconds: 30, bullets: [], narration: '', blockType: 'cta', ctaLabel: 'Start', ctaUrl: 'https://buildmybot.app' }] });
+    expect(entry.slides[0]).toMatchObject({ blockType: 'cta', ctaLabel: 'Start', ctaUrl: 'https://buildmybot.app' });
+  });
+});
+
+describe('avatar presets', () => {
+  it('defaults to Marcus Cole with his ElevenLabs voice of record', () => {
+    const r = resolveWebinarAvatar('', 'Don', { ANAM_AVATAR_ID: 'marcus-avatar' });
+    expect(r.preset.id).toBe('marcus-cole');
+    expect(r.hostName).toBe('Marcus Cole');
+    expect(r.anamAvatarId).toBe('marcus-avatar');
+    expect(r.preset.brandVoice?.voiceId).toBe(MARCUS_COLE_CARTESIA_VOICE_ID);
+    expect(r.preset.brandVoice?.provider).toBe('cartesia');
+  });
+  it('reports unconfigured presets and custom IDs', () => {
+    expect(resolveWebinarAvatar('don-matthews', '', {}).configured).toBe(false);
+    expect(resolveWebinarAvatar('anam:xyz', '', {}).anamAvatarId).toBe('xyz');
+  });
+});
+
+describe('sales presenter prompt', () => {
+  it('is grounded in the fact pack, sells, handles objections, and is honest about being AI', () => {
+    const prompt = buildWebinarPresenterSystemPrompt(base(), 'Marcus Cole', 'rehearsal');
+    expect(prompt).toContain('$29');
+    expect(prompt).toContain('$99');
+    expect(prompt).toContain('14-day money-back');
+    expect(prompt).toMatch(/why not just use ChatGPT/i);
+    expect(prompt).toMatch(/you are an AI presenter/i);
+    expect(prompt).toMatch(/Never invent/);
+    expect(prompt).toContain('REHEARSAL');
+    expect(prompt).not.toMatch(/tavus/i);
+    expect(prompt).toMatch(/only Executive and Enterprise include the voice\/phone agent/i);
+    expect(prompt).not.toMatch(/17%|1352|346-646|annual discount is|billed annually/);
+    expect(prompt).toMatch(/NO FREE TRIAL/);
+    expect(prompt).toMatch(/do NOT push checkout/);
+  });
+  it('builds present and reply turns with history', () => {
+    const present = buildWebinarPresenterMessages(base(), 'Marcus Cole', 0, [], null);
+    expect(present.at(-1)!.content).toMatch(/block #1 of 3/);
+    const reply = buildWebinarPresenterMessages(base(), 'Marcus Cole', 2, [{ role: 'presenter', text: 'Hello' }, { role: 'viewer', text: 'Hi' }], "that's too expensive");
+    expect(reply.map((m) => m.role)).toEqual(['system', 'assistant', 'user', 'user']);
+    expect(reply.at(-1)!.content).toContain("that's too expensive");
+  });
+  it('builder prompt lists the draft and only allowed facts', () => {
+    const p = buildWebinarBuilderSystemPrompt(base());
+    expect(p).toContain('#2 [slide] Problem');
+    expect(p).toContain(BUILDMYBOT_SALES_FACTS.slice(0, 40));
+  });
+  it('cleans markdown and stage directions from spoken lines', () => {
+    expect(cleanPresenterSpeech('**Hi** there [smiles] (pause) friend')).toBe('Hi there friend');
+    expect(cleanPresenterSpeech('Start your free trial today. Free trial!')).toBe('Start your free plan today. Free plan!');
+    expect(cleanPresenterSpeech('Call +1 346-646-1352 or (346) 646-0065 now')).toBe('Call buildmybot.app or buildmybot.app now');
+  });
+});
+
+describe('builder routes', () => {
+  let server: Server;
+  let url = '';
+  const calls: Array<{ messages: Array<{ role: string; content: string }>; id: string }> = [];
+  beforeAll(async () => {
+    const app = express();
+    app.use(express.json());
+    app.use('/builder', createWebinarBuilderRouter(async (messages, id) => {
+      calls.push({ messages: messages as never, id });
+      if (id === 'webinar-builder') {
+        return { content: '{"reply":"Built it.","ops":[{"op":"set_title","title":"AI Receptionist Live"},{"op":"add_block","block":{"blockType":"cta","title":"Start free"}}]}', model: 'test/model' };
+      }
+      return { content: '**Great question.** Starter is $29 a month.', model: 'test/model' };
+    }, { ANAM_AVATAR_ID: 'a1' }));
+    server = app.listen(0);
+    url = 'http://127.0.0.1:' + (server.address() as AddressInfo).port;
+  });
+  afterAll(() => { server.close(); });
+
+  it('lists avatars with configuration state', async () => {
+    const body = await (await fetch(url + '/builder/avatars')).json() as { avatars: Array<{ id: string; configured: boolean }> };
+    expect(body.avatars.find((a) => a.id === 'marcus-cole')?.configured).toBe(true);
+    expect(body.avatars.find((a) => a.id === 'don-matthews')?.configured).toBe(false);
+  });
+
+  it('assist applies model ops to the draft', async () => {
+    const res = await fetch(url + '/builder/assist', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ draft: base(), message: 'make it about the receptionist and add a signup button at the end' }) });
+    const body = await res.json() as { reply: string; draft: { title: string; slides: Array<{ blockType: string }> }; applied: string[] };
+    expect(res.status).toBe(200);
+    expect(body.reply).toBe('Built it.');
+    expect(body.draft.title).toBe('AI Receptionist Live');
+    expect(body.draft.slides.at(-1)!.blockType).toBe('cta');
+    expect(calls.at(-1)!.messages.at(-1)!.content).toContain('receptionist');
+  });
+
+  it('rehearse returns cleaned presenter speech', async () => {
+    const res = await fetch(url + '/builder/rehearse', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ draft: base(), slideIndex: 2, message: "that's too expensive" }) });
+    const body = await res.json() as { say: string; presenter: { name: string } };
+    expect(body.say).toBe('Great question. Starter is $29 a month.');
+    expect(body.presenter.name).toBe('Marcus Cole');
+  });
+
+  it('rejects empty assistant messages', async () => {
+    const res = await fetch(url + '/builder/assist', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ message: '' }) });
+    expect(res.status).toBe(400);
+  });
+});
+
+describe('builder batching', () => {
+  it('continues while the model says more, bounded', async () => {
+    const replies = [
+      '{"reply":"Started.","ops":[{"op":"add_block","block":{"title":"One"}},{"op":"add_block","block":{"title":"Two"}}],"more":true}',
+      '{"reply":"Rest.","ops":[{"op":"add_block","block":{"title":"Three"}},{"op":"add_block","block":{"blockType":"cta","title":"Start free"}}]}',
+    ];
+    let n = 0;
+    const app = express();
+    app.use(express.json());
+    app.use('/b', createWebinarBuilderRouter(async () => ({ content: replies[n++] ?? '{"reply":"x","ops":[]}' }), {}));
+    const srv = app.listen(0);
+    const u = 'http://127.0.0.1:' + (srv.address() as AddressInfo).port;
+    const body = await (await fetch(u + '/b/assist', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ draft: { title: 'Webinar' }, message: 'build it' }) })).json() as { reply: string; draft: { slides: Array<{ title: string }> } };
+    srv.close();
+    expect(n).toBe(2);
+    expect(body.reply).toBe('Rest.');
+    expect(body.draft.slides.map((s) => s.title)).toEqual(['One', 'Two', 'Three', 'Start free']);
+  });
+});
+
+describe('anam per-webinar overrides', () => {
+  it('uses the selected avatar, name and presenter prompt', async () => {
+    let sent: { personaConfig: Record<string, string> } | null = null;
+    const fake = (async (_u: unknown, init?: RequestInit) => {
+      sent = JSON.parse(String(init?.body));
+      return new Response(JSON.stringify({ sessionToken: 'tok' }), { status: 200 });
+    }) as typeof fetch;
+    await createAnamSessionToken({ ANAM_API_KEY: 'k', ANAM_AVATAR_ID: 'env-avatar' }, fake, { avatarId: 'picked', personaName: 'Don Matthews', systemPrompt: 'SELL' });
+    expect(sent!.personaConfig).toMatchObject({ avatarId: 'picked', name: 'Don Matthews', systemPrompt: 'SELL' });
+    await createAnamSessionToken({ ANAM_API_KEY: 'k', ANAM_AVATAR_ID: 'env-avatar' }, fake);
+    expect(sent!.personaConfig.avatarId).toBe('env-avatar');
+  });
+});
+
+describe('lead interest scoring', () => {
+  const P = (text: string): LeadTurn => ({ role: 'presenter', text });
+  const V = (text: string, ignored = false): LeadTurn => ({ role: 'viewer', text, ignored });
+  it('starts low, climbs with detail, objections and buying signals', () => {
+    const turns: LeadTurn[] = [P('How many calls do you miss a week?')];
+    expect(scoreLeadInterest(turns).rating).toBe('low');
+    turns.push(V("I'm a plumber, two trucks, I miss like 10 calls a week under a sink"));
+    const mid = scoreLeadInterest(turns);
+    expect(mid.rating).toBe('medium');
+    expect(mid.reason).toMatch(/business details/);
+    expect(mid.facts).toMatchObject({ businessType: 'plumber', teamSize: 'two trucks' });
+    turns.push(P('Does that make sense?'), V('', true));
+    expect(scoreLeadInterest(turns).facts.questionsIgnored).toBe(1);
+    turns.push(P('Pricing?'), V("that's too expensive, money's tight"), P('Free plan...?'), V('ok what plan would you put me on and how do I start?'));
+    const hot = scoreLeadInterest(turns);
+    expect(hot.rating).toBe('high');
+    expect(hot.facts.objections).toContain('price');
+    expect(hot.facts.buyingSignals).toContain('asked how to start');
+  });
+  it('summarizes with plan recommendation and next step', () => {
+    const s = buildLeadSummary([P('Calls?'), V('plumber, we miss 10 calls a week'), P('Price?'), V('too expensive'), P('?'), V('which plan should I start on?')]);
+    expect(s.recommendedPlan).toMatch(/Free/);
+    expect(s.recommendedPlan).toMatch(/Executive/);
+    expect(s.nextStep.length).toBeGreaterThan(10);
+  });
+  it('silent attendee stays low', () => {
+    expect(scoreLeadInterest([P('Q?'), V('', true), P('Q?'), V('', true)]).rating).toBe('low');
+  });
+});
+
+describe('lead summary + tts routes', () => {
+  it('stores the summary via the hook and caches TTS per line', async () => {
+    const stored: unknown[] = [];
+    let ttsCalls = 0;
+    let ttsUrl = '';
+    const fakeFetch = (async (u: string | URL | Request) => { ttsCalls += 1; ttsUrl = String(u); return new Response(new Uint8Array([1, 2, 3]), { status: 200 }); }) as typeof fetch;
+    const app = express();
+    app.use(express.json());
+    app.use('/b', createWebinarBuilderRouter(async () => ({ content: 'x' }), { CARTESIA_API_KEY: 'k' }, {
+      ttsCacheDir: mkdtempSync(join(tmpdir(), 'tts-')),
+      request: fakeFetch,
+      storeLeadSummary: async (summary, ref) => { stored.push({ summary, ref }); return { stored: true, where: 'test' }; },
+    }));
+    const srv = app.listen(0);
+    const u = 'http://127.0.0.1:' + (srv.address() as AddressInfo).port;
+    const post = (p: string, b: unknown) => fetch(u + p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) });
+    const s = await (await post('/b/lead-summary', { history: [{ role: 'presenter', text: 'Q?' }, { role: 'viewer', text: 'how do I start?' }], sessionId: 's1' })).json() as { summary: { rating: string }; storage: { stored: boolean } };
+    expect(s.storage.stored).toBe(true);
+    expect(stored).toHaveLength(1);
+    const a1 = await post('/b/tts', { text: 'Hello there.', avatar: 'marcus-cole' });
+    const a2 = await post('/b/tts', { text: 'Hello there.', avatar: 'marcus-cole' });
+    srv.close();
+    expect(a1.headers.get('x-tts-cache')).toBe('miss');
+    expect(a2.headers.get('x-tts-cache')).toBe('hit');
+    expect(ttsCalls).toBe(1);
+    expect(ttsUrl).toContain('api.cartesia.ai/tts/bytes');
+  });
+});
