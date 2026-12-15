@@ -39,11 +39,21 @@ import {
   type QualifyingQuestion,
   type WebinarKnowledgeDoc,
   type WebinarSlide,
+  buildWebinarPresenterMessages,
+  buildWebinarPresenterSystemPrompt,
+  cleanPresenterSpeech,
+  normalizeWebinarDraft,
+  resolveWebinarAvatar,
+  type WebinarDraft,
+  type LeadSummary,
+  buildLeadSummary,
+  scoreLeadInterest,
 } from '@workspace/core';
 import type { LLMMessage } from '@workspace/core';
 import type { ApexCEO } from '@workspace/agents';
 import { createAnamSessionToken, webinarAvatarProvider } from './anam-session.js';
 import { requireOwnerPrivate } from '../middleware/auth.js';
+import { createWebinarBuilderRouter, presenterHistory } from './webinar-builder.js';
 
 type WebinarSessionRow = {
   id: string;
@@ -434,6 +444,15 @@ const questionSchema = z.object({
   question: z.string().trim().min(2).max(1200),
 });
 
+const presenterChatSchema = z.object({
+  attendeeId: z.string().uuid().optional(),
+  slideIndex: z.number().int().min(0).max(39).optional(),
+  message: z.string().trim().max(1200).optional(),
+  history: z.array(z.object({ role: z.enum(['presenter', 'viewer']), text: z.string().max(4000), ignored: z.boolean().optional() })).max(80).optional(),
+  /** Final turn: store the lead summary with this attendee. */
+  end: z.boolean().optional(),
+});
+
 const createSchema = z.object({
   title: z.string().trim().min(3).max(180).optional(),
   description: z.string().trim().max(1000).optional(),
@@ -497,6 +516,31 @@ async function getCatalogById(id: string | null): Promise<WebinarCatalogRow | nu
   if (!id) return null;
   const result = await db.execute(sql`SELECT * FROM webinars WHERE id = ${id} LIMIT 1`);
   return rows<WebinarCatalogRow>(result)[0] ?? null;
+}
+
+/** End-of-session lead summary, tied to the session and (when known) the attendee/lead. */
+async function storeWebinarLeadSummary(summary: LeadSummary, ref: { sessionId?: string; attendeeId?: string }) {
+  const session = ref.sessionId ? await getSessionById(ref.sessionId) : null;
+  if (!session) return { stored: false, where: 'session not found' };
+  await recordEvent(session.id, 'lead_summary', session.current_segment, { attendeeId: ref.attendeeId ?? null, summary });
+  if (ref.attendeeId) {
+    await db.execute(sql`
+      UPDATE webinar_attendees
+      SET engagement_score = GREATEST(engagement_score, ${summary.score}), last_seen_at = now()
+      WHERE id = ${ref.attendeeId} AND session_id = ${session.id}
+    `);
+  }
+  return { stored: true, where: 'webinar_events.lead_summary' + (ref.attendeeId ? ' + webinar_attendees.engagement_score' : '') };
+}
+
+/** Catalog row -> builder draft (selected avatar, blocks, CTA). */
+function catalogDraft(catalog: WebinarCatalogRow): WebinarDraft {
+  return normalizeWebinarDraft({
+    title: catalog.title, description: catalog.description, topic: catalog.topic,
+    hostName: catalog.host_name, hostAvatar: catalog.host_avatar, avatarProvider: catalog.avatar_provider,
+    ctaLabel: catalog.cta_label, ctaUrl: catalog.cta_url,
+    slides: Array.isArray(catalog.slides) ? catalog.slides : [],
+  });
 }
 
 /** Slides for a session: catalog deck when set, else the built-in default. */
@@ -732,10 +776,55 @@ export function createPublicWebinarRouter() {
       if (!session) return res.status(404).json({ error: 'Webinar not found' });
       if (webinarAvatarProvider() !== 'anam') return res.status(409).json({ error: 'Anam host is not enabled' });
       res.setHeader('Cache-Control', 'no-store');
-      return res.json({ sessionToken: await createAnamSessionToken() });
+      // Per-webinar presenter: the avatar selected in the portal plus the
+      // sales presenter prompt built from this webinar's run of show.
+      const catalog = await getCatalogById(session.webinar_id);
+      if (!catalog) return res.json({ sessionToken: await createAnamSessionToken() });
+      const draft = catalogDraft(catalog);
+      const avatar = resolveWebinarAvatar(draft.hostAvatar, draft.hostName, process.env);
+      return res.json({
+        sessionToken: await createAnamSessionToken(process.env, fetch, {
+          avatarId: avatar.anamAvatarId,
+          voiceId: avatar.anamVoiceId,
+          personaName: avatar.hostName,
+          systemPrompt: draft.slides.length > 0 ? buildWebinarPresenterSystemPrompt(draft, avatar.hostName, 'live') : null,
+        }),
+      });
     } catch (error) {
       console.warn('[webinar] anam session failed:', error instanceof Error ? error.message : String(error));
       return res.status(503).json({ error: 'Video host is temporarily unavailable' });
+    }
+  });
+
+  // Interactive AI sales presenter (text lane; the Anam avatar uses the same prompt).
+  router.post('/:slug/presenter', async (req, res) => {
+    const parsed = presenterChatSchema.safeParse(req.body ?? {});
+    if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+    const session = await getSessionBySlug(String(req.params.slug));
+    if (!session) return res.status(404).json({ error: 'Webinar not found' });
+    const catalog = await getCatalogById(session.webinar_id);
+    const draft = catalog
+      ? catalogDraft(catalog)
+      : normalizeWebinarDraft({ title: session.title, slides: DEFAULT_WEBINAR_SEGMENTS as WebinarSlide[] });
+    const avatar = resolveWebinarAvatar(draft.hostAvatar, draft.hostName, process.env);
+    const slideIndex = parsed.data.slideIndex ?? session.current_segment ?? 0;
+    try {
+      const response = await llm.complete(
+        buildWebinarPresenterMessages(draft, avatar.hostName, slideIndex, presenterHistory(parsed.data.history), parsed.data.message ?? null, 'live') as LLMMessage[],
+        [],
+        { role: 'SALES', interactive: true, conversationId: 'webinar-presenter-' + session.id + '-' + (parsed.data.attendeeId ?? 'anon') },
+      );
+      const turns = presenterHistory(parsed.data.history);
+      if (parsed.data.message) turns.push({ role: 'viewer', text: parsed.data.message });
+      const lead = scoreLeadInterest(turns);
+      await recordEvent(session.id, 'presenter_chat', session.current_segment, { attendeeId: parsed.data.attendeeId ?? null, lead: { score: lead.score, rating: lead.rating } });
+      if (parsed.data.end && parsed.data.attendeeId) {
+        await storeWebinarLeadSummary(buildLeadSummary(turns), { sessionId: session.id, attendeeId: parsed.data.attendeeId });
+      }
+      return res.json({ say: cleanPresenterSpeech(response.content), presenter: avatar.hostName, lead: { rating: lead.rating, score: lead.score } });
+    } catch (error) {
+      console.warn('[webinar] presenter failed:', error instanceof Error ? error.message : String(error));
+      return res.status(503).json({ error: 'The presenter is temporarily unavailable. Your question can still go in Q&A.' });
     }
   });
 
@@ -1029,6 +1118,14 @@ export function createPublicWebinarRouter() {
 
 export function createWebinarAdminRouter(ceo: ApexCEO) {
   const router = Router();
+
+  // Portal builder: AI walkthrough assistant, sales presenter rehearsal, avatars.
+  const builderLlm = createLLMClient(getDefaultLLMConfig('SALES'));
+  router.use('/builder', createWebinarBuilderRouter(
+    (messages, conversationId) => builderLlm.complete(messages, [], { role: 'SALES', interactive: true, conversationId }),
+    process.env,
+    { storeLeadSummary: storeWebinarLeadSummary },
+  ));
 
   router.get('/catalog', async (_req, res) => {
     const result = await db.execute(sql`

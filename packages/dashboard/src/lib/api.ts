@@ -404,6 +404,80 @@ export interface WebinarCatalogEntry {
   status: string;
 }
 
+export interface WebinarBlock {
+  id: string;
+  title: string;
+  kicker: string;
+  durationSeconds: number;
+  bullets: string[];
+  narration: string;
+  blockType?: 'slide' | 'text' | 'media' | 'cta' | 'pricing';
+  mediaUrl?: string;
+  mediaKind?: 'image' | 'video';
+  ctaLabel?: string;
+  ctaUrl?: string;
+  engagementPrompt?: string;
+}
+
+export interface WebinarDraft {
+  title: string;
+  description?: string;
+  topic?: string;
+  hostName?: string;
+  hostAvatar?: string;
+  avatarProvider?: string;
+  ctaLabel?: string;
+  ctaUrl?: string;
+  status?: 'draft' | 'active' | 'archived';
+  slides: WebinarBlock[];
+}
+
+export interface WebinarAvatarOption {
+  id: string;
+  label: string;
+  hostName: string;
+  provider: string;
+  description: string;
+  isDefault: boolean;
+  configured: boolean;
+  brandVoice: { provider: string; voiceId: string; note: string } | null;
+  imageUrl?: string | null;
+}
+
+export type LeadRating = 'high' | 'medium' | 'low';
+
+export interface WebinarLeadScore {
+  score: number;
+  rating: LeadRating;
+  reason: string;
+  facts: {
+    businessType: string | null;
+    teamSize: string | null;
+    missedCalls: string | null;
+    objections: string[];
+    buyingSignals: string[];
+    questionsAsked: number;
+    questionsAnswered: number;
+    questionsIgnored: number;
+  };
+}
+
+export interface WebinarLeadSummary extends WebinarLeadScore {
+  history: Array<{ turn: number; score: number; rating: LeadRating; reason: string }>;
+  recommendedPlan: string;
+  nextStep: string;
+  generatedAt: string;
+}
+
+export interface WebinarChatTurn {
+  role: 'user' | 'assistant' | 'presenter' | 'viewer';
+  text: string;
+  /** Viewer stayed silent after a presenter question. */
+  ignored?: boolean;
+  /** Viewer line came from the simulated-audience script. */
+  simulated?: boolean;
+}
+
 export interface WebinarAdminDashboard {
   session: WebinarAdminSession;
   catalog?: WebinarCatalogEntry | null;
@@ -1334,6 +1408,38 @@ export const api = {
         method: 'POST',
         body: JSON.stringify(body),
       }).then((r) => r.webinar),
+    saveCatalog: (draft: WebinarDraft, id?: string) =>
+      apiFetch<{ webinar: WebinarCatalogEntry }>(id ? `/webinar/admin/catalog/${encodeURIComponent(id)}` : '/webinar/admin/catalog', {
+        method: id ? 'PATCH' : 'POST',
+        body: JSON.stringify({ ...draft, avatarProvider: 'anam', status: draft.status ?? 'draft' }),
+      }).then((r) => r.webinar),
+    builderAvatars: () =>
+      apiFetch<{ avatars: WebinarAvatarOption[]; factsSource: string }>('/webinar/admin/builder/avatars'),
+    builderAssist: (body: { draft: WebinarDraft; message: string; history: WebinarChatTurn[] }) =>
+      apiFetch<{ reply: string; draft: WebinarDraft; applied: string[]; rejected: string[]; model: string | null }>('/webinar/admin/builder/assist', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
+    builderRehearse: (body: { draft: WebinarDraft; slideIndex: number; message?: string; history: WebinarChatTurn[]; brief?: boolean; autoAdvance?: boolean; ignored?: boolean }) =>
+      apiFetch<{ say: string; askedQuestion: boolean; lead: WebinarLeadScore; slideIndex: number; presenter: { name: string; avatar: string; configured: boolean }; model: string | null }>('/webinar/admin/builder/rehearse', {
+        method: 'POST',
+        body: JSON.stringify({ ...body, history: body.history.map((t) => ({ role: t.role, text: t.text, ...(t.ignored ? { ignored: true } : {}) })), mode: 'rehearsal' }),
+      }),
+    builderLeadSummary: (body: { history: WebinarChatTurn[]; scoreHistory: WebinarLeadSummary['history']; sessionId?: string; attendeeId?: string }) =>
+      apiFetch<{ summary: WebinarLeadSummary; storage: { stored: boolean; where: string } }>('/webinar/admin/builder/lead-summary', {
+        method: 'POST',
+        body: JSON.stringify({ ...body, history: body.history.map((t) => ({ role: t.role, text: t.text, ...(t.ignored ? { ignored: true } : {}) })) }),
+      }),
+    builderTts: async (text: string, avatar?: string): Promise<Blob> => {
+      const token = localStorage.getItem('apex_token');
+      const res = await fetch(`${API}/webinar/admin/builder/tts`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        body: JSON.stringify({ text, avatar }),
+      });
+      if (!res.ok) throw new Error('Presenter voice unavailable (' + res.status + ')');
+      return res.blob();
+    },
     create: (body?: { title?: string; description?: string; mode?: 'autonomous' | 'cohost'; ctaLabel?: string; ctaUrl?: string; webinarId?: string; scheduledAt?: string }) =>
       apiFetch<{ session: WebinarAdminSession }>('/webinar/admin/sessions', {
         method: 'POST',
@@ -2122,6 +2228,28 @@ export const api = {
         method: 'POST',
         body: JSON.stringify({ note }),
       }),
+    /** APEX AI Dialer: selectable AI participants (Marcus, Hank, Jason, …). */
+    dialerParticipants: () =>
+      apiFetch<{ participants: Array<{ id: string; displayName: string; voice: string }>; callerId: string }>(
+        '/call-bridge/dialer/participants',
+      ),
+    /** APEX AI Dialer: the selected AI calls the operator first from 0065 and waits for his go. */
+    dialerStart: (body: { operatorNumber?: string; targetNumber: string; participant: string; tone?: 'compassionate' | 'professional'; topic?: string }) =>
+      apiFetch<{ id: string; status: string; participant?: string; error?: string }>('/call-bridge/dialer/start', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
+    dialerGo: (id: string) =>
+      apiFetch<{ ok: boolean; status: string; error?: string }>(`/call-bridge/${encodeURIComponent(id)}/go`, { method: 'POST' }),
+    dialerDirection: (id: string, direction: string) =>
+      apiFetch<{ ok: boolean; directions: string[]; deliveredToAi: boolean; error?: string }>(
+        `/call-bridge/${encodeURIComponent(id)}/direction`,
+        { method: 'POST', body: JSON.stringify({ direction }) },
+      ),
+    dialerNotes: (id: string) =>
+      apiFetch<{ id: string; participant: string | null; transcript: string; directions: string[] }>(
+        `/call-bridge/${encodeURIComponent(id)}/notes`,
+      ),
     /** Hang up every leg of the session. */
     end: (id: string) => apiFetch<{ ok: boolean; status: string }>(`/call-bridge/${encodeURIComponent(id)}/end`, { method: 'POST' }),
     /** The operator's saved dial settings: their own default line and the
@@ -2361,6 +2489,7 @@ export interface SmsSendResult {
 }
 
 export type CallBridgeStatus =
+  | 'awaiting_go'
   | 'dialing_operator'
   | 'dialing_customer'
   | 'active'

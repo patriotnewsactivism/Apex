@@ -1,6 +1,6 @@
 # Cartesia sales agent ↔ APEX
 
-The APEX API exposes eight Cartesia endpoints at `https://apex.donmatthews.live/api/cartesia`. Seven serve the BuildMyBot.app and APEX Work Solutions sales agent; the eighth (`record_fundraising_outcome_v1`) serves the Marcus fundraising agent (We The People News lead anchor, calling as a news anchor, not a salesperson). The current APEX outbound caller ID remains **+1 346-646-0065**. The owner escalation destination is **+1 832-880-4970**. This bridge records Cartesia calls in APEX; it does not replace APEX's Telnyx call transport.
+The APEX API exposes eight Cartesia endpoints at `https://apex.donmatthews.live/api/cartesia`. Seven serve the BuildMyBot.app and APEX Work Solutions sales agent; the eighth (`record_fundraising_outcome_v1`) serves the Marcus fundraising agent (We The People News lead anchor, calling as a news anchor, not a salesperson). The current APEX outbound caller ID is **+1 832-975-7665** (APEX-only; Barbara remains on 0065). The owner escalation destination is **+1 832-880-4970**. This bridge records Cartesia calls in APEX; it does not replace APEX's Telnyx call transport.
 
 ## Runtime settings
 
@@ -55,7 +55,7 @@ The offer: any donation of $100 or more earns 6 months of exclusive VIP access (
 
 ## Verification
 
-After the backend deploy and Cartesia tool configuration, test with a Cartesia phone call (not only the browser preview): lead lookup; qualification; calendar slot check; confirmed booking; consented SMS; an explicit DNC; a human transfer; and the completed call row in APEX Sales Ops. Check that +1 346-646-0065 is the originating number on **APEX Telnyx calls** (the bridge follows `APEX_FRONT_DESK_NUMBER`; set it to 0065 in Railway). Cartesia calls need their own configured number/trunk before making the same caller-ID claim. Measure tool and turn latency from real call logs; no endpoint can promise a fixed 400 ms response when a calendar, database, or carrier is involved.
+After the backend deploy and Cartesia tool configuration, test with a Cartesia phone call (not only the browser preview): lead lookup; qualification; calendar slot check; confirmed booking; consented SMS; an explicit DNC; a human transfer; and the completed call row in APEX Sales Ops. Check that +1 832-975-7665 is the originating number on **APEX Telnyx calls** (the bridge follows `APEX_FRONT_DESK_NUMBER`; set it to +18329757665 in Railway and in any stored `integrationSettings` row — a legacy 0065 value resolves to 7665 in code until migrated). Cartesia calls need their own configured number/trunk before making the same caller-ID claim. Measure tool and turn latency from real call logs; no endpoint can promise a fixed 400 ms response when a calendar, database, or carrier is involved.
 
 
 ### Railway credential resilience

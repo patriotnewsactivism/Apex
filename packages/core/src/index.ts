@@ -82,6 +82,8 @@ export * from './agent-run-ledger.js';
 export * from './outbound-webhooks.js';
 export * from './provider-webhook-harness.js';
 export * from './guided-webinar.js';
+export * from './webinar-builder.js';
+export * from './webinar-lead-scoring.js';
 export * from './buildmybot-tracks.js';
 export * from './workforce-operations.js';
 export * from './packaging-measurement.js';

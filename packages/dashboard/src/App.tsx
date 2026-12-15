@@ -37,6 +37,7 @@ import { BriefingStrip } from './components/BriefingStrip.js';
 import { LoginScreen } from './components/LoginScreen.js';
 import { PublicLanding } from './components/PublicLanding.js';
 import { WebinarDirector } from './components/WebinarDirector.js';
+import { WebinarBuilder } from './components/WebinarBuilder.js';
 import { WebinarRoom } from './components/WebinarRoom.js';
 import { VerifyScalePanel } from './components/VerifyScalePanel.js';
 import { PendingSendsPanel } from './components/PendingSendsPanel.js';
@@ -67,6 +68,7 @@ import {
   ChevronDown,
   MapPinned,
   Presentation,
+  Sparkles,
   Scale,
   BookUser,
   Send,
@@ -334,6 +336,7 @@ function Sidebar({
         { id: 'sales-ops', label: 'Revenue Operations', icon: <Rocket size={16} /> },
         { id: 'leads', label: 'Prospects', icon: <Search size={16} /> },
         { id: 'webinars', label: 'Webinar Director', icon: <Presentation size={16} /> },
+        { id: 'webinar-builder', label: 'Webinar Builder', icon: <Sparkles size={16} /> },
         { id: 'reporting', label: 'Reporting', icon: <BarChart3 size={16} /> },
         { id: 'integrations', label: 'Integrations', icon: <Plug size={16} /> },
       ],
@@ -933,6 +936,7 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
     companies: <CompaniesPanel initialCompanyId={crmRecord?.page === 'companies' ? crmRecord.id : undefined} />,
     territories: <TerritoryAvailabilityPanel />,
     webinars: <WebinarDirector />,
+    'webinar-builder': <WebinarBuilder />,
     reporting: (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 24, minWidth: 0 }}>
         <CrmReportingPanel />
@@ -982,6 +986,7 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
     companies: { title: 'Companies', kicker: 'Revenue' },
     territories: { title: 'Territory Availability', kicker: 'Revenue' },
     webinars: { title: 'Webinar Director', kicker: 'Revenue' },
+    'webinar-builder': { title: 'Webinar Builder', kicker: 'Revenue' },
     reporting: { title: 'Reporting', kicker: 'Revenue' },
     integrations: { title: 'Marketing Integrations', kicker: 'Revenue' },
     control: { title: 'Control Room', kicker: 'Systems' },
