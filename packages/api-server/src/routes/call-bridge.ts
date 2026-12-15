@@ -71,9 +71,9 @@ export type BridgeLegRole = 'operator' | 'customer' | 'ai' | 'monitor' | 'whispe
 
 const BRIDGE_ROLES = new Set<BridgeLegRole>(['operator', 'customer', 'ai', 'monitor', 'whisper', 'barge']);
 export const APPROVED_APEX_OUTBOUND_NUMBER = '+13466460065';
-// +18329757665 stays approved so an APEX_FRONT_DESK_NUMBER still pointing
-// at Hank's line keeps working until the operator moves it to 0065 in
-// Railway; the canonical APEX outbound caller ID is 0065 (2026-12-01).
+// Hank's 7665 line stays approved for explicit per-call selection and AI
+// routing, but must not remain the implicit outbound caller ID. A legacy
+// APEX_FRONT_DESK_NUMBER=7665 resolves to the canonical 0065 outbound line.
 // Hank's newsroom line (CNAM 'ON YOUR SIDE'): approved so bridge legs show the
 // newsroom caller ID and the bring-in-ai leg reaches Hank directly.
 export const NEWSROOM_BRIDGE_NUMBER = '+13466461352';
@@ -190,7 +190,10 @@ function assistantDynamicVariablesForSession(session: typeof callBridgeSessions.
 
 export function configuredApexOutboundNumber(): string | null {
   const normalized = normalizeE164(process.env.APEX_FRONT_DESK_NUMBER);
-  return normalized && APPROVED_APEX_OUTBOUND_NUMBERS.includes(normalized) ? normalized : null;
+  if (!normalized || !APPROVED_APEX_OUTBOUND_NUMBERS.includes(normalized)) return null;
+  // Migrate the legacy Hank caller ID to the approved APEX default without
+  // altering inbound/AI line routing or explicit per-call caller-ID overrides.
+  return normalized === '+18329757665' ? APPROVED_APEX_OUTBOUND_NUMBER : normalized;
 }
 
 /** The lines a bridge leg may be dialed FROM. APEX only ever dials the

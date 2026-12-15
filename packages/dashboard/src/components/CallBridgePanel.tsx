@@ -246,10 +246,10 @@ function StartForm({ onStarted }: { onStarted: (id: string) => void }) {
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: 12 }}>
         <div>
-          <label style={labelStyle}>Call from (blank = configured line)</label>
+          <label style={labelStyle}>Call from (blank = APEX 346-646-0065)</label>
           <input
             style={inputStyle}
-            placeholder="+183****7665"
+            placeholder="+13466460065"
             value={fromNumber}
             onChange={(e) => setFromNumber(e.target.value)}
           />
