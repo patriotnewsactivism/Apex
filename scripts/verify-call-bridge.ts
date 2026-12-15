@@ -452,7 +452,11 @@ async function main(): Promise<void> {
   const savedApprovedFrom = process.env.APEX_FRONT_DESK_NUMBER;
   try {
     process.env.APEX_FRONT_DESK_NUMBER = '+1 (832) 975-7665';
-    check('configuredApexOutboundNumber accepts only the approved caller ID, normalized', configuredApexOutboundNumber() === '+18329757665');
+    check('legacy Hank 7665 setting defaults outbound caller ID to canonical APEX 0065', configuredApexOutboundNumber() === APPROVED_APEX_OUTBOUND_NUMBER);
+    process.env.APEX_FRONT_DESK_NUMBER = '+1 (346) 646-0065';
+    check('configuredApexOutboundNumber keeps canonical APEX 0065 caller ID', configuredApexOutboundNumber() === APPROVED_APEX_OUTBOUND_NUMBER);
+    process.env.APEX_FRONT_DESK_NUMBER = '+1 (346) 646-1352';
+    check('configuredApexOutboundNumber preserves another explicitly approved bridge caller ID', configuredApexOutboundNumber() === NEWSROOM_BRIDGE_NUMBER);
     process.env.APEX_FRONT_DESK_NUMBER = '+11234567890';
     check('configuredApexOutboundNumber rejects the old placeholder/1234-style caller ID', configuredApexOutboundNumber() === null);
     delete process.env.APEX_FRONT_DESK_NUMBER;
