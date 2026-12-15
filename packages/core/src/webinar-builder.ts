@@ -63,12 +63,14 @@ export interface WebinarAvatarPreset {
   /** Env var holding this preset's Anam voice ID (optional). */
   voiceIdEnv?: string;
   /** Brand voice of record for the presenter (used by TTS fallbacks). */
-  brandVoice?: { provider: 'elevenlabs'; voiceId: string; note: string };
+  brandVoice?: { provider: 'cartesia' | 'elevenlabs'; voiceId: string; modelId?: string; note: string };
   description: string;
   isDefault?: boolean;
 }
 
 export const MARCUS_COLE_ELEVENLABS_VOICE_ID = 'vct5dOzOK7dvAdTTdERx';
+/** Marcus Cole's Cartesia voice (Matthew, Dec 15 2026). Webinar TTS uses this, not ElevenLabs. */
+export const MARCUS_COLE_CARTESIA_VOICE_ID = '483cb366-bcaa-407d-a934-6361eca15f44';
 
 export const WEBINAR_AVATAR_PRESETS: readonly WebinarAvatarPreset[] = [
   {
@@ -79,8 +81,9 @@ export const WEBINAR_AVATAR_PRESETS: readonly WebinarAvatarPreset[] = [
     avatarIdEnv: 'ANAM_AVATAR_ID',
     voiceIdEnv: 'ANAM_VOICE_ID',
     brandVoice: {
-      provider: 'elevenlabs',
-      voiceId: MARCUS_COLE_ELEVENLABS_VOICE_ID,
+      provider: 'cartesia',
+      voiceId: MARCUS_COLE_CARTESIA_VOICE_ID,
+      modelId: 'sonic-3.6',
       note: 'Official Marcus Cole voice. Natural pitch and speed only: no pitch, tempo, or time-stretch processing.',
     },
     description: 'AI anchor avatar. Uses the Anam avatar already configured for the webinar room.',
@@ -160,7 +163,7 @@ export const BUILDMYBOT_SALES_FACTS = [
   'PLANS (all billed monthly; there is NO annual billing option and NO annual discount):',
   '- Free: $0, no credit card. 1 bot, 250 conversations/month, website widget, basic FAQs and lead capture.',
   '- Starter: $29/month. 1 bot, 750 conversations/month, website + landing page embeds, training on multiple pages and PDFs, office-hours and scheduling rules, website chat lead-capture alerts, basic analytics, email support.',
-  '- Professional: $99/month (most popular). 5 bots for multiple brands, 5,000 conversations/month, multi-language option, lead management dashboard, advanced analytics, API access and webhooks, priority support.',
+  '- Professional: $99/month (most popular). 5 bots for multiple brands, 5,000 conversations/month, multi-language option, lead management dashboard, API access and webhooks, priority support.',
   '- Executive: $199/month. 10 bots, 30,000 conversations/month, and the AI voice/phone agent with 250 phone minutes/month included, then $0.50/min. IMPORTANT: voice plans are not on sale on the public pricing page yet ("voice coming soon"). You may describe Executive accurately, but do NOT push checkout for it; offer to put the prospect on the voice agent list instead.',
   '- Enterprise exists for large organizations; do not pitch it in this webinar.',
   'GUARANTEE: every paid plan includes a 14-day money-back guarantee. The Free plan needs no credit card.',
@@ -169,7 +172,7 @@ export const BUILDMYBOT_SALES_FACTS = [
   'BUYABLE TODAY: Free, Starter and Professional. The main buyable path is start on the Free plan, or Professional at $99 for more bots and volume.',
   'NOT CLAIMED (never say these): a free trial, annual billing or annual discounts, booking appointments or jobs, hot-lead texts from phone calls, "works on any phone line", integrations with specific apps, setup by a human team, specific customer results or percentages, any phone number.',
   'CONTACT: send people to buildmybot.app. Do NOT give any phone number.',
-  'WHY NOT JUST CHATGPT (true contrasts only): ChatGPT is a general assistant for the person typing into it. BuildMyBot is an agent for the business\'s own customers: trained on that business\'s pages and PDFs, living on its website, answering visitors 24/7, capturing leads and alerting the owner about website chat leads, following office hours and scheduling rules, with analytics. The owner does not have to build, host, or maintain anything.',
+  'WHY NOT JUST CHATGPT (true contrasts only): ChatGPT is a general assistant for the person typing into it. BuildMyBot is an agent for the business\'s own customers: trained on that business\'s pages and PDFs, living on its website, answering visitors 24/7, capturing leads and alerting the owner about website chat leads, following office hours and scheduling rules. The owner does not have to build, host, or maintain anything.',
 ].join('\n');
 
 // ── Builder operations ───────────────────────────────────────────────────────

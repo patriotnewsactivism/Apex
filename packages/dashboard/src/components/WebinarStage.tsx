@@ -240,7 +240,7 @@ export function WebinarStage({ draft, presenterName, avatarId, imageUrl, session
             {!running && !summary && (
               <div style={{ display: 'grid', gap: 10 }}>
                 <div style={{ fontWeight: 700 }}>Hands-free run</div>
-                <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}><input type="checkbox" checked={voiceOn} onChange={(e) => setVoiceOn(e.target.checked)} /> Presenter voice (ElevenLabs, cached per line)</label>
+                <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}><input type="checkbox" checked={voiceOn} onChange={(e) => setVoiceOn(e.target.checked)} /> Presenter voice (Cartesia, cached per line)</label>
                 <label style={{ display: 'flex', gap: 8, alignItems: 'center', opacity: micSupported() ? 1 : 0.5 }}><input type="checkbox" checked={micOn} disabled={!micSupported()} onChange={(e) => setMicOn(e.target.checked)} /> {micOn ? <Mic size={13} /> : <MicOff size={13} />} Answer by microphone (browser speech-to-text){micSupported() ? '' : ' — not supported in this browser'}</label>
                 <label style={{ fontSize: 11, color: '#9b9da4' }}>Optional simulated audience (for demos): one line per answer as "block|text". Shown on screen labeled SIMULATED AUDIENCE.</label>
                 <textarea data-testid="stage-script" rows={5} value={script} onChange={(e) => setScript(e.target.value)} style={{ background: '#0d0f13', color: '#f4eee4', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 8, padding: 8, fontSize: 12 }} placeholder={'1|I run a plumbing company with two trucks\n6|What plan would you put me on?'} />

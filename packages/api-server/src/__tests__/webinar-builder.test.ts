@@ -12,7 +12,7 @@ import {
   normalizeWebinarDraft,
   parseWebinarBuilderReply,
   resolveWebinarAvatar,
-  MARCUS_COLE_ELEVENLABS_VOICE_ID,
+  MARCUS_COLE_CARTESIA_VOICE_ID,
   BUILDMYBOT_SALES_FACTS,
   scoreLeadInterest,
   buildLeadSummary,
@@ -98,7 +98,8 @@ describe('avatar presets', () => {
     expect(r.preset.id).toBe('marcus-cole');
     expect(r.hostName).toBe('Marcus Cole');
     expect(r.anamAvatarId).toBe('marcus-avatar');
-    expect(r.preset.brandVoice?.voiceId).toBe(MARCUS_COLE_ELEVENLABS_VOICE_ID);
+    expect(r.preset.brandVoice?.voiceId).toBe(MARCUS_COLE_CARTESIA_VOICE_ID);
+    expect(r.preset.brandVoice?.provider).toBe('cartesia');
   });
   it('reports unconfigured presets and custom IDs', () => {
     expect(resolveWebinarAvatar('don-matthews', '', {}).configured).toBe(false);
@@ -257,10 +258,11 @@ describe('lead summary + tts routes', () => {
   it('stores the summary via the hook and caches TTS per line', async () => {
     const stored: unknown[] = [];
     let ttsCalls = 0;
-    const fakeFetch = (async () => { ttsCalls += 1; return new Response(new Uint8Array([1, 2, 3]), { status: 200 }); }) as typeof fetch;
+    let ttsUrl = '';
+    const fakeFetch = (async (u: string | URL | Request) => { ttsCalls += 1; ttsUrl = String(u); return new Response(new Uint8Array([1, 2, 3]), { status: 200 }); }) as typeof fetch;
     const app = express();
     app.use(express.json());
-    app.use('/b', createWebinarBuilderRouter(async () => ({ content: 'x' }), { ELEVENLABS_API_KEY: 'k' }, {
+    app.use('/b', createWebinarBuilderRouter(async () => ({ content: 'x' }), { CARTESIA_API_KEY: 'k' }, {
       ttsCacheDir: mkdtempSync(join(tmpdir(), 'tts-')),
       request: fakeFetch,
       storeLeadSummary: async (summary, ref) => { stored.push({ summary, ref }); return { stored: true, where: 'test' }; },
@@ -277,5 +279,6 @@ describe('lead summary + tts routes', () => {
     expect(a1.headers.get('x-tts-cache')).toBe('miss');
     expect(a2.headers.get('x-tts-cache')).toBe('hit');
     expect(ttsCalls).toBe(1);
+    expect(ttsUrl).toContain('api.cartesia.ai/tts/bytes');
   });
 });

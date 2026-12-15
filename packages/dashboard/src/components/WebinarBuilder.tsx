@@ -248,7 +248,7 @@ export function WebinarBuilder() {
                   <input aria-label="Anam avatar ID" placeholder="Paste Anam avatar ID" value={customAvatarId} style={{ ...field, marginTop: 6 }}
                     onChange={(e) => { setCustomAvatarId(e.target.value); patch({ hostAvatar: 'anam:' + e.target.value.trim() }); }} />
                 )}
-                {selectedAvatar && <div style={{ fontSize: 11, color: 'var(--color-apex-muted)', marginTop: 5 }}>{selectedAvatar.description}{selectedAvatar.brandVoice ? ' Voice: ElevenLabs ' + selectedAvatar.brandVoice.voiceId + ' (natural pitch/speed).' : ''}</div>}
+                {selectedAvatar && <div style={{ fontSize: 11, color: 'var(--color-apex-muted)', marginTop: 5 }}>{selectedAvatar.description}{selectedAvatar.brandVoice ? ' Voice: ' + (selectedAvatar.brandVoice.provider === 'cartesia' ? 'Cartesia ' : 'ElevenLabs ') + selectedAvatar.brandVoice.voiceId + ' (natural pitch/speed).' : ''}</div>}
               </div>
               <div>
                 <label style={label} htmlFor="wb-host">Presenter display name</label>

@@ -76,7 +76,7 @@ export interface WebinarBuilderOptions {
   /** Disk cache for presenter TTS so each line is synthesized once. */
   ttsCacheDir?: string;
   request?: typeof fetch;
-  /** Hard cap on characters this router may send to ElevenLabs (process lifetime). */
+  /** Hard cap on characters this router may send to the TTS provider (process lifetime). */
   ttsMaxCharacters?: number;
 }
 
@@ -231,17 +231,19 @@ export function createWebinarBuilderRouter(
     return res.json({ summary, storage });
   });
 
-  // Presenter voice. Marcus Cole = ElevenLabs vct5dOzOK7dvAdTTdERx at natural
-  // pitch/speed (no pitch, tempo or stretch processing). Each distinct line is
-  // synthesized once and served from the disk cache afterwards.
+  // Presenter voice. Marcus Cole = Cartesia voice 483cb366-bcaa-407d-a934-6361eca15f44
+  // (the voice his Anam avatar uses) at natural pitch/speed: no speed, pitch,
+  // tempo or stretch processing. Each distinct line is synthesized once and
+  // served from the disk cache afterwards.
   router.post('/tts', async (req, res) => {
     const parsed = ttsSchema.safeParse(req.body ?? {});
     if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
     const avatar = resolveWebinarAvatar(parsed.data.avatar, null, env);
-    const voiceId = avatar.preset.brandVoice?.voiceId;
-    if (!voiceId) return res.status(409).json({ error: 'No presenter voice configured for this avatar.' });
-    const model = env.WEBINAR_TTS_MODEL || 'eleven_turbo_v2_5';
-    const key = createHash('sha256').update(voiceId + '|' + model + '|' + parsed.data.text).digest('hex').slice(0, 32);
+    const voice = avatar.preset.brandVoice;
+    if (!voice?.voiceId) return res.status(409).json({ error: 'No presenter voice configured for this avatar.' });
+    const cartesia = voice.provider === 'cartesia';
+    const model = cartesia ? (env.WEBINAR_CARTESIA_MODEL || voice.modelId || 'sonic-3.6') : (env.WEBINAR_TTS_MODEL || 'eleven_turbo_v2_5');
+    const key = createHash('sha256').update(voice.provider + '|' + voice.voiceId + '|' + model + '|' + parsed.data.text).digest('hex').slice(0, 32);
     const file = join(ttsDir, key + '.mp3');
     res.setHeader('Content-Type', 'audio/mpeg');
     try {
@@ -249,19 +251,33 @@ export function createWebinarBuilderRouter(
       res.setHeader('X-TTS-Cache', 'hit');
       return res.send(cached);
     } catch { /* miss */ }
-    if (!env.ELEVENLABS_API_KEY) return res.status(503).json({ error: 'ELEVENLABS_API_KEY is not configured.' });
+    const apiKey = cartesia ? env.CARTESIA_API_KEY : env.ELEVENLABS_API_KEY;
+    if (!apiKey) return res.status(503).json({ error: (cartesia ? 'CARTESIA_API_KEY' : 'ELEVENLABS_API_KEY') + ' is not configured.' });
     const cap = options.ttsMaxCharacters ?? Number(env.WEBINAR_TTS_MAX_CHARACTERS || 0);
     if (cap > 0 && ttsCharsUsed + parsed.data.text.length > cap) {
       return res.status(429).json({ error: 'Presenter voice budget reached (' + ttsCharsUsed + '/' + cap + ' characters); captions only.' });
     }
     ttsCharsUsed += parsed.data.text.length;
-    const response = await request('https://api.elevenlabs.io/v1/text-to-speech/' + encodeURIComponent(voiceId) + '?output_format=mp3_44100_128', {
-      method: 'POST',
-      headers: { 'xi-api-key': env.ELEVENLABS_API_KEY, 'Content-Type': 'application/json', Accept: 'audio/mpeg' },
-      body: JSON.stringify({ text: parsed.data.text, model_id: model }),
-      signal: AbortSignal.timeout(60000),
-    });
-    if (!response.ok) return res.status(502).json({ error: 'ElevenLabs TTS failed (' + response.status + ').' });
+    const response = cartesia
+      ? await request('https://api.cartesia.ai/tts/bytes', {
+          method: 'POST',
+          headers: { 'X-API-Key': apiKey, 'Cartesia-Version': env.CARTESIA_API_VERSION || '2025-04-16', 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            model_id: model,
+            transcript: parsed.data.text,
+            voice: { mode: 'id', id: voice.voiceId },
+            output_format: { container: 'mp3', sample_rate: 44100, bit_rate: 128000 },
+            language: 'en',
+          }),
+          signal: AbortSignal.timeout(60000),
+        })
+      : await request('https://api.elevenlabs.io/v1/text-to-speech/' + encodeURIComponent(voice.voiceId) + '?output_format=mp3_44100_128', {
+          method: 'POST',
+          headers: { 'xi-api-key': apiKey, 'Content-Type': 'application/json', Accept: 'audio/mpeg' },
+          body: JSON.stringify({ text: parsed.data.text, model_id: model }),
+          signal: AbortSignal.timeout(60000),
+        });
+    if (!response.ok) return res.status(502).json({ error: (cartesia ? 'Cartesia' : 'ElevenLabs') + ' TTS failed (' + response.status + ').' });
     const audio = Buffer.from(await response.arrayBuffer());
     await mkdir(ttsDir, { recursive: true });
     await writeFile(file, audio);
