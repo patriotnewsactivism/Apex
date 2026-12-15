@@ -70,16 +70,19 @@ import {
 export type BridgeLegRole = 'operator' | 'customer' | 'ai' | 'monitor' | 'whisper' | 'barge';
 
 const BRIDGE_ROLES = new Set<BridgeLegRole>(['operator', 'customer', 'ai', 'monitor', 'whisper', 'barge']);
-export const APPROVED_APEX_OUTBOUND_NUMBER = '+13466460065';
-// Hank's 7665 line stays approved for explicit per-call selection and AI
-// routing, but must not remain the implicit outbound caller ID. A legacy
-// APEX_FRONT_DESK_NUMBER=7665 resolves to the canonical 0065 outbound line.
+export const APPROVED_APEX_OUTBOUND_NUMBER = '+18329757665';
+// 7665 is APEX's own number (Matthew, 2026-12-15): canonical APEX outbound
+// caller ID. Barbara's 0065 line stays approved for explicit per-call
+// selection and AI routing, but a legacy APEX_FRONT_DESK_NUMBER=0065
+// resolves to the canonical 7665 outbound line (see
+// configuredApexOutboundNumber), so existing deployments keep dialing
+// until the operator updates Railway / integrationSettings to 7665.
 // Hank's newsroom line (CNAM 'ON YOUR SIDE'): approved so bridge legs show the
 // newsroom caller ID and the bring-in-ai leg reaches Hank directly.
 export const NEWSROOM_BRIDGE_NUMBER = '+13466461352';
 const APPROVED_APEX_OUTBOUND_NUMBERS: readonly string[] = [
   APPROVED_APEX_OUTBOUND_NUMBER,
-  '+18329757665',
+  '+13466460065',
   NEWSROOM_BRIDGE_NUMBER,
 ];
 
@@ -191,9 +194,10 @@ function assistantDynamicVariablesForSession(session: typeof callBridgeSessions.
 export function configuredApexOutboundNumber(): string | null {
   const normalized = normalizeE164(process.env.APEX_FRONT_DESK_NUMBER);
   if (!normalized || !APPROVED_APEX_OUTBOUND_NUMBERS.includes(normalized)) return null;
-  // Migrate the legacy Hank caller ID to the approved APEX default without
-  // altering inbound/AI line routing or explicit per-call caller-ID overrides.
-  return normalized === '+18329757665' ? APPROVED_APEX_OUTBOUND_NUMBER : normalized;
+  // Migrate a legacy Barbara-line (0065) configuration to the canonical
+  // APEX 7665 caller ID without altering inbound/AI line routing or
+  // explicit per-call caller-ID overrides.
+  return normalized === '+13466460065' ? APPROVED_APEX_OUTBOUND_NUMBER : normalized;
 }
 
 /** The lines a bridge leg may be dialed FROM. APEX only ever dials the
@@ -213,11 +217,11 @@ export function approvedCallerIdNumbers(): string[] {
  *  same reason as the caller ID: the AI leg must land on a line we know
  *  answers with an assistant rather than whoever happens to pick up. */
 /** Built-in AI lines, approved without any env change: the Barbara 0065
- *  line (346-646-0065, the approved APEX outbound number) answers with a voice
+ *  line (346-646-0065, Barbara's line) answers with a voice
  *  assistant too, so a takeover may be pointed at it. Env-only approval meant
  *  an operator who typed this line got a 400 and had to go and set
  *  APEX_BRIDGE_AI_LINES before the call could be placed at all. */
-const BUILT_IN_APPROVED_AI_LINES: readonly string[] = [APPROVED_APEX_OUTBOUND_NUMBER];
+const BUILT_IN_APPROVED_AI_LINES: readonly string[] = [APPROVED_APEX_OUTBOUND_NUMBER, '+13466460065'];
 
 export function approvedAssistantLines(): string[] {
   const extra = (process.env.APEX_BRIDGE_AI_LINES ?? '')

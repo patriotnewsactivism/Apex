@@ -304,7 +304,7 @@ async function main(): Promise<void> {
   );
   check(
     '.env.example documents the approved APEX outbound caller ID',
-    /APEX_FRONT_DESK_NUMBER=\+13466460065/.test(env),
+    /APEX_FRONT_DESK_NUMBER=\+18329757665/.test(env),
   );
   check(
     '.env.example documents the AI takeover transport, the extra caller IDs and the extra AI lines',
@@ -315,7 +315,7 @@ async function main(): Promise<void> {
   );
 
   // ── Approved caller ID guard ───────────────────────────────────────────────
-  check('call-bridge exports the approved APEX outbound number', /APPROVED_APEX_OUTBOUND_NUMBER = '\+13466460065'/.test(route));
+  check('call-bridge exports the approved APEX outbound number', /APPROVED_APEX_OUTBOUND_NUMBER = '\+18329757665'/.test(route));
   check(
     'dialBridgeLeg falls back to configuredApexOutboundNumber when the operator picked no caller ID',
     /const from = params\.fromNumber \?\? configuredApexOutboundNumber\(\)/.test(route),
@@ -371,7 +371,7 @@ async function main(): Promise<void> {
     process.env.APEX_BRIDGE_AI_LINES = ' +1 (555) 010-9999 , ';
     check(
       'a configured extra AI line is normalized in, and only the built-ins plus the extras are approved',
-      approvedAssistantLines().includes('+15550109999') && approvedAssistantLines().length === 2,
+      approvedAssistantLines().includes('+15550109999') && approvedAssistantLines().includes('+13466460065') && approvedAssistantLines().length === 3,
     );
     check(
       'the newsroom bridge line is not silently approved as an AI line',
@@ -452,9 +452,9 @@ async function main(): Promise<void> {
   const savedApprovedFrom = process.env.APEX_FRONT_DESK_NUMBER;
   try {
     process.env.APEX_FRONT_DESK_NUMBER = '+1 (832) 975-7665';
-    check('legacy Hank 7665 setting defaults outbound caller ID to canonical APEX 0065', configuredApexOutboundNumber() === APPROVED_APEX_OUTBOUND_NUMBER);
+    check('configuredApexOutboundNumber keeps canonical APEX 7665 caller ID', configuredApexOutboundNumber() === APPROVED_APEX_OUTBOUND_NUMBER);
     process.env.APEX_FRONT_DESK_NUMBER = '+1 (346) 646-0065';
-    check('configuredApexOutboundNumber keeps canonical APEX 0065 caller ID', configuredApexOutboundNumber() === APPROVED_APEX_OUTBOUND_NUMBER);
+    check('legacy Barbara 0065 setting defaults outbound caller ID to canonical APEX 7665', configuredApexOutboundNumber() === APPROVED_APEX_OUTBOUND_NUMBER);
     process.env.APEX_FRONT_DESK_NUMBER = '+1 (346) 646-1352';
     check('configuredApexOutboundNumber preserves another explicitly approved bridge caller ID', configuredApexOutboundNumber() === NEWSROOM_BRIDGE_NUMBER);
     process.env.APEX_FRONT_DESK_NUMBER = '+11234567890';

@@ -61,7 +61,7 @@ describe('APEX AI Dialer — bridge wiring', () => {
     expect(src).toContain("state.role === 'operator' && session.sessionMode === APEX_DIALER_MODE");
     expect(src).toContain('await dialerOnOperatorAnswered(');
   });
-  it('dials every dialer leg from 0065 and exposes go/direction/notes endpoints', () => {
+  it('dials every dialer leg from 7665 and exposes go/direction/notes endpoints', () => {
     expect(src).toContain("router.post('/dialer/start'");
     expect(src).toContain("router.post('/:id/go'");
     expect(src).toContain("router.post('/:id/direction'");
