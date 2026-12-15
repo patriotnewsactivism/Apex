@@ -58,7 +58,7 @@ import { normalizeE164 } from './sales-ops.js';
 export type BridgeLegRole = 'operator' | 'customer' | 'ai' | 'monitor' | 'whisper' | 'barge';
 
 const BRIDGE_ROLES = new Set<BridgeLegRole>(['operator', 'customer', 'ai', 'monitor', 'whisper', 'barge']);
-export const APPROVED_APEX_OUTBOUND_NUMBER = '+13466460065';
+export const APPROVED_APEX_OUTBOUND_NUMBER = '+18329757665';
 // +18329757665 stays approved so an APEX_FRONT_DESK_NUMBER still pointing
 // at Hank's line keeps working until the operator moves it to 0065 in
 // Railway; the canonical APEX outbound caller ID is 0065 (2026-12-01).

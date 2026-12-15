@@ -26,7 +26,7 @@ const DEFAULT_LINES: PhoneLine[] = [
   // line — Barbara answers inbound — so an outbound call in progress ties up
   // this number for inbound callers too.
   { number: '+13466460065', label: 'We the People News newsroom — 0065', kind: 'outbound-sales' },
-  { number: '+18329757665', label: 'Hank Vance line', kind: 'voice' },
+  { number: '+18329757665', label: 'APEX line — 7665', kind: 'outbound-sales' },
   { number: '+13466461352', label: 'Cartesia Agent A', kind: 'outbound-sales' },
   { number: '+12813065750', label: 'Cartesia Agent B', kind: 'outbound-sales' },
   { number: '+18323071234', label: 'Apex Front Desk', kind: 'inbound' },
