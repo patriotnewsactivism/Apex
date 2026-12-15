@@ -44,13 +44,13 @@ function ApprovalCard({
   });
 
   const isPending = approval.status === 'pending';
-  const accent = isEscalation ? '#5a9eae' : '#c9a84a';
+  const accent = isEscalation ? '#2f6f7f' : '#7d6218';
   const repeats = approval.occurrences ?? 1;
 
   return (
     <motion.div
       className="glass-card"
-      style={{ padding: 20, borderColor: isPending ? `${accent}4d` : 'rgba(255,255,255,0.08)' }}
+      style={{ padding: 20, borderColor: isPending ? `${accent}4d` : 'rgba(28, 26, 23, 0.148)' }}
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, scale: 0.95 }}
@@ -81,7 +81,7 @@ function ApprovalCard({
                 gap: 4,
                 fontSize: 11,
                 fontWeight: 600,
-                color: '#c45c66',
+                color: 'var(--color-apex-red)',
                 fontFamily: 'var(--font-mono)',
               }}
               title={`Re-raised ${repeats} times${approval.lastOccurredAt ? ` — last ${new Date(approval.lastOccurredAt).toLocaleString()}` : ''}`}
@@ -132,7 +132,7 @@ function ApprovalCard({
         style={{
           fontSize: 11,
           background: 'rgba(0,0,0,0.4)',
-          border: '1px solid rgba(255,255,255,0.06)',
+          border: '1px solid rgba(28, 26, 23, 0.116)',
           borderRadius: 6,
           padding: '10px 12px',
           // Tool args are arbitrary JSON. Keep the horizontal scroll for wide
@@ -141,7 +141,7 @@ function ApprovalCard({
           maxWidth: '100%',
           whiteSpace: 'pre-wrap',
           overflowWrap: 'anywhere',
-          color: '#5a9eae',
+          color: 'var(--color-apex-signal)',
           fontFamily: 'var(--font-mono)',
           margin: '0 0 14px 0',
         }}
@@ -219,10 +219,10 @@ function Tab({
       onClick={onClick}
       style={{
         background: active ? 'rgba(90,158,174,0.12)' : 'transparent',
-        border: `1px solid ${active ? 'rgba(90,158,174,0.35)' : 'rgba(255,255,255,0.08)'}`,
+        border: `1px solid ${active ? 'rgba(90,158,174,0.35)' : 'rgba(28, 26, 23, 0.148)'}`,
         borderRadius: 6,
         padding: '6px 14px',
-        color: active ? '#5a9eae' : 'var(--color-apex-muted)',
+        color: active ? 'var(--color-apex-signal)' : 'var(--color-apex-muted)',
         cursor: 'pointer',
         fontSize: 12,
         fontWeight: 600,
@@ -239,7 +239,7 @@ function Tab({
             fontSize: 11,
             padding: '1px 6px',
             borderRadius: 10,
-            background: active ? 'rgba(90,158,174,0.2)' : 'rgba(255,255,255,0.06)',
+            background: active ? 'rgba(90,158,174,0.2)' : 'rgba(28, 26, 23, 0.116)',
           }}
         >
           {count}
@@ -323,7 +323,7 @@ export function ApprovalQueue() {
             textAlign: 'center',
             color: 'var(--color-apex-muted)',
             padding: '60px 20px',
-            border: '1px dashed rgba(255,255,255,0.08)',
+            border: '1px dashed rgba(28, 26, 23, 0.148)',
             borderRadius: 12,
           }}
         >

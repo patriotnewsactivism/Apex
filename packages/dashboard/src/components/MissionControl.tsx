@@ -8,25 +8,25 @@ import type { Goal } from '../lib/api.js';
 import { useIsMobile } from '../hooks/useIsMobile.js';
 
 const STATUS_COLOR: Record<string, string> = {
-  active: '#5a9eae',
-  paused: '#c9a84a',
-  completed: '#6a9f78',
-  cancelled: '#c45c66',
+  active: '#2f6f7f',
+  paused: '#7d6218',
+  completed: '#3d7550',
+  cancelled: '#a23b4a',
 };
 
 const ACCENT = {
-  signal: '#5a9eae',
-  acting: '#8b7ec8',
-  clear: '#6a9f78',
-  halt: '#c45c66',
-  brass: '#b8956c',
+  signal: '#2f6f7f',
+  acting: '#5f529e',
+  clear: '#3d7550',
+  halt: '#a23b4a',
+  brass: '#7d5f36',
 };
 
 function GoalCard({ goal }: { goal: Goal }) {
   return (
     <motion.div
       className="glass-card"
-      style={{ padding: '14px 16px', borderLeft: `3px solid ${STATUS_COLOR[goal.status] ?? '#64748b'}` }}
+      style={{ padding: '14px 16px', borderLeft: `3px solid ${STATUS_COLOR[goal.status] ?? '#5f6672'}` }}
       initial={{ opacity: 0, x: -20 }}
       animate={{ opacity: 1, x: 0 }}
       whileHover={{ x: 4 }}
@@ -64,12 +64,12 @@ function GoalCard({ goal }: { goal: Goal }) {
               style={{
                 marginTop: 10,
                 fontSize: 11,
-                color: '#6a9f78',
+                color: 'var(--color-apex-green)',
                 fontFamily: 'var(--font-mono)',
                 background: 'rgba(106,159,120,0.06)',
                 padding: '8px 12px',
                 borderRadius: 6,
-                borderLeft: '2px solid #6a9f78',
+                borderLeft: '2px solid #3d7550',
                 wordBreak: 'break-word',
               }}
             >
@@ -271,7 +271,7 @@ export function MissionControl() {
               padding: isMobile ? '40px 16px' : '60px 20px',
               border: '1px dashed var(--color-apex-line)',
               borderRadius: 8,
-              background: 'rgba(0,0,0,0.12)',
+              background: '#ffffff',
             }}
           >
             <div style={{ fontWeight: 600, fontSize: 14, color: 'var(--color-apex-text)' }}>No goals yet</div>

@@ -6,12 +6,12 @@ import { useWebSocket, type ApexEvent } from '../hooks/useWebSocket.js';
 import { copyText, downloadText, fileStamp } from '../lib/clipboard.js';
 
 const LEVEL_COLORS: Record<string, string> = {
-  debug: '#64748b',
+  debug: '#5f6672',
   info: '#e2e8f0',
-  warn: '#c9a84a',
-  error: '#c45c66',
-  thinking: '#5a9eae',
-  acting: '#8b7ec8',
+  warn: '#7d6218',
+  error: '#a23b4a',
+  thinking: '#2f6f7f',
+  acting: '#5f529e',
 };
 
 const LEVEL_ICONS: Record<string, string> = {
@@ -268,7 +268,7 @@ export function LogStream() {
             display: 'flex',
             padding: 2,
             gap: 2,
-            background: 'rgba(255,255,255,0.035)',
+            background: 'rgba(28, 26, 23, 0.076)',
             border: '1px solid var(--color-apex-line)',
             borderRadius: 6,
           }}
@@ -285,7 +285,7 @@ export function LogStream() {
               borderRadius: 4,
               cursor: 'pointer',
               background: mode === 'plain' ? 'var(--color-apex-brass-soft)' : 'transparent',
-              color: mode === 'plain' ? 'var(--color-apex-brass)' : 'var(--color-apex-muted)',
+              color: mode === 'plain' ? 'var(--color-apex-brass-ink)' : 'var(--color-apex-muted)',
               fontSize: 11,
               fontWeight: 650,
             }}
@@ -303,7 +303,7 @@ export function LogStream() {
               border: 0,
               borderRadius: 4,
               cursor: 'pointer',
-              background: mode === 'technical' ? 'rgba(255,255,255,0.06)' : 'transparent',
+              background: mode === 'technical' ? 'rgba(28, 26, 23, 0.116)' : 'transparent',
               color: mode === 'technical' ? 'var(--color-apex-text)' : 'var(--color-apex-muted)',
               fontSize: 11,
               fontWeight: 600,
@@ -426,7 +426,7 @@ export function LogStream() {
                   gap: 10,
                   alignItems: 'start',
                   padding: '9px 2px',
-                  borderBottom: '1px solid rgba(255,255,255,0.045)',
+                  borderBottom: '1px solid rgba(28, 26, 23, 0.092)',
                   minWidth: 0,
                 }}
               >
@@ -495,7 +495,7 @@ export function LogStream() {
                   gap: 8,
                   alignItems: 'flex-start',
                   padding: '3px 0',
-                  borderBottom: '1px solid rgba(255,255,255,0.03)',
+                  borderBottom: '1px solid rgba(28, 26, 23, 0.068)',
                   maxWidth: '100%',
                   minWidth: 0,
                 }}
@@ -507,7 +507,7 @@ export function LogStream() {
                 {entry.agentId && (
                   <span
                     style={{
-                      color: '#5a9eae',
+                      color: 'var(--color-apex-signal)',
                       opacity: 0.7,
                       flexShrink: 0,
                       fontSize: 10,
@@ -523,7 +523,7 @@ export function LogStream() {
                 )}
                 <span
                   style={{
-                    color: LEVEL_COLORS[entry.level] ?? '#e2e8f0',
+                    color: LEVEL_COLORS[entry.level] ?? 'var(--color-apex-text)',
                     wordBreak: 'break-word',
                     overflowWrap: 'anywhere',
                     whiteSpace: 'pre-wrap',

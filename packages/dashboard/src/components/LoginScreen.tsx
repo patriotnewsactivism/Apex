@@ -123,7 +123,7 @@ export function LoginScreen({ onLogin, onBack }: LoginScreenProps) {
           fontSize: 10,
           letterSpacing: '0.14em',
           textAlign: 'center',
-          color: 'var(--color-apex-brass)',
+          color: 'var(--color-apex-brass-ink)',
         }}
       >
         <div style={{ marginBottom: 8 }}>CEO</div>

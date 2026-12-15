@@ -9,7 +9,7 @@ import { Phone } from 'lucide-react';
 // "no call seen", never "unknown": the server sweeps stale records itself.
 
 const LAMP_ON = '#f5a623'; // amber
-const LAMP_OFF = 'rgba(255,255,255,0.10)';
+const LAMP_OFF = 'rgba(28, 26, 23, 0.18)';
 const GLOW_KEYFRAMES = `
 @keyframes apexLampPulse {
   0%, 100% { box-shadow: 0 0 6px 1px rgba(245,166,35,0.55), 0 0 16px 4px rgba(245,166,35,0.25); }
@@ -46,7 +46,7 @@ function Lamp({ on, size }: { on: boolean; size: number }) {
         background: on
           ? `radial-gradient(circle at 35% 30%, #ffd98a 0%, ${LAMP_ON} 55%, #b9740f 100%)`
           : LAMP_OFF,
-        border: on ? '1px solid rgba(255,214,140,0.6)' : '1px solid rgba(255,255,255,0.14)',
+        border: on ? '1px solid rgba(255,214,140,0.6)' : '1px solid rgba(28, 26, 23, 0.22)',
         animation: on ? 'apexLampPulse 1.6s ease-in-out infinite' : 'none',
         transition: 'background 0.25s ease',
       }}

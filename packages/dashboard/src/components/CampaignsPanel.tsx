@@ -11,23 +11,23 @@ import { Play, Pause, X, Plus, AlertTriangle, Target, ChevronDown, ChevronRight 
 // is all LeadsPanel could offer) answers none of them.
 
 const STATUS_COLOR: Record<string, string> = {
-  running: '#5a9eae',
-  waiting_for_search: '#c9a84a',
-  stalled: '#c45c66',
-  paused: '#c9a84a',
-  completed: '#6a9f78',
-  completed_short: '#c9a84a',
-  cancelled: '#7d8a91',
-  failed: '#c45c66',
+  running: '#2f6f7f',
+  waiting_for_search: '#7d6218',
+  stalled: '#a23b4a',
+  paused: '#7d6218',
+  completed: '#3d7550',
+  completed_short: '#7d6218',
+  cancelled: '#5f6672',
+  failed: '#a23b4a',
 };
 
 const SEGMENT_COLOR: Record<string, string> = {
-  done: '#6a9f78',
-  in_progress: '#c9a84a',
-  pending: 'rgba(255,255,255,0.07)',
+  done: '#3d7550',
+  in_progress: '#7d6218',
+  pending: 'rgba(28, 26, 23, 0.132)',
   exhausted: 'rgba(196,92,102,0.28)',
-  failed: '#c45c66',
-  cancelled: 'rgba(255,255,255,0.04)',
+  failed: '#a23b4a',
+  cancelled: 'rgba(28, 26, 23, 0.084)',
 };
 
 const STATUS_LABEL: Record<string, string> = {
@@ -52,7 +52,7 @@ function formatEta(ms: number | null): string {
 
 function Bar({ value, color, height = 6 }: { value: number; color: string; height?: number }) {
   return (
-    <div style={{ background: 'rgba(255,255,255,0.06)', borderRadius: 4, height, overflow: 'hidden' }}>
+    <div style={{ background: 'rgba(28, 26, 23, 0.116)', borderRadius: 4, height, overflow: 'hidden' }}>
       <motion.div
         initial={false}
         animate={{ width: `${Math.min(100, Math.max(0, value * 100))}%` }}
@@ -103,8 +103,8 @@ function SegmentGrid({ segments }: { segments: CampaignSegment[] }) {
                   width: 26,
                   height: 15,
                   borderRadius: 2,
-                  background: SEGMENT_COLOR[cell.status] ?? 'rgba(255,255,255,0.07)',
-                  border: cell.status === 'pending' ? '1px solid rgba(255,255,255,0.10)' : '1px solid transparent',
+                  background: SEGMENT_COLOR[cell.status] ?? 'rgba(28, 26, 23, 0.132)',
+                  border: cell.status === 'pending' ? '1px solid rgba(28, 26, 23, 0.18)' : '1px solid transparent',
                   cursor: 'help',
                 }}
               />
@@ -131,7 +131,7 @@ function SegmentGrid({ segments }: { segments: CampaignSegment[] }) {
                 height: 9,
                 borderRadius: 2,
                 background: SEGMENT_COLOR[k],
-                border: k === 'pending' ? '1px solid rgba(255,255,255,0.10)' : '1px solid transparent',
+                border: k === 'pending' ? '1px solid rgba(28, 26, 23, 0.18)' : '1px solid transparent',
               }}
             />
             {label(k)}
@@ -161,7 +161,7 @@ function CampaignCard({ campaign }: { campaign: CampaignProgress }) {
     },
   });
 
-  const color = STATUS_COLOR[campaign.displayStatus] ?? '#7d8a91';
+  const color = STATUS_COLOR[campaign.displayStatus] ?? 'var(--color-apex-muted)';
   const isLive = campaign.status === 'running' || campaign.status === 'paused';
   const stalled = campaign.displayStatus === 'stalled';
   const searchPause = campaign.displayStatus === 'waiting_for_search' ? campaign.searchPause ?? null : null;
@@ -219,7 +219,7 @@ function CampaignCard({ campaign }: { campaign: CampaignProgress }) {
             border: '1px solid rgba(196,92,102,0.30)',
             borderRadius: 6,
             fontSize: 11,
-            color: '#c45c66',
+            color: 'var(--color-apex-red)',
           }}
         >
           <AlertTriangle size={13} />
@@ -239,7 +239,7 @@ function CampaignCard({ campaign }: { campaign: CampaignProgress }) {
             border: '1px solid rgba(201,168,74,0.30)',
             borderRadius: 6,
             fontSize: 11,
-            color: '#c9a84a',
+            color: 'var(--color-apex-yellow)',
             overflowWrap: 'anywhere',
           }}
         >
@@ -274,7 +274,7 @@ function CampaignCard({ campaign }: { campaign: CampaignProgress }) {
               {isLive && ` · ETA ${formatEta(campaign.etaMs)}`}
             </span>
           </div>
-          <Bar value={campaign.coverage} color="rgba(255,255,255,0.22)" />
+          <Bar value={campaign.coverage} color="rgba(28, 26, 23, 0.22)" />
         </div>
       </div>
 
@@ -317,7 +317,7 @@ function CampaignCard({ campaign }: { campaign: CampaignProgress }) {
       )}
 
       {expanded && (
-        <div style={{ marginTop: 16, paddingTop: 14, borderTop: '1px solid rgba(255,255,255,0.06)' }}>
+        <div style={{ marginTop: 16, paddingTop: 14, borderTop: '1px solid rgba(28, 26, 23, 0.116)' }}>
           {detail ? (
             <SegmentGrid segments={detail.segments} />
           ) : (
@@ -453,7 +453,7 @@ function NewCampaignForm({ onDone }: { onDone: () => void }) {
               maxHeight: 160,
               overflowY: 'auto',
               padding: 8,
-              border: '1px solid rgba(255,255,255,0.08)',
+              border: '1px solid rgba(28, 26, 23, 0.148)',
               borderRadius: 6,
             }}
           >
@@ -470,7 +470,7 @@ function NewCampaignForm({ onDone }: { onDone: () => void }) {
                     fontFamily: 'var(--font-mono)',
                     padding: '3px 7px',
                     borderRadius: 4,
-                    border: `1px solid ${on ? 'var(--color-apex-accent, #5a9eae)' : 'rgba(255,255,255,0.12)'}`,
+                    border: `1px solid ${on ? 'var(--color-apex-accent, #2f6f7f)' : 'rgba(28, 26, 23, 0.212)'}`,
                     background: on ? 'rgba(90,158,174,0.18)' : 'transparent',
                     color: on ? 'var(--color-apex-text)' : 'var(--color-apex-muted)',
                     cursor: 'pointer',
@@ -502,7 +502,7 @@ function NewCampaignForm({ onDone }: { onDone: () => void }) {
           <div
             style={{
               fontSize: 11,
-              color: segments > MAX_CAMPAIGN_SEGMENTS ? '#c45c66' : 'var(--color-apex-muted)',
+              color: segments > MAX_CAMPAIGN_SEGMENTS ? 'var(--color-apex-red)' : 'var(--color-apex-muted)',
             }}
           >
             {industryCount} industries × {cityCount} cities = {segments} territory segments
@@ -513,8 +513,8 @@ function NewCampaignForm({ onDone }: { onDone: () => void }) {
                 : ''}
           </div>
         )}
-        {limitProblem && <div style={{ fontSize: 11, color: '#c45c66' }}>{limitProblem}</div>}
-        {error && <div style={{ fontSize: 11, color: '#c45c66' }}>{error}</div>}
+        {limitProblem && <div style={{ fontSize: 11, color: 'var(--color-apex-red)' }}>{limitProblem}</div>}
+        {error && <div style={{ fontSize: 11, color: 'var(--color-apex-red)' }}>{error}</div>}
         <div style={{ display: 'flex', gap: 8 }}>
           <button className="btn-primary" onClick={() => { setError(null); create.mutate(); }} disabled={!ready || create.isPending}>
             {create.isPending ? 'Starting…' : 'Start campaign'}
@@ -574,7 +574,7 @@ export function LeadCampaignsSection() {
             textAlign: 'center',
             color: 'var(--color-apex-muted)',
             padding: '60px 20px',
-            border: '1px dashed rgba(255,255,255,0.08)',
+            border: '1px dashed rgba(28, 26, 23, 0.148)',
             borderRadius: 12,
           }}
         >

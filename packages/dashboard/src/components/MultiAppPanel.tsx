@@ -70,10 +70,10 @@ export function MultiAppPanel() {
       {/* Header */}
       <div className="apex-toolbar" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 24 }}>
         <div>
-          <h2 style={{ margin: 0, fontSize: 22, fontWeight: 700, color: '#f1f5f9', display: 'flex', alignItems: 'center', gap: 10 }}>
-            <FolderGit2 size={24} color="#5a9eae" /> Portfolio & Multi-App Orchestration
+          <h2 style={{ margin: 0, fontSize: 22, fontWeight: 700, color: 'var(--color-apex-text)', display: 'flex', alignItems: 'center', gap: 10 }}>
+            <FolderGit2 size={24} color="var(--color-apex-signal)" /> Portfolio & Multi-App Orchestration
           </h2>
-          <p style={{ margin: '4px 0 0', fontSize: 13, color: '#94a3b8' }}>
+          <p style={{ margin: '4px 0 0', fontSize: 13, color: 'var(--color-apex-muted)' }}>
             Cross-repository portfolio coordination, shared learnings, and predictive risk management
           </p>
         </div>
@@ -92,7 +92,7 @@ export function MultiAppPanel() {
             borderRadius: 8,
             background: 'rgba(34,197,94,0.15)',
             border: '1px solid rgba(34,197,94,0.4)',
-            color: '#22c55e',
+            color: 'var(--color-apex-green)',
             fontSize: 13,
             fontWeight: 600,
             cursor: 'pointer',
@@ -108,48 +108,48 @@ export function MultiAppPanel() {
       {/* KPI Cards */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 260px), 1fr))', gap: 16, marginBottom: 28 }}>
         <div className="glass-card" style={{ padding: '20px 24px', borderRadius: 12 }}>
-          <div style={{ fontSize: 12, color: '#94a3b8', display: 'flex', alignItems: 'center', gap: 6 }}>
-            <Layers size={14} color="#5a9eae" /> Monitored Repositories
+          <div style={{ fontSize: 12, color: 'var(--color-apex-muted)', display: 'flex', alignItems: 'center', gap: 6 }}>
+            <Layers size={14} color="var(--color-apex-signal)" /> Monitored Repositories
           </div>
-          <div style={{ fontSize: 28, fontWeight: 700, color: '#f8fafc', marginTop: 8 }}>
+          <div style={{ fontSize: 28, fontWeight: 700, color: 'var(--color-apex-text)', marginTop: 8 }}>
             {portfolioApps.length}
           </div>
-          <div style={{ fontSize: 11, color: '#64748b', marginTop: 4 }}>
+          <div style={{ fontSize: 11, color: 'var(--color-apex-muted)', marginTop: 4 }}>
             Integrated multi-application portfolio
           </div>
         </div>
 
         <div className="glass-card" style={{ padding: '20px 24px', borderRadius: 12 }}>
-          <div style={{ fontSize: 12, color: '#94a3b8', display: 'flex', alignItems: 'center', gap: 6 }}>
-            <TrendingUp size={14} color="#22c55e" /> Predictive Task Completion
+          <div style={{ fontSize: 12, color: 'var(--color-apex-muted)', display: 'flex', alignItems: 'center', gap: 6 }}>
+            <TrendingUp size={14} color="var(--color-apex-green)" /> Predictive Task Completion
           </div>
-          <div style={{ fontSize: 28, fontWeight: 700, color: '#f8fafc', marginTop: 8 }}>
+          <div style={{ fontSize: 28, fontWeight: 700, color: 'var(--color-apex-text)', marginTop: 8 }}>
             {forecast ? `${forecast.forecastValue.toFixed(1)}%` : '95.0%'}
           </div>
-          <div style={{ fontSize: 11, color: '#64748b', marginTop: 4 }}>
+          <div style={{ fontSize: 11, color: 'var(--color-apex-muted)', marginTop: 4 }}>
             Forecast confidence: {forecast ? `${(forecast.confidence * 100).toFixed(0)}%` : '90%'} (7d window)
           </div>
         </div>
 
         <div className="glass-card" style={{ padding: '20px 24px', borderRadius: 12 }}>
-          <div style={{ fontSize: 12, color: '#94a3b8', display: 'flex', alignItems: 'center', gap: 6 }}>
-            <ShieldCheck size={14} color="#a855f7" /> System Risk Status
+          <div style={{ fontSize: 12, color: 'var(--color-apex-muted)', display: 'flex', alignItems: 'center', gap: 6 }}>
+            <ShieldCheck size={14} color="var(--color-apex-purple)" /> System Risk Status
           </div>
-          <div style={{ fontSize: 28, fontWeight: 700, color: '#22c55e', marginTop: 8 }}>
+          <div style={{ fontSize: 28, fontWeight: 700, color: 'var(--color-apex-green)', marginTop: 8 }}>
             {risks?.latestAssessment ? risks.latestAssessment.riskLevel.toUpperCase() : 'LOW'}
           </div>
-          <div style={{ fontSize: 11, color: '#64748b', marginTop: 4 }}>
+          <div style={{ fontSize: 11, color: 'var(--color-apex-muted)', marginTop: 4 }}>
             Automated predictive risk detection
           </div>
         </div>
       </div>
 
       {/* Portfolio Application Cards */}
-      <h3 style={{ fontSize: 15, fontWeight: 600, color: '#cbd5e1', marginBottom: 16, display: 'flex', alignItems: 'center', gap: 8 }}>
-        <FolderGit2 size={16} color="#5a9eae" /> Portfolio Repositories & Standing Rules
+      <h3 style={{ fontSize: 15, fontWeight: 600, color: 'var(--color-apex-text)', marginBottom: 16, display: 'flex', alignItems: 'center', gap: 8 }}>
+        <FolderGit2 size={16} color="var(--color-apex-signal)" /> Portfolio Repositories & Standing Rules
       </h3>
       {portfolioApps.length === 0 && (
-        <div style={{ color: '#94a3b8', textAlign: 'center', padding: '40px 0' }}>
+        <div style={{ color: 'var(--color-apex-muted)', textAlign: 'center', padding: '40px 0' }}>
           No applications registered. Use the Register App button above to add a portfolio repository.
         </div>
       )}
@@ -160,8 +160,8 @@ export function MultiAppPanel() {
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             style={{
-              background: 'rgba(15,23,42,0.6)',
-              border: '1px solid rgba(255,255,255,0.08)',
+              background: 'var(--color-apex-surface)',
+              border: '1px solid rgba(28, 26, 23, 0.148)',
               borderRadius: 14,
               padding: '20px',
               display: 'flex',
@@ -172,21 +172,21 @@ export function MultiAppPanel() {
           >
             <div>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
-                <span style={{ fontSize: 15, fontWeight: 600, color: '#f1f5f9' }}>{app.name}</span>
+                <span style={{ fontSize: 15, fontWeight: 600, color: 'var(--color-apex-text)' }}>{app.name}</span>
                 <span style={{
                   padding: '2px 8px',
                   borderRadius: 10,
                   fontSize: 10,
                   fontWeight: 700,
                   background: app.status === 'active' ? 'rgba(34,197,94,0.2)' : 'rgba(234,179,8,0.2)',
-                  color: app.status === 'active' ? '#22c55e' : '#eab308',
+                  color: app.status === 'active' ? 'var(--color-apex-green)' : 'var(--color-apex-yellow)',
                   textTransform: 'uppercase',
                 }}>
                   {app.status || 'unknown'}
                 </span>
               </div>
-              <div style={{ fontSize: 12, color: '#94a3b8', display: 'flex', alignItems: 'center', gap: 4 }}>
-                <a href={app.repoUrl} target="_blank" rel="noreferrer" style={{ color: '#5a9eae', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: 4 }}>
+              <div style={{ fontSize: 12, color: 'var(--color-apex-muted)', display: 'flex', alignItems: 'center', gap: 4 }}>
+                <a href={app.repoUrl} target="_blank" rel="noreferrer" style={{ color: 'var(--color-apex-signal)', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: 4 }}>
                   {app.id} <ExternalLink size={12} />
                 </a>
               </div>
@@ -204,7 +204,7 @@ export function MultiAppPanel() {
                   borderRadius: 6,
                   background: 'rgba(90,158,174,0.12)',
                   border: '1px solid rgba(90,158,174,0.3)',
-                  color: '#5a9eae',
+                  color: 'var(--color-apex-signal)',
                   fontSize: 12,
                   fontWeight: 600,
                   cursor: 'pointer',

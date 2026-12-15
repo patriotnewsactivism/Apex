@@ -189,14 +189,14 @@ export function VerifyScalePanel() {
           padding: isMobile ? 16 : 22,
           minWidth: 0,
           background:
-            'linear-gradient(135deg, rgba(90,158,174,0.12), rgba(17,19,24,0.94) 56%, rgba(184,149,108,0.09))',
+            'linear-gradient(135deg, rgba(90,158,174,0.12), rgba(255, 255, 255, 0.96) 56%, rgba(184,149,108,0.09))',
         }}
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 16, flexWrap: 'wrap' }}>
           <div style={{ maxWidth: 760, minWidth: 0 }}>
             <div className="apex-eyebrow">Observe · Hypothesize · Verify · Implement · Monitor · Learn · Scale</div>
             <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginTop: 8 }}>
-              <Sparkles size={24} color="var(--color-apex-brass)" />
+              <Sparkles size={24} color="var(--color-apex-brass-ink)" />
               <h2 style={{ margin: 0, fontSize: isMobile ? 22 : 28 }}>Verify & Scale</h2>
             </div>
             <p style={{ margin: '9px 0 0', color: 'var(--color-apex-muted)', lineHeight: 1.55, fontSize: 13 }}>
@@ -347,7 +347,7 @@ export function VerifyScalePanel() {
               fontSize: isMobile ? 16 : 13,
               borderRadius: 6,
               border: '1px solid var(--color-apex-line)',
-              background: 'rgba(0,0,0,0.16)',
+              background: '#ffffff',
               color: 'var(--color-apex-text)',
             }}
           />
@@ -444,7 +444,7 @@ export function VerifyScalePanel() {
                   padding: 13,
                   border: '1px solid var(--color-apex-line)',
                   borderRadius: 6,
-                  background: 'rgba(0,0,0,.16)',
+                  background: '#ffffff',
                   maxHeight: 380,
                   overflowY: 'auto',
                   whiteSpace: 'pre-wrap',
@@ -472,7 +472,7 @@ export function VerifyScalePanel() {
                   border: '1px solid var(--color-apex-line)',
                   borderRadius: 6,
                   padding: 10,
-                  background: selected?.id === goal.id ? 'var(--color-apex-brass-soft)' : 'rgba(0,0,0,.12)',
+                  background: selected?.id === goal.id ? 'var(--color-apex-brass-soft)' : '#ffffff',
                   color: 'var(--color-apex-text)',
                   cursor: 'pointer',
                   minWidth: 0,

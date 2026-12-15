@@ -37,7 +37,7 @@ export function CronRegistryPanel() {
           <div className="apex-eyebrow" style={{ marginTop: 4 }}>Cron table + governor-governed dynamic jobs</div>
         </div>
         <div className="glass-card" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 12px', fontSize: 10, fontFamily: 'var(--font-mono)', color: 'var(--color-apex-muted)' }}>
-          <Shield size={13} color="var(--color-apex-brass)" />
+          <Shield size={13} color="var(--color-apex-brass-ink)" />
           {dynamicCount} dynamic · floor 15m
         </div>
       </div>
@@ -83,7 +83,7 @@ export function CronRegistryPanel() {
                   disabled={toggleMutation.isPending}
                   title={job.enabled ? 'Pause' : 'Enable'}
                   aria-label={`${job.enabled ? 'Pause' : 'Enable'} ${job.name}`}
-                  style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid var(--color-apex-line)', borderRadius: 5, padding: '7px 8px', cursor: 'pointer', color: job.enabled ? 'var(--color-apex-orange)' : 'var(--color-apex-green)', display: 'flex', alignItems: 'center', flexShrink: 0 }}
+                  style={{ background: 'rgba(28, 26, 23, 0.084)', border: '1px solid var(--color-apex-line)', borderRadius: 5, padding: '7px 8px', cursor: 'pointer', color: job.enabled ? 'var(--color-apex-orange)' : 'var(--color-apex-green)', display: 'flex', alignItems: 'center', flexShrink: 0 }}
                 >
                   {job.enabled ? <Pause size={13} /> : <Play size={13} />}
                 </button>

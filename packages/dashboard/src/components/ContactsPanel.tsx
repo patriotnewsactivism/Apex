@@ -271,7 +271,7 @@ export function ContactsPanel({ initialContactId }: { initialContactId?: string 
                   <span style={{ fontSize: 12, color: 'var(--color-apex-muted)' }}>follow up {row.nextFollowUpChicago}</span>
                 )}
               </div>
-              {row.doNotContact && <div style={{ fontSize: 12, color: '#c45c66' }}>Do not contact</div>}
+              {row.doNotContact && <div style={{ fontSize: 12, color: 'var(--color-apex-red)' }}>Do not contact</div>}
             </button>
           ))}
         </div>
@@ -341,7 +341,7 @@ export function ContactsPanel({ initialContactId }: { initialContactId?: string 
                   <div style={{ fontSize: 13 }}>No logged activity yet.</div>
                 )}
                 {(detail.data.activity ?? []).map((row) => (
-                  <div key={row.id} style={{ borderTop: '1px solid rgba(255,255,255,0.08)', padding: '6px 0', ...wrap }}>
+                  <div key={row.id} style={{ borderTop: '1px solid rgba(28, 26, 23, 0.148)', padding: '6px 0', ...wrap }}>
                     <div style={{ fontSize: 12, color: 'var(--color-apex-muted)' }}>
                       {row.occurredChicago} · {row.kind}
                       {row.direction ? ` · ${row.direction}` : ''}
@@ -356,7 +356,7 @@ export function ContactsPanel({ initialContactId }: { initialContactId?: string 
                 {detail.data.timeline.map((row) => {
                   const open = openTimeline === row.id;
                   return (
-                    <div key={row.id} style={{ borderTop: '1px solid rgba(255,255,255,0.08)', padding: '8px 0', ...wrap }}>
+                    <div key={row.id} style={{ borderTop: '1px solid rgba(28, 26, 23, 0.148)', padding: '8px 0', ...wrap }}>
                       <button type="button" onClick={() => setOpenTimeline(open ? null : row.id)} style={{ background: 'none', border: 'none', color: 'inherit', padding: 0, textAlign: 'left', ...wrap }}>
                         <div style={{ fontSize: 12, color: 'var(--color-apex-muted)' }}>
                           {row.occurredChicago} · {row.channel} · {row.direction} · {row.actorName}
@@ -385,7 +385,7 @@ export function ContactsPanel({ initialContactId }: { initialContactId?: string 
         <div style={{ fontWeight: 700, marginBottom: 8 }}>Unmatched inbound</div>
         {(unmatched.data ?? []).length === 0 && <div style={wrap}>The unmatched queue is empty.</div>}
         {(unmatched.data ?? []).map((row) => (
-          <div key={row.id} style={{ padding: '8px 0', borderTop: '1px solid rgba(255,255,255,0.08)', ...wrap }}>
+          <div key={row.id} style={{ padding: '8px 0', borderTop: '1px solid rgba(28, 26, 23, 0.148)', ...wrap }}>
             <div>{row.fromAddress} · {row.subject}</div>
             <div style={{ fontSize: 13 }}>{row.bodyText}</div>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 6 }}>

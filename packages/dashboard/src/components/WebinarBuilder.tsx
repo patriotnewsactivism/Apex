@@ -68,8 +68,8 @@ const card: React.CSSProperties = {
 const field: React.CSSProperties = {
   width: '100%',
   boxSizing: 'border-box',
-  background: 'var(--color-apex-bg, #0d0f13)',
-  color: 'var(--color-apex-text, #f4eee4)',
+  background: 'var(--color-apex-bg, #f4f2ec)',
+  color: 'var(--color-apex-text, #1d1b18)',
   border: '1px solid var(--color-apex-line)',
   borderRadius: 8,
   padding: '8px 10px',
@@ -79,7 +79,7 @@ const field: React.CSSProperties = {
 const label: React.CSSProperties = { fontSize: 11, letterSpacing: '0.06em', textTransform: 'uppercase', color: 'var(--color-apex-muted)', marginBottom: 4, display: 'block' };
 const btn: React.CSSProperties = {
   display: 'inline-flex', alignItems: 'center', gap: 6, padding: '7px 11px', borderRadius: 8, cursor: 'pointer',
-  border: '1px solid var(--color-apex-line)', background: 'transparent', color: 'var(--color-apex-text, #f4eee4)', fontSize: 12, fontWeight: 650,
+  border: '1px solid var(--color-apex-line)', background: 'transparent', color: 'var(--color-apex-text, #1d1b18)', fontSize: 12, fontWeight: 650,
 };
 const primary: React.CSSProperties = { ...btn, background: 'var(--color-apex-gold, #c9a66b)', color: '#14110c', border: '1px solid transparent' };
 
@@ -89,7 +89,7 @@ function Bubble({ turn, presenterName }: { turn: WebinarChatTurn; presenterName:
   return (
     <div data-role={turn.role} style={{ display: 'flex', justifyContent: mine ? 'flex-end' : 'flex-start' }}>
       <div style={{ maxWidth: '88%', padding: '8px 11px', borderRadius: 10, fontSize: 13, lineHeight: 1.5, whiteSpace: 'pre-wrap',
-        background: mine ? 'rgba(201,166,107,0.16)' : 'rgba(255,255,255,0.05)', border: '1px solid var(--color-apex-line)' }}>
+        background: mine ? 'rgba(201,166,107,0.16)' : 'rgba(28,26,23,0.05)', border: '1px solid var(--color-apex-line)' }}>
         <div style={{ fontSize: 10, letterSpacing: '0.06em', textTransform: 'uppercase', color: 'var(--color-apex-muted)', marginBottom: 3 }}>{who}</div>
         {turn.text}
       </div>
@@ -221,7 +221,7 @@ export function WebinarBuilder() {
           </button>
         </div>
       </div>
-      {(error || notice) && <div style={{ ...card, padding: 12, color: error ? 'var(--color-apex-red)' : 'var(--color-apex-green, #78b58c)', fontSize: 13 }}>{error || notice}</div>}
+      {(error || notice) && <div style={{ ...card, padding: 12, color: error ? 'var(--color-apex-red)' : 'var(--color-apex-green, #3d7550)', fontSize: 13 }}>{error || notice}</div>}
 
       <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'minmax(0, 1.25fr) minmax(0, 1fr)', gap: isMobile ? 12 : 18, alignItems: 'start' }}>
         {/* ── Editor ── */}
@@ -315,7 +315,7 @@ export function WebinarBuilder() {
         {/* ── AI panels ── */}
         <div style={{ display: 'grid', gap: 12, minWidth: 0 }}>
           <section style={{ ...card, padding: 14, display: 'grid', gap: 10 }} aria-label="AI walkthrough assistant">
-            <strong style={{ fontSize: 14 }}><Sparkles size={14} style={{ verticalAlign: '-2px' }} color="#c9a66b" /> Producer AI — build it by talking</strong>
+            <strong style={{ fontSize: 14 }}><Sparkles size={14} style={{ verticalAlign: '-2px' }} color="#7d5f36" /> Producer AI — build it by talking</strong>
             <div data-testid="assistant-log" style={{ display: 'grid', gap: 8, maxHeight: 340, overflowY: 'auto', paddingRight: 4 }}>
               {assistantTurns.map((t, i) => <Bubble key={i} turn={t} presenterName={presenterName} />)}
               {busy === 'assist' && <div style={{ fontSize: 12, color: 'var(--color-apex-muted)' }}>Working on it…</div>}
@@ -331,7 +331,7 @@ export function WebinarBuilder() {
 
           <section style={{ ...card, padding: 14, display: 'grid', gap: 10 }} aria-label="Presenter run-through">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <strong style={{ fontSize: 14 }}><Bot size={14} style={{ verticalAlign: '-2px' }} color="#c9a66b" /> Run-through with {presenterName}</strong>
+              <strong style={{ fontSize: 14 }}><Bot size={14} style={{ verticalAlign: '-2px' }} color="#7d5f36" /> Run-through with {presenterName}</strong>
               <div style={{ display: 'flex', gap: 6 }}>
                 <button style={primary} data-testid="handsfree-open" disabled={draft.slides.length === 0} onClick={() => {
                   setStageOpen(true);

@@ -3,9 +3,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, type TerritoryExclusivity } from '../lib/api.js';
 
 const STATUS_COLORS: Record<string, string> = {
-  available: '#6a9f78',
-  reserved: '#c9a84a',
-  sold: '#c45c66',
+  available: '#3d7550',
+  reserved: '#7d6218',
+  sold: '#a23b4a',
   released: '#7b8ab8',
 };
 
@@ -161,7 +161,7 @@ export function TerritoryAvailabilityPanel() {
               </thead>
               <tbody>
                 {territories.map((territory) => (
-                  <tr key={territory.id} style={{ borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
+                  <tr key={territory.id} style={{ borderBottom: '1px solid rgba(28, 26, 23, 0.084)' }}>
                     <td style={{ padding: '10px 12px', color: 'var(--color-apex-text)', fontWeight: 650 }}>{territory.name}</td>
                     <td style={{ padding: '10px 12px', color: 'var(--color-apex-muted)' }}>
                       {territory.exclusivityType === 'industry' ? territory.industry : 'Full territory'}
@@ -225,7 +225,7 @@ const fieldStyle: CSSProperties = {
   padding: '8px 10px',
   borderRadius: 6,
   border: '1px solid var(--color-apex-line)',
-  background: 'rgba(0,0,0,0.28)',
+  background: '#ffffff',
   color: 'var(--color-apex-text)',
   fontSize: 12,
 };

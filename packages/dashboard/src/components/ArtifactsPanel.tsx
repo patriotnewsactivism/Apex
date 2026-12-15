@@ -43,7 +43,7 @@ export function ArtifactsPanel() {
             value={kindFilter}
             onChange={(e) => setKindFilter(e.target.value)}
             style={{
-              background: 'rgba(255,255,255,0.04)',
+              background: 'rgba(28, 26, 23, 0.084)',
               border: '1px solid var(--color-apex-line)',
               color: 'var(--color-apex-text)',
               borderRadius: 5,
@@ -83,7 +83,7 @@ export function ArtifactsPanel() {
                   gap: 12,
                   padding: '10px 16px',
                   borderBottom: '1px solid var(--color-apex-line)',
-                  background: i % 2 === 0 ? 'transparent' : 'rgba(255,255,255,0.015)',
+                  background: i % 2 === 0 ? 'transparent' : 'rgba(28, 26, 23, 0.044)',
                 }}
               >
                 <span
@@ -94,7 +94,7 @@ export function ArtifactsPanel() {
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    background: 'rgba(255,255,255,0.05)',
+                    background: 'rgba(28, 26, 23, 0.1)',
                     color: KIND_COLORS[row.kind] ?? 'var(--color-apex-muted)',
                     flexShrink: 0,
                   }}
@@ -128,7 +128,7 @@ export function ArtifactsPanel() {
                       target="_blank"
                       rel="noreferrer"
                       title="Public link"
-                      style={{ color: 'var(--color-apex-brass)', display: 'flex', alignItems: 'center' }}
+                      style={{ color: 'var(--color-apex-brass-ink)', display: 'flex', alignItems: 'center' }}
                     >
                       <ExternalLink size={14} />
                     </a>

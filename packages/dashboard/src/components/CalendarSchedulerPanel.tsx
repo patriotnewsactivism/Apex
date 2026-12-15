@@ -234,7 +234,7 @@ function EventButton({
         width: '100%',
         borderRadius: 8,
         border: `1px solid ${selected ? 'var(--color-apex-brass)' : 'var(--color-apex-line)'}`,
-        background: 'rgba(255,255,255,0.03)',
+        background: 'rgba(28, 26, 23, 0.068)',
         padding: compact ? '6px 8px' : '10px 12px',
         cursor: 'pointer',
         color: 'inherit',
@@ -262,7 +262,7 @@ function chipStyle(active: boolean): CSSProperties {
     borderRadius: 6,
     border: `1px solid ${active ? 'var(--color-apex-brass)' : 'var(--color-apex-line)'}`,
     background: active ? 'var(--color-apex-brass-soft)' : 'transparent',
-    color: active ? 'var(--color-apex-brass)' : 'var(--color-apex-muted)',
+    color: active ? 'var(--color-apex-brass-ink)' : 'var(--color-apex-muted)',
     cursor: 'pointer',
     fontSize: 12,
   };

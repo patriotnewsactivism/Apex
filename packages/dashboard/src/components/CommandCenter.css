@@ -19,7 +19,7 @@
     linear-gradient(135deg, rgba(184, 149, 108, 0.12), transparent 47%),
     radial-gradient(circle at 100% 0%, rgba(90, 158, 174, 0.12), transparent 42%),
     var(--color-apex-card);
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.22);
+  box-shadow: 0 20px 60px #ffffff;
 }
 
 .command-hero-card::after {
@@ -78,13 +78,13 @@
   gap: 18px;
   border: 1px solid var(--color-apex-line);
   border-radius: 8px;
-  background: rgba(9, 12, 18, 0.58);
+  background: var(--color-apex-surface);
 }
 
 .command-loop-label,
 .command-metric-label,
 .command-panel-tag {
-  color: var(--color-apex-brass);
+  color: var(--color-apex-brass-ink);
   font-family: var(--font-mono);
   font-size: 9px;
   letter-spacing: 0.12em;
@@ -102,7 +102,7 @@
 }
 
 .command-loop-line i {
-  color: var(--color-apex-brass);
+  color: var(--color-apex-brass-ink);
   font-style: normal;
 }
 
@@ -144,7 +144,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--color-apex-brass);
+  color: var(--color-apex-brass-ink);
   border: 1px solid var(--color-apex-border);
   border-radius: 5px;
   background: var(--color-apex-brass-soft);
@@ -232,7 +232,7 @@
 }
 
 .command-workflow-number {
-  color: var(--color-apex-brass);
+  color: var(--color-apex-brass-ink);
   font-family: var(--font-mono);
   font-size: 10px;
 }
@@ -294,7 +294,7 @@
   background: var(--color-apex-brass-soft);
 }
 
-.command-next-actions button > svg:first-child { color: var(--color-apex-brass); }
+.command-next-actions button > svg:first-child { color: var(--color-apex-brass-ink); }
 
 .command-next-actions span {
   display: flex;
@@ -364,7 +364,7 @@
   align-items: center;
   gap: 5px;
   padding: 0;
-  color: var(--color-apex-brass);
+  color: var(--color-apex-brass-ink);
   border: 0;
   background: transparent;
   font-family: var(--font-sans);
@@ -386,7 +386,7 @@
   background: rgba(184, 149, 108, 0.06);
 }
 
-.command-event-card span { color: var(--color-apex-brass); font-family: var(--font-mono); font-size: 9px; letter-spacing: 0.1em; }
+.command-event-card span { color: var(--color-apex-brass-ink); font-family: var(--font-mono); font-size: 9px; letter-spacing: 0.1em; }
 .command-event-card strong { font-size: 12px; }
 .command-event-card small { color: var(--color-apex-muted); font-size: 10px; }
 

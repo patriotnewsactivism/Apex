@@ -26,9 +26,9 @@ import { copyText } from '../lib/clipboard.js';
  */
 
 const SEVERITY = {
-  critical: { color: '#ef4444', bg: 'rgba(239, 68, 68, 0.12)', border: 'rgba(239, 68, 68, 0.35)', label: 'Critical' },
-  warning: { color: '#eab308', bg: 'rgba(234, 179, 8, 0.12)', border: 'rgba(234, 179, 8, 0.35)', label: 'Warning' },
-  ok: { color: '#22c55e', bg: 'rgba(34, 197, 94, 0.10)', border: 'rgba(34, 197, 94, 0.25)', label: 'OK' },
+  critical: { color: 'var(--color-apex-red)', bg: 'rgba(239, 68, 68, 0.12)', border: 'rgba(239, 68, 68, 0.35)', label: 'Critical' },
+  warning: { color: 'var(--color-apex-yellow)', bg: 'rgba(234, 179, 8, 0.12)', border: 'rgba(234, 179, 8, 0.35)', label: 'Warning' },
+  ok: { color: 'var(--color-apex-green)', bg: 'rgba(34, 197, 94, 0.10)', border: 'rgba(34, 197, 94, 0.25)', label: 'OK' },
 } as const satisfies Record<DiagnosticSeverity, unknown>;
 
 function SeverityIcon({ severity, size = 16 }: { severity: DiagnosticSeverity; size?: number }) {
@@ -62,7 +62,7 @@ function FindingRow({ finding }: { finding: DiagnosticFinding }) {
           style={{
             fontSize: 13,
             fontWeight: 600,
-            color: '#f1f5f9',
+            color: 'var(--color-apex-text)',
             overflowWrap: 'anywhere',
           }}
         >
@@ -71,7 +71,7 @@ function FindingRow({ finding }: { finding: DiagnosticFinding }) {
         <div
           style={{
             fontSize: 12,
-            color: '#94a3b8',
+            color: 'var(--color-apex-muted)',
             marginTop: 2,
             overflowWrap: 'anywhere',
           }}
@@ -146,8 +146,8 @@ export function DiagnosticsPanel() {
       >
         <Stethoscope size={18} color={s.color} />
         <div style={{ minWidth: 0 }}>
-          <div style={{ fontSize: 15, fontWeight: 700, color: '#f1f5f9' }}>Diagnostics</div>
-          <div style={{ fontSize: 11, color: '#64748b' }}>
+          <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--color-apex-text)' }}>Diagnostics</div>
+          <div style={{ fontSize: 11, color: 'var(--color-apex-muted)' }}>
             {error
               ? 'Unreachable'
               : !data
@@ -179,7 +179,7 @@ export function DiagnosticsPanel() {
       </div>
 
       {error && (
-        <div style={{ fontSize: 12, color: '#ef4444', overflowWrap: 'anywhere' }}>
+        <div style={{ fontSize: 12, color: 'var(--color-apex-red)', overflowWrap: 'anywhere' }}>
           Could not reach /api/diagnostics: {error instanceof Error ? error.message : String(error)}
         </div>
       )}
@@ -200,13 +200,13 @@ export function DiagnosticsPanel() {
         </AnimatePresence>
 
         {data && usable && problems.length === 0 && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: '#22c55e' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: 'var(--color-apex-green)' }}>
             <CheckCircle2 size={16} /> All {findings.length} checks pass.
           </div>
         )}
 
         {data && !usable && !error && (
-          <div style={{ fontSize: 12, color: '#94a3b8' }}>
+          <div style={{ fontSize: 12, color: 'var(--color-apex-muted)' }}>
             /api/diagnostics answered, but reported no checks.
           </div>
         )}
@@ -220,7 +220,7 @@ export function DiagnosticsPanel() {
                 alignSelf: 'flex-start',
                 background: 'none',
                 border: 'none',
-                color: '#64748b',
+                color: 'var(--color-apex-muted)',
                 fontSize: 11,
                 cursor: 'pointer',
                 display: 'flex',

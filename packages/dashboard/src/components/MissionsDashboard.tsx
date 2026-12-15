@@ -15,17 +15,17 @@ import { useIsMobile } from '../hooks/useIsMobile.js';
 // ─── Status colors ────────────────────────────────────────────────────────────────
 
 const STATUS_COLOR: Record<string, { bg: string; text: string; dot: string }> = {
-  draft: { bg: 'rgba(156,163,175,0.12)', text: '#9ca3af', dot: '#9ca3af' },
-  validating: { bg: 'rgba(96,165,250,0.12)', text: '#60a5fa', dot: '#60a5fa' },
-  ready: { bg: 'rgba(74,222,128,0.12)', text: '#4ade80', dot: '#4ade80' },
-  running: { bg: 'rgba(90,158,174,0.12)', text: '#5a9eae', dot: '#5a9eae' },
-  waiting_approval: { bg: 'rgba(250,204,21,0.12)', text: '#facc15', dot: '#facc15' },
-  paused: { bg: 'rgba(201,168,74,0.12)', text: '#c9a84a', dot: '#c9a84a' },
-  blocked: { bg: 'rgba(248,113,113,0.12)', text: '#f87171', dot: '#f87171' },
-  budget_exhausted: { bg: 'rgba(248,113,113,0.12)', text: '#f87171', dot: '#f87171' },
-  completed: { bg: 'rgba(106,159,120,0.12)', text: '#6a9f78', dot: '#6a9f78' },
-  cancelled: { bg: 'rgba(196,92,102,0.12)', text: '#c45c66', dot: '#c45c66' },
-  failed: { bg: 'rgba(196,92,102,0.12)', text: '#c45c66', dot: '#c45c66' },
+  draft: { bg: 'rgba(156,163,175,0.12)', text: '#5f6672', dot: '#5f6672' },
+  validating: { bg: 'rgba(96,165,250,0.12)', text: '#1d4ed8', dot: '#1d4ed8' },
+  ready: { bg: 'rgba(74,222,128,0.12)', text: '#2f7a45', dot: '#2f7a45' },
+  running: { bg: 'rgba(90,158,174,0.12)', text: '#2f6f7f', dot: '#2f6f7f' },
+  waiting_approval: { bg: 'rgba(250,204,21,0.12)', text: '#7a5f10', dot: '#7a5f10' },
+  paused: { bg: 'rgba(201,168,74,0.12)', text: '#7d6218', dot: '#7d6218' },
+  blocked: { bg: 'rgba(248,113,113,0.12)', text: '#b91c1c', dot: '#b91c1c' },
+  budget_exhausted: { bg: 'rgba(248,113,113,0.12)', text: '#b91c1c', dot: '#b91c1c' },
+  completed: { bg: 'rgba(106,159,120,0.12)', text: '#3d7550', dot: '#3d7550' },
+  cancelled: { bg: 'rgba(196,92,102,0.12)', text: '#a23b4a', dot: '#a23b4a' },
+  failed: { bg: 'rgba(196,92,102,0.12)', text: '#a23b4a', dot: '#a23b4a' },
 };
 
 const STATUS_ORDER = [
@@ -150,7 +150,7 @@ function MissionCard({ mission, onView, onPause, onResume, onCancel, onSubmit, o
                     <Play size={14} /> Resume
                   </button>
                 )}
-                <button onClick={() => { onView(); setMenuOpen(false); }} style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', padding: '8px 10px', border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--color-apex-brass)', fontSize: 12, borderRadius: 4 }}>
+                <button onClick={() => { onView(); setMenuOpen(false); }} style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', padding: '8px 10px', border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--color-apex-brass-ink)', fontSize: 12, borderRadius: 4 }}>
                   <Target size={14} /> View details
                 </button>
               </motion.div>
@@ -210,7 +210,7 @@ function MissionCard({ mission, onView, onPause, onResume, onCancel, onSubmit, o
             border: 'none',
             borderRadius: 5,
             cursor: 'pointer',
-            color: 'var(--color-apex-brass)',
+            color: 'var(--color-apex-brass-ink)',
             fontSize: 12,
             fontWeight: 500,
           }}
@@ -236,7 +236,7 @@ function MissionDetailModal({ mission, onClose }: { mission: MissionDetail; onCl
       style={{
         position: 'fixed',
         inset: 0,
-        background: 'rgba(8,10,14,0.85)',
+        background: 'rgba(29, 27, 24, 0.38)',
         backdropFilter: 'blur(4px)',
         display: 'flex',
         alignItems: 'center',
@@ -262,10 +262,10 @@ function MissionDetailModal({ mission, onClose }: { mission: MissionDetail; onCl
       >
         {/* Header */}
         <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--color-apex-line)', display: 'flex', alignItems: 'flex-start', gap: 12 }}>
-          <span style={{ display: 'inline-block', width: 10, height: 10, borderRadius: '50%', background: STATUS_COLOR[mission.effectiveStatus]?.dot || '#9ca3af', flexShrink: 0, marginTop: 4 }} />
+          <span style={{ display: 'inline-block', width: 10, height: 10, borderRadius: '50%', background: STATUS_COLOR[mission.effectiveStatus]?.dot || '#5f6672', flexShrink: 0, marginTop: 4 }} />
           <div style={{ flex: 1 }}>
             <h2 style={{ fontSize: 16, fontWeight: 700, color: 'var(--color-apex-text)', margin: '0 0 4px' }}>{mission.title}</h2>
-            <span style={{ fontSize: 11, padding: '2px 8px', borderRadius: 4, background: `${STATUS_COLOR[mission.effectiveStatus]?.bg || 'transparent'}`, color: STATUS_COLOR[mission.effectiveStatus]?.text || '#9ca3af', fontWeight: 600, fontFamily: 'var(--font-mono)', textTransform: 'uppercase' }}>
+            <span style={{ fontSize: 11, padding: '2px 8px', borderRadius: 4, background: `${STATUS_COLOR[mission.effectiveStatus]?.bg || 'transparent'}`, color: STATUS_COLOR[mission.effectiveStatus]?.text || 'var(--color-apex-muted)', fontWeight: 600, fontFamily: 'var(--font-mono)', textTransform: 'uppercase' }}>
               {mission.effectiveStatus.replace('_', ' ')}
             </span>
           </div>
@@ -285,7 +285,7 @@ function MissionDetailModal({ mission, onClose }: { mission: MissionDetail; onCl
           {/* Target definition */}
           <div style={{ marginBottom: 16 }}>
             <div style={{ fontSize: 11, color: 'var(--color-apex-muted)', fontWeight: 500, marginBottom: 4, textTransform: 'uppercase', letterSpacing: '0.04em' }}>Target Definition</div>
-            <pre style={{ fontSize: 12, fontFamily: 'var(--font-mono)', color: 'var(--color-apex-muted)', background: 'rgba(255,255,255,0.03)', padding: '8px 12px', borderRadius: 6, overflow: 'auto', border: '1px solid var(--color-apex-line)' }}>
+            <pre style={{ fontSize: 12, fontFamily: 'var(--font-mono)', color: 'var(--color-apex-muted)', background: 'rgba(28, 26, 23, 0.068)', padding: '8px 12px', borderRadius: 6, overflow: 'auto', border: '1px solid var(--color-apex-line)' }}>
               {JSON.stringify(mission.targetDefinition, null, 2)}
             </pre>
           </div>
@@ -332,14 +332,14 @@ function MissionDetailModal({ mission, onClose }: { mission: MissionDetail; onCl
               Mission Steps ({mission.activeTasks.length} active / {mission.completedTasks} completed / {mission.totalTasks} total)
             </div>
             {mission.activeTasks.length === 0 && mission.totalTasks === 0 ? (
-              <div style={{ padding: '12px', textAlign: 'center', color: 'var(--color-apex-muted)', fontSize: 12, background: 'rgba(255,255,255,0.02)', borderRadius: 6, border: '1px dashed var(--color-apex-line)' }}>
+              <div style={{ padding: '12px', textAlign: 'center', color: 'var(--color-apex-muted)', fontSize: 12, background: 'rgba(28, 26, 23, 0.052)', borderRadius: 6, border: '1px dashed var(--color-apex-line)' }}>
                 No steps created yet. Steps are created by agents as they execute the mission.
               </div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                 {mission.activeTasks.map(t => (
-                  <div key={t.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 10px', background: 'rgba(255,255,255,0.02)', borderRadius: 5, borderLeft: `2px solid ${STATUS_COLOR[t.status]?.dot || '#64748b'}` }}>
-                    <span style={{ fontSize: 10, fontFamily: 'var(--font-mono)', color: STATUS_COLOR[t.status]?.text || '#64748b', textTransform: 'uppercase', flexShrink: 0 }}>{t.status}</span>
+                  <div key={t.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 10px', background: 'rgba(28, 26, 23, 0.052)', borderRadius: 5, borderLeft: `2px solid ${STATUS_COLOR[t.status]?.dot || '#5f6672'}` }}>
+                    <span style={{ fontSize: 10, fontFamily: 'var(--font-mono)', color: STATUS_COLOR[t.status]?.text || 'var(--color-apex-muted)', textTransform: 'uppercase', flexShrink: 0 }}>{t.status}</span>
                     <span style={{ fontSize: 12, color: 'var(--color-apex-text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>{t.title}</span>
                     <span style={{ fontSize: 10, fontFamily: 'var(--font-mono)', color: 'var(--color-apex-muted)', flexShrink: 0 }}>P{t.priority}</span>
                   </div>
@@ -436,7 +436,7 @@ function CreateMissionDialog({ onClose, onCreated }: { onClose: () => void; onCr
       style={{
         position: 'fixed',
         inset: 0,
-        background: 'rgba(8,10,14,0.85)',
+        background: 'rgba(29, 27, 24, 0.38)',
         backdropFilter: 'blur(4px)',
         display: 'flex',
         alignItems: 'center',
@@ -479,7 +479,7 @@ function CreateMissionDialog({ onClose, onCreated }: { onClose: () => void; onCr
               onChange={e => setObjective(e.target.value)}
               placeholder="e.g., Generate 12 qualified demonstrations with commercial roofing companies in Texas..."
               rows={3}
-              style={{ width: '100%', padding: '8px 12px', background: 'rgba(255,255,255,0.03)', border: '1px solid var(--color-apex-line)', borderRadius: 6, color: 'var(--color-apex-text)', fontSize: 13, fontFamily: 'var(--font-sans)', resize: 'vertical', outline: 'none' }}
+              style={{ width: '100%', padding: '8px 12px', background: 'rgba(28, 26, 23, 0.068)', border: '1px solid var(--color-apex-line)', borderRadius: 6, color: 'var(--color-apex-text)', fontSize: 13, fontFamily: 'var(--font-sans)', resize: 'vertical', outline: 'none' }}
             />
           </div>
 
@@ -489,7 +489,7 @@ function CreateMissionDialog({ onClose, onCreated }: { onClose: () => void; onCr
               value={title}
               onChange={e => setTitle(e.target.value)}
               placeholder="Leave blank to auto-generate from objective"
-              style={{ width: '100%', padding: '8px 12px', background: 'rgba(255,255,255,0.03)', border: '1px solid var(--color-apex-line)', borderRadius: 6, color: 'var(--color-apex-text)', fontSize: 13, fontFamily: 'var(--font-sans)', outline: 'none' }}
+              style={{ width: '100%', padding: '8px 12px', background: 'rgba(28, 26, 23, 0.068)', border: '1px solid var(--color-apex-line)', borderRadius: 6, color: 'var(--color-apex-text)', fontSize: 13, fontFamily: 'var(--font-sans)', outline: 'none' }}
             />
           </div>
 
@@ -503,7 +503,7 @@ function CreateMissionDialog({ onClose, onCreated }: { onClose: () => void; onCr
                 type="date"
                 value={deadlineAt}
                 onChange={e => setDeadlineAt(e.target.value)}
-                style={{ width: '100%', padding: '8px 12px', background: 'rgba(255,255,255,0.03)', border: '1px solid var(--color-apex-line)', borderRadius: 6, color: 'var(--color-apex-text)', fontSize: 13, fontFamily: 'var(--font-sans)', outline: 'none' }}
+                style={{ width: '100%', padding: '8px 12px', background: 'rgba(28, 26, 23, 0.068)', border: '1px solid var(--color-apex-line)', borderRadius: 6, color: 'var(--color-apex-text)', fontSize: 13, fontFamily: 'var(--font-sans)', outline: 'none' }}
               />
             </div>
           </div>
@@ -512,7 +512,7 @@ function CreateMissionDialog({ onClose, onCreated }: { onClose: () => void; onCr
             <label style={{ display: 'block', fontSize: 11, color: 'var(--color-apex-muted)', fontWeight: 500, marginBottom: 4, textTransform: 'uppercase', letterSpacing: '0.04em' }}>Allowed Channels</label>
             <div style={{ display: 'flex', gap: 8 }}>
               {['call', 'email', 'sms'].map(ch => (
-                <label key={ch} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 10px', background: 'rgba(255,255,255,0.03)', border: '1px solid var(--color-apex-line)', borderRadius: 5, cursor: 'pointer', fontSize: 12 }}>
+                <label key={ch} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 10px', background: 'rgba(28, 26, 23, 0.068)', border: '1px solid var(--color-apex-line)', borderRadius: 5, cursor: 'pointer', fontSize: 12 }}>
                   <input
                     type="checkbox"
                     checked={channels.includes(ch)}
@@ -533,7 +533,7 @@ function CreateMissionDialog({ onClose, onCreated }: { onClose: () => void; onCr
             <label style={{ display: 'block', fontSize: 11, color: 'var(--color-apex-muted)', fontWeight: 500, marginBottom: 4, textTransform: 'uppercase', letterSpacing: '0.04em' }}>First Touch Opt-In</label>
             <div style={{ display: 'flex', gap: 8 }}>
               {(['manual', 'auto_with_warn'] as const).map(opt => (
-                <label key={opt} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 10px', background: 'rgba(255,255,255,0.03)', border: '1px solid var(--color-apex-line)', borderRadius: 5, cursor: 'pointer', fontSize: 12 }}>
+                <label key={opt} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 10px', background: 'rgba(28, 26, 23, 0.068)', border: '1px solid var(--color-apex-line)', borderRadius: 5, cursor: 'pointer', fontSize: 12 }}>
                   <input
                     type="radio"
                     name="firstTouchOptIn"
@@ -649,7 +649,7 @@ export function MissionsDashboard() {
     return (
       <div style={{ padding: 16 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 16 }}>
-          <Target size={20} style={{ color: 'var(--color-apex-brass)' }} />
+          <Target size={20} style={{ color: 'var(--color-apex-brass-ink)' }} />
           <h1 style={{ fontSize: 18, fontWeight: 700, margin: 0 }}>Missions</h1>
         </div>
 
@@ -660,12 +660,12 @@ export function MissionsDashboard() {
               onClick={() => setActiveFilter(s === 'all' ? null : s)}
               style={{
                 padding: '4px 10px',
-                background: activeFilter === s ? 'var(--color-apex-brass-soft)' : 'rgba(255,255,255,0.03)',
+                background: activeFilter === s ? 'var(--color-apex-brass-soft)' : 'rgba(28, 26, 23, 0.068)',
                 border: `1px solid ${activeFilter === s ? 'var(--color-apex-brass)' : 'var(--color-apex-line)'}`,
                 borderRadius: 12,
                 cursor: 'pointer',
                 fontSize: 11,
-                color: activeFilter === s ? 'var(--color-apex-brass)' : 'var(--color-apex-muted)',
+                color: activeFilter === s ? 'var(--color-apex-brass-ink)' : 'var(--color-apex-muted)',
               }}
             >
               {s === 'all' ? 'All' : s.replace('_', ' ')}
@@ -735,7 +735,7 @@ export function MissionsDashboard() {
               </div>
               <div>
                 <div style={{ color: 'var(--color-apex-muted)' }}>Active</div>
-                <div style={{ fontSize: 22, fontWeight: 700, color: 'var(--color-apex-brass)', fontFamily: 'var(--font-mono)' }}>{stats.activeMissions}</div>
+                <div style={{ fontSize: 22, fontWeight: 700, color: 'var(--color-apex-brass-ink)', fontFamily: 'var(--font-mono)' }}>{stats.activeMissions}</div>
               </div>
               <div>
                 <div style={{ color: 'var(--color-apex-muted)' }}>Budget pool</div>
@@ -781,13 +781,13 @@ export function MissionsDashboard() {
                   borderRadius: 4,
                   cursor: 'pointer',
                   fontSize: 12,
-                  color: activeFilter === item.id ? 'var(--color-apex-brass)' : 'var(--color-apex-muted)',
+                  color: activeFilter === item.id ? 'var(--color-apex-brass-ink)' : 'var(--color-apex-muted)',
                   textAlign: 'left',
                   width: '100%',
                 }}
               >
                 <span>{item.label}</span>
-                <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11, background: activeFilter === item.id ? 'rgba(212,165,116,0.2)' : 'rgba(255,255,255,0.05)', padding: '1px 6px', borderRadius: 3 }}>
+                <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11, background: activeFilter === item.id ? 'rgba(212,165,116,0.2)' : 'rgba(28, 26, 23, 0.1)', padding: '1px 6px', borderRadius: 3 }}>
                   {item.count}
                 </span>
               </button>
@@ -796,7 +796,7 @@ export function MissionsDashboard() {
         </div>
 
         {/* Legend */}
-        <div style={{ padding: '10px 12px', background: 'rgba(255,255,255,0.02)', borderRadius: 6, border: '1px solid var(--color-apex-line)' }}>
+        <div style={{ padding: '10px 12px', background: 'rgba(28, 26, 23, 0.052)', borderRadius: 6, border: '1px solid var(--color-apex-line)' }}>
           <div style={{ fontSize: 10, color: 'var(--color-apex-muted)', marginBottom: 6, fontWeight: 500, textTransform: 'uppercase', letterSpacing: '0.04em' }}>Status Legend</div>
           {Object.entries(STATUS_COLOR).map(([status, colors]) => (
             <div key={status} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 10, marginBottom: 2 }}>
@@ -811,7 +811,7 @@ export function MissionsDashboard() {
       <div style={{ flex: 1, overflow: 'auto', paddingRight: 8 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16, flexWrap: 'wrap', gap: 8 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Target size={20} style={{ color: 'var(--color-apex-brass)' }} />
+            <Target size={20} style={{ color: 'var(--color-apex-brass-ink)' }} />
             <h1 style={{ fontSize: 18, fontWeight: 700, margin: 0 }}>Revenue Ops Missions</h1>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>

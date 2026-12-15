@@ -222,7 +222,7 @@ function HierarchySpine({
             fontFamily: 'var(--font-mono)',
             fontSize: 10,
             letterSpacing: '0.06em',
-            color: accent ? 'var(--color-apex-brass)' : 'var(--color-apex-muted)',
+            color: accent ? 'var(--color-apex-brass-ink)' : 'var(--color-apex-muted)',
             fontWeight: accent ? 600 : 500,
             overflow: 'hidden',
             textOverflow: 'ellipsis',
@@ -241,7 +241,7 @@ function HierarchySpine({
         marginTop: 14,
         padding: '10px 12px',
         borderRadius: 6,
-        background: 'rgba(0,0,0,0.22)',
+        background: '#ffffff',
         border: '1px solid var(--color-apex-line)',
       }}
     >
@@ -403,7 +403,7 @@ function Sidebar({
           style={{
             position: 'fixed',
             inset: 0,
-            background: 'rgba(8,10,14,0.72)',
+            background: 'rgba(29, 27, 24, 0.38)',
             zIndex: 40,
           }}
         />
@@ -563,7 +563,7 @@ function Sidebar({
                         border: 'none',
                         cursor: 'pointer',
                         background: isActive ? 'var(--color-apex-brass-soft)' : 'transparent',
-                        color: isActive ? 'var(--color-apex-brass)' : 'var(--color-apex-muted)',
+                        color: isActive ? 'var(--color-apex-brass-ink)' : 'var(--color-apex-muted)',
                         fontFamily: 'var(--font-sans)',
                         fontSize: isMobile ? 14 : 13,
                         fontWeight: isActive ? 600 : 450,
@@ -576,7 +576,7 @@ function Sidebar({
                       }}
                       onMouseEnter={(e) => {
                         if (!isActive) {
-                          e.currentTarget.style.background = 'rgba(255,255,255,0.03)';
+                          e.currentTarget.style.background = 'rgba(28, 26, 23, 0.068)';
                           e.currentTarget.style.color = 'var(--color-apex-text)';
                         }
                       }}
@@ -634,7 +634,7 @@ function Sidebar({
                         padding: isMobile ? '11px 12px' : '8px 12px',
                         borderRadius: 5, border: 'none', cursor: 'pointer',
                         background: isActive ? 'var(--color-apex-brass-soft)' : 'transparent',
-                        color: isActive ? 'var(--color-apex-brass)' : 'var(--color-apex-muted)',
+                        color: isActive ? 'var(--color-apex-brass-ink)' : 'var(--color-apex-muted)',
                         fontFamily: 'var(--font-sans)', fontSize: isMobile ? 14 : 13,
                         fontWeight: isActive ? 600 : 450, width: '100%', textAlign: 'left',
                         borderLeft: isActive ? '2px solid var(--color-apex-brass)' : '2px solid transparent',
@@ -718,7 +718,7 @@ function MobileBottomBar({
         bottom: 0,
         left: 0,
         right: 0,
-        background: 'rgba(17,19,24,0.96)',
+        background: 'rgba(255, 255, 255, 0.96)',
         backdropFilter: 'blur(12px)',
         borderTop: '1px solid var(--color-apex-line)',
         display: 'flex',
@@ -742,7 +742,7 @@ function MobileBottomBar({
               background: 'transparent',
               border: 'none',
               cursor: 'pointer',
-              color: isActive ? 'var(--color-apex-brass)' : 'var(--color-apex-muted)',
+              color: isActive ? 'var(--color-apex-brass-ink)' : 'var(--color-apex-muted)',
               fontFamily: 'var(--font-sans)',
               fontSize: 9,
               fontWeight: isActive ? 600 : 400,
@@ -1057,7 +1057,7 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
             top: 0,
             zIndex: 10,
             padding: isMobile ? '12px 16px' : '14px 28px',
-            background: 'rgba(17,19,24,0.92)',
+            background: 'rgba(255, 255, 255, 0.96)',
             backdropFilter: 'blur(10px)',
             borderBottom: '1px solid var(--color-apex-line)',
             display: 'flex',
@@ -1252,7 +1252,7 @@ export default function App() {
       >
         <div
           style={{
-            color: 'var(--color-apex-brass)',
+            color: 'var(--color-apex-brass-ink)',
             fontFamily: 'var(--font-mono)',
             fontSize: 13,
             letterSpacing: '0.08em',

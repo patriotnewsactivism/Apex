@@ -48,9 +48,9 @@ function contactName(row: { firstName: string | null; lastName: string | null; o
 const STAGE_COLORS: Record<string, string> = {
   prospect: '#8a8f98',
   lead: '#4a9ec9',
-  qualified: '#c9a84a',
-  client: '#5fae7f',
-  churned: '#c45c66',
+  qualified: '#7d6218',
+  client: '#3d7550',
+  churned: '#a23b4a',
 };
 
 export function LifecycleBadge({ stage }: { stage: string | null | undefined }) {
@@ -65,7 +65,7 @@ export function LifecycleBadge({ stage }: { stage: string | null | undefined }) 
         textTransform: 'uppercase',
         padding: '2px 6px',
         borderRadius: 4,
-        color: STAGE_COLORS[stage] ?? '#8a8f98',
+        color: STAGE_COLORS[stage] ?? 'var(--color-apex-muted)',
         border: `1px solid ${STAGE_COLORS[stage] ?? '#8a8f98'}`,
       }}
     >
@@ -119,7 +119,7 @@ export function DueTodayPanel({ onOpenContact }: { onOpenContact?: (contactId: s
       {due.isError && <div style={label} role="status">Follow-ups unavailable. <button type="button" style={buttonStyle} onClick={() => void due.refetch()}>Retry</button></div>}
       {tasks.length === 0 && due.isSuccess && <div style={label}>Nothing due today.</div>}
       {tasks.map((task) => (
-        <div key={task.id} style={{ ...row, justifyContent: 'space-between', borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: 8 }}>
+        <div key={task.id} style={{ ...row, justifyContent: 'space-between', borderTop: '1px solid rgba(28, 26, 23, 0.148)', paddingTop: 8 }}>
           <div style={{ ...wrap, flex: '1 1 220px' }}>
             <div style={{ fontWeight: 650 }}>{task.title}</div>
             <div style={label}>
@@ -305,7 +305,7 @@ export function TagEditor({ contact, onChanged }: { contact: CrmContact; onChang
       <div style={row}>
         {tags.length === 0 && <span style={label}>No tags.</span>}
         {tags.map((tag) => (
-          <span key={tag} style={{ ...row, gap: 4, fontSize: 12, border: '1px solid rgba(255,255,255,0.18)', borderRadius: 4, padding: '2px 6px' }}>
+          <span key={tag} style={{ ...row, gap: 4, fontSize: 12, border: '1px solid rgba(28, 26, 23, 0.22)', borderRadius: 4, padding: '2px 6px' }}>
             {tag}
             <button
               type="button"
@@ -489,7 +489,7 @@ export function ContactOptOuts({ contactId, onChanged }: { contactId: string; on
       </div>
       {rows.length === 0 && <div style={label}>Nothing recorded.</div>}
       {rows.map((item) => (
-        <div key={item.id} style={{ ...row, justifyContent: 'space-between', borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: 6 }}>
+        <div key={item.id} style={{ ...row, justifyContent: 'space-between', borderTop: '1px solid rgba(28, 26, 23, 0.148)', paddingTop: 6 }}>
           <div style={{ ...wrap, flex: '1 1 240px' }}>
             <div style={{ fontWeight: 650 }}>
               {item.channel} · {item.reason}
@@ -694,7 +694,7 @@ export function LeadImportPanel({ onOpenContact }: { onOpenContact?: (contactId:
             {preview.rows.map((item) => (
               <div key={item.leadId} style={{ ...row, justifyContent: 'space-between', fontSize: 12 }}>
                 <span style={wrap}>{[item.companyName, item.contactName, item.city].filter(Boolean).join(' · ')}</span>
-                <span style={{ color: item.action === 'create' ? '#5fae7f' : 'var(--color-apex-muted)' }}>
+                <span style={{ color: item.action === 'create' ? 'var(--color-apex-green)' : 'var(--color-apex-muted)' }}>
                   {item.action === 'create' ? 'new contact' : item.action === 'matched' ? 'already in the book' : item.reason ?? 'skipped'}
                 </span>
               </div>
@@ -720,7 +720,7 @@ export function LeadImportPanel({ onOpenContact }: { onOpenContact?: (contactId:
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 }}>
           <div style={{ fontSize: 14, fontWeight: 700 }}>Copies</div>
           {batches.map((batch) => (
-            <div key={batch.id} style={{ ...row, justifyContent: 'space-between', borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: 6 }}>
+            <div key={batch.id} style={{ ...row, justifyContent: 'space-between', borderTop: '1px solid rgba(28, 26, 23, 0.148)', paddingTop: 6 }}>
               <span style={wrap}>
                 {new Date(batch.appliedAt).toLocaleString()} · created {batch.createdCount} · kept {batch.matched} · status {batch.status}
               </span>

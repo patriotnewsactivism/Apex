@@ -161,7 +161,7 @@ export function CalendarSchedulerAgenda() {
           title="Refresh schedule now"
           style={{
             display: 'flex', alignItems: 'center', gap: 6, padding: '7px 10px', borderRadius: 5,
-            border: '1px solid var(--color-apex-line)', background: 'rgba(255,255,255,0.03)',
+            border: '1px solid var(--color-apex-line)', background: 'rgba(28, 26, 23, 0.068)',
             color: 'var(--color-apex-muted)', cursor: isFetching ? 'default' : 'pointer',
             fontFamily: 'var(--font-mono)', fontSize: 9,
           }}
@@ -175,7 +175,7 @@ export function CalendarSchedulerAgenda() {
           <div key={dayKey(date)} style={{ textAlign: 'center', padding: '7px 5px' }}>
             <div className="apex-eyebrow" style={{ fontSize: 8 }}>{date.toLocaleDateString(undefined, { weekday: 'short' })}</div>
             <div className="apex-display" style={{ fontSize: 18, color: 'var(--color-apex-text)', marginTop: 2 }}>{date.getDate()}</div>
-            <div style={{ fontFamily: 'var(--font-mono)', fontSize: 8, marginTop: 3, color: count ? 'var(--color-apex-brass)' : 'var(--color-apex-muted)' }}>
+            <div style={{ fontFamily: 'var(--font-mono)', fontSize: 8, marginTop: 3, color: count ? 'var(--color-apex-brass-ink)' : 'var(--color-apex-muted)' }}>
               {count ? `${count} scheduled` : 'clear'}
             </div>
           </div>
@@ -192,7 +192,7 @@ export function CalendarSchedulerAgenda() {
               padding: '7px 9px', borderRadius: 5, cursor: 'pointer', fontFamily: 'var(--font-mono)', fontSize: 9,
               border: `1px solid ${filter === id ? 'var(--color-apex-brass)' : 'var(--color-apex-line)'}`,
               background: filter === id ? 'var(--color-apex-brass-soft)' : 'transparent',
-              color: filter === id ? 'var(--color-apex-brass)' : 'var(--color-apex-muted)',
+              color: filter === id ? 'var(--color-apex-brass-ink)' : 'var(--color-apex-muted)',
             }}
           >
             {label} {counts[id]}
@@ -211,7 +211,7 @@ export function CalendarSchedulerAgenda() {
           </div>
         ) : groups.map((group) => (
           <section key={group.key}>
-            <div style={{ padding: '8px 13px', background: 'rgba(255,255,255,0.025)', borderBottom: '1px solid var(--color-apex-line)' }}>
+            <div style={{ padding: '8px 13px', background: 'rgba(28, 26, 23, 0.06)', borderBottom: '1px solid var(--color-apex-line)' }}>
               <span className="apex-eyebrow">{dayLabel(group.date, now)}</span>
             </div>
             {group.items.map((item) => {

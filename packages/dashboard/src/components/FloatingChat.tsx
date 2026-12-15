@@ -154,8 +154,8 @@ export function FloatingChat({
               width: 10,
               height: 10,
               borderRadius: '50%',
-              background: '#6a9f78',
-              boxShadow: '0 0 8px #6a9f78',
+              background: '#3d7550',
+              boxShadow: '0 0 8px #3d7550',
             }}
           />
         )}
@@ -188,7 +188,7 @@ export function FloatingChat({
       style={{
         ...shellStyle,
         borderRadius: 16,
-        background: 'rgba(13,17,23,0.94)',
+        background: 'var(--color-apex-surface)',
         border: '1px solid rgba(90,158,174,0.22)',
         backdropFilter: 'blur(14px)',
         boxShadow: '0 18px 60px rgba(0,0,0,0.5)',

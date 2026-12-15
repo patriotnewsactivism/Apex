@@ -62,7 +62,7 @@ const inputStyle: CSSProperties = {
   maxWidth: '100%',
   padding: '9px 11px',
   borderRadius: 6,
-  background: 'rgba(0,0,0,0.28)',
+  background: '#ffffff',
   border: '1px solid var(--color-apex-line)',
   color: 'var(--color-apex-text)',
   fontFamily: 'var(--font-sans)',
@@ -106,7 +106,7 @@ function Badge({ text, tone }: { text: string; tone: string }) {
         fontFamily: 'var(--font-mono)',
         color: tone,
         border: `1px solid ${tone}`,
-        background: 'rgba(0,0,0,0.22)',
+        background: '#ffffff',
       }}
     >
       {text}
@@ -386,7 +386,7 @@ export function NewsroomPanel() {
                 display: 'flex',
                 flexDirection: 'column',
                 gap: 4,
-                background: 'rgba(0,0,0,0.18)',
+                background: '#ffffff',
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
@@ -431,7 +431,7 @@ export function NewsroomPanel() {
               borderRadius: 6,
               border: '1px solid var(--color-apex-brass)',
               background: 'var(--color-apex-brass-soft)',
-              color: 'var(--color-apex-brass)',
+              color: 'var(--color-apex-brass-ink)',
               fontSize: 12,
               fontWeight: 600,
               cursor: 'pointer',
@@ -448,7 +448,7 @@ export function NewsroomPanel() {
               padding: 14,
               borderRadius: 8,
               border: '1px solid var(--color-apex-border)',
-              background: 'rgba(0,0,0,0.2)',
+              background: '#ffffff',
               display: 'flex',
               flexDirection: 'column',
               gap: 10,
@@ -567,7 +567,7 @@ export function NewsroomPanel() {
                 border: '1px solid var(--color-apex-line)',
                 borderRadius: 8,
                 padding: '12px 14px',
-                background: activeStoryId === story.id ? 'rgba(184,149,108,0.06)' : 'rgba(0,0,0,0.14)',
+                background: activeStoryId === story.id ? 'rgba(184,149,108,0.06)' : '#ffffff',
               }}
             >
               <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap' }}>
@@ -622,7 +622,7 @@ export function NewsroomPanel() {
                         borderRadius: 5,
                         border: '1px solid var(--color-apex-brass)',
                         background: 'var(--color-apex-brass-soft)',
-                        color: 'var(--color-apex-brass)',
+                        color: 'var(--color-apex-brass-ink)',
                         fontSize: 11.5,
                         fontWeight: 600,
                         cursor: 'pointer',
@@ -721,7 +721,7 @@ export function NewsroomPanel() {
                     cursor: 'pointer',
                     border: `1px solid ${on ? 'var(--color-apex-brass)' : 'var(--color-apex-line)'}`,
                     background: on ? 'var(--color-apex-brass-soft)' : 'transparent',
-                    color: on ? 'var(--color-apex-brass)' : 'var(--color-apex-muted)',
+                    color: on ? 'var(--color-apex-brass-ink)' : 'var(--color-apex-muted)',
                     fontSize: 12,
                     fontWeight: 600,
                   }}
@@ -903,7 +903,7 @@ export function NewsroomPanel() {
                 border: '1px solid var(--color-apex-border)',
                 borderRadius: 8,
                 padding: '11px 13px',
-                background: 'rgba(0,0,0,0.2)',
+                background: '#ffffff',
                 display: 'flex',
                 flexDirection: 'column',
                 gap: 8,
@@ -960,7 +960,7 @@ export function NewsroomPanel() {
                     borderRadius: 5,
                     border: '1px solid var(--color-apex-brass)',
                     background: 'transparent',
-                    color: 'var(--color-apex-brass)',
+                    color: 'var(--color-apex-brass-ink)',
                     fontSize: 11.5,
                     fontWeight: 600,
                     cursor: 'pointer',

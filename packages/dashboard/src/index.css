@@ -10,38 +10,43 @@
 */
 
 @theme {
-  /* Surfaces — warm graphite steel, never pure black */
-  --color-apex-bg: #111318;
-  --color-apex-surface: #191c24;
-  --color-apex-card: #1e222b;
-  --color-apex-subtle: #252a35;
-  --color-apex-raised: #262b36;
+  /* Light theme (Dec 15, 2026) — warm paper surfaces, dark ink type.
+     Token names are unchanged so every component that reads them follows. */
+
+  /* Surfaces — warm off-white paper, cards pure white */
+  --color-apex-bg: #f4f2ec;
+  --color-apex-surface: #fdfcf9;
+  --color-apex-card: #ffffff;
+  --color-apex-subtle: #e2dccf;
+  --color-apex-raised: #d8d0bf;
 
   /* Rules */
-  --color-apex-border: rgba(184, 149, 108, 0.14);
-  --color-apex-border-hover: rgba(184, 149, 108, 0.36);
-  --color-apex-line: #2e3340;
+  --color-apex-border: rgba(84, 60, 30, 0.62);
+  --color-apex-border-hover: rgba(84, 60, 30, 0.92);
+  --color-apex-line: #9c8c6e;
 
-  /* Authority — human gate, CEO, approvals, active chrome */
+  /* Authority — gold fill kept (dark text on it passes AA); brass-ink is the
+     darker gold used wherever brass is text or an icon on a light surface */
   --color-apex-brass: #b8956c;
-  --color-apex-brass-dim: rgba(184, 149, 108, 0.55);
-  --color-apex-brass-soft: rgba(184, 149, 108, 0.12);
+  --color-apex-brass-ink: #5a3f1c;
+  --color-apex-brass-dim: rgba(90, 63, 28, 0.85);
+  --color-apex-brass-soft: rgba(184, 149, 108, 0.18);
 
-  /* Live signal — machine activity (replaces neon cyan; keep -cyan alias) */
-  --color-apex-cyan: #5a9eae;
-  --color-apex-cyan-dim: rgba(90, 158, 174, 0.65);
-  --color-apex-signal: #5a9eae;
+  /* Live signal — darkened teal so it reads on white (replaces neon cyan; keep -cyan alias) */
+  --color-apex-cyan: #1d5264;
+  --color-apex-cyan-dim: rgba(47, 111, 127, 0.7);
+  --color-apex-signal: #1d5264;
 
-  /* Role / state */
-  --color-apex-purple: #8b7ec8;
-  --color-apex-green: #6a9f78;
-  --color-apex-orange: #c4894a;
-  --color-apex-red: #c45c66;
-  --color-apex-yellow: #c9a84a;
+  /* Role / state — darkened for AA text contrast on white */
+  --color-apex-purple: #42337e;
+  --color-apex-green: #27573a;
+  --color-apex-orange: #6e3f0e;
+  --color-apex-red: #82202f;
+  --color-apex-yellow: #5c470c;
 
   /* Type */
-  --color-apex-text: #e4e0d6;
-  --color-apex-muted: #8a909c;
+  --color-apex-text: #0f0d0a;
+  --color-apex-muted: #39404c;
 
   --font-display: 'Syne', system-ui, sans-serif;
   --font-sans: 'IBM Plex Sans', system-ui, sans-serif;
@@ -70,11 +75,34 @@ body {
   color: var(--color-apex-text);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  color-scheme: light;
+  font-weight: 500;
+  line-height: 1.55;
 }
+
+/* Headings and emphasis stand out hard against the light ground */
+h1, h2, h3, h4 {
+  color: var(--color-apex-text);
+  font-weight: 800;
+  letter-spacing: 0.01em;
+}
+strong, b { font-weight: 750; color: var(--color-apex-text); }
+hr { border: none; border-top: 2px solid var(--color-apex-line); }
+
+/* Light theme: form controls that carry no styling of their own (e.g. the
+   four-digit send-code modal) would otherwise be invisible on white. Zero
+   specificity (:where) so every styled input, class or inline, is unchanged. */
+:where(input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):not([type='color']), textarea, select) {
+  background-color: #ffffff;
+  color: var(--color-apex-text);
+  border: 1px solid var(--color-apex-line);
+  border-radius: 6px;
+}
+:where(input, textarea)::placeholder { color: var(--color-apex-muted); opacity: 1; }
 
 /* Focus ring — visible, not neon */
 :focus-visible {
-  outline: 2px solid var(--color-apex-brass);
+  outline: 3px solid var(--color-apex-brass-ink);
   outline-offset: 2px;
 }
 
@@ -82,7 +110,7 @@ body {
 ::-webkit-scrollbar { width: 6px; height: 6px; }
 ::-webkit-scrollbar-track { background: var(--color-apex-surface); }
 ::-webkit-scrollbar-thumb {
-  background: rgba(184, 149, 108, 0.28);
+  background: rgba(84, 60, 30, 0.55);
   border-radius: 2px;
 }
 ::-webkit-scrollbar-thumb:hover { background: var(--color-apex-brass); }
@@ -90,8 +118,9 @@ body {
 /* Solid panel — disciplined, no heavy glass */
 .glass-card {
   background: var(--color-apex-card);
-  border: 1px solid var(--color-apex-border);
+  border: 1.5px solid var(--color-apex-border);
   border-radius: 8px;
+  box-shadow: 0 1px 3px rgba(43, 33, 18, 0.16);
   transition: border-color 0.2s ease;
 }
 
@@ -176,12 +205,13 @@ body {
 /* Display wordmark / titles */
 .apex-display {
   font-family: var(--font-display);
-  font-weight: 700;
-  letter-spacing: 0.04em;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  color: var(--color-apex-text);
 }
 
 .gradient-text {
-  color: var(--color-apex-brass);
+  color: var(--color-apex-brass-ink);
   background: none;
   -webkit-text-fill-color: unset;
 }
@@ -190,7 +220,7 @@ body {
 .btn-primary {
   background: var(--color-apex-brass);
   color: #14120f;
-  font-weight: 600;
+  font-weight: 750;
   border: none;
   border-radius: 6px;
   padding: 10px 20px;
@@ -199,7 +229,7 @@ body {
   font-family: var(--font-sans);
 }
 .btn-primary:hover {
-  background: #c9a87a;
+  background: #c4a27a;
 }
 .btn-primary:active { transform: translateY(1px); }
 .btn-primary:disabled {
@@ -209,9 +239,9 @@ body {
 
 .btn-secondary {
   background: transparent;
-  color: var(--color-apex-brass);
-  font-weight: 500;
-  border: 1px solid var(--color-apex-border);
+  color: var(--color-apex-brass-ink);
+  font-weight: 700;
+  border: 1.5px solid var(--color-apex-border);
   border-radius: 6px;
   padding: 9px 19px;
   cursor: pointer;
@@ -240,10 +270,11 @@ body {
 
 /* Inputs */
 .apex-input {
-  background: rgba(0, 0, 0, 0.22);
-  border: 1px solid var(--color-apex-line);
+  background: #ffffff;
+  border: 1.5px solid var(--color-apex-line);
   border-radius: 6px;
   color: var(--color-apex-text);
+  font-weight: 550;
   padding: 10px 14px;
   font-family: var(--font-sans);
   font-size: 14px;
@@ -252,8 +283,8 @@ body {
   transition: border-color 0.15s, box-shadow 0.15s;
 }
 .apex-input:focus {
-  border-color: var(--color-apex-brass);
-  box-shadow: 0 0 0 2px rgba(184, 149, 108, 0.15);
+  border-color: var(--color-apex-brass-ink);
+  box-shadow: 0 0 0 3px rgba(90, 63, 28, 0.28);
 }
 .apex-input::placeholder { color: var(--color-apex-muted); }
 
@@ -265,11 +296,11 @@ body {
 /* Section eyebrow — encodes hierarchy, not decoration */
 .apex-eyebrow {
   font-family: var(--font-mono);
-  font-size: 10px;
-  font-weight: 500;
+  font-size: 11px;
+  font-weight: 750;
   letter-spacing: 0.12em;
   text-transform: uppercase;
-  color: var(--color-apex-muted);
+  color: var(--color-apex-brass-ink);
 }
 
 /* Tavus hosted deployment stays contained inside the webinar stage. The
