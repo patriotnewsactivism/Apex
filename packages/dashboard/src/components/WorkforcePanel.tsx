@@ -49,7 +49,7 @@ export function WorkforcePanel() {
                 <td style={{ padding: '6px 8px' }}>
                   {agent.name}
                   {agent.paused && (
-                    <span style={{ color: '#c4894a' }}> · auto-paused {agent.pauseMinutes}m ({agent.consecutiveZero} zero-output)</span>
+                    <span style={{ color: 'var(--color-apex-orange)' }}> · auto-paused {agent.pauseMinutes}m ({agent.consecutiveZero} zero-output)</span>
                   )}
                 </td>
                 <td style={{ padding: '6px 8px' }}>{agent.tierLabel}</td>
@@ -80,7 +80,7 @@ export function WorkforcePanel() {
       <div>
         <div className="apex-eyebrow" style={{ marginBottom: 8 }}>Activity</div>
         {(activity.data ?? []).map((item, index) => (
-          <div key={`${item.at}-${index}`} style={{ fontSize: 12.5, padding: '4px 0', color: item.kind === 'zero_output' ? '#c4894a' : undefined }}>
+          <div key={`${item.at}-${index}`} style={{ fontSize: 12.5, padding: '4px 0', color: item.kind === 'zero_output' ? 'var(--color-apex-orange)' : undefined }}>
             {item.headline}
             {item.detail ? <span style={{ color: 'var(--color-apex-muted)' }}> · {item.detail}</span> : null}
           </div>

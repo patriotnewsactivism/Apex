@@ -15,18 +15,18 @@ import { api, type SuggestionRow } from '../lib/api.js';
 import { GitHubSuggestionsPanel } from './GitHubSuggestionsPanel.js';
 
 const CATEGORY_META: Record<string, { color: string; label: string }> = {
-  product_growth: { color: '#8b7ec8', label: 'Product Growth' },
-  revenue: { color: '#6a9f78', label: 'Revenue' },
-  efficiency: { color: '#5a9eae', label: 'Efficiency' },
-  reliability: { color: '#cf8a54', label: 'Reliability' },
-  user_experience: { color: '#8b7ec8', label: 'User Experience' },
-  security: { color: '#c45c66', label: 'Security' },
-  prompt_improvement: { color: '#c9a84a', label: 'Prompt Evolution' },
-  cost_optimization: { color: '#6a9f78', label: 'Cost' },
-  automation: { color: '#5a9eae', label: 'Automation' },
-  distribution: { color: '#8b7ec8', label: 'Distribution' },
-  consolidation: { color: '#cf8a54', label: 'Consolidation' },
-  self_improvement: { color: '#5a9eae', label: 'APEX Upgrade' },
+  product_growth: { color: 'var(--color-apex-purple)', label: 'Product Growth' },
+  revenue: { color: 'var(--color-apex-green)', label: 'Revenue' },
+  efficiency: { color: 'var(--color-apex-signal)', label: 'Efficiency' },
+  reliability: { color: 'var(--color-apex-orange)', label: 'Reliability' },
+  user_experience: { color: 'var(--color-apex-purple)', label: 'User Experience' },
+  security: { color: 'var(--color-apex-red)', label: 'Security' },
+  prompt_improvement: { color: 'var(--color-apex-yellow)', label: 'Prompt Evolution' },
+  cost_optimization: { color: 'var(--color-apex-green)', label: 'Cost' },
+  automation: { color: 'var(--color-apex-signal)', label: 'Automation' },
+  distribution: { color: 'var(--color-apex-purple)', label: 'Distribution' },
+  consolidation: { color: 'var(--color-apex-orange)', label: 'Consolidation' },
+  self_improvement: { color: 'var(--color-apex-signal)', label: 'APEX Upgrade' },
 };
 
 function percentage(value: number): string {
@@ -86,10 +86,10 @@ function SuggestionCard({ suggestion }: { suggestion: SuggestionRow }) {
         <span style={{ color: meta.color, background: `${meta.color}12`, borderRadius: 4, padding: '2px 7px', fontSize: 10, fontWeight: 700 }}>
           VALUE {suggestion.valueScore}/100
         </span>
-        <span style={{ color: 'var(--color-apex-muted)', background: 'rgba(255,255,255,0.04)', borderRadius: 4, padding: '2px 7px', fontSize: 10 }}>
+        <span style={{ color: 'var(--color-apex-muted)', background: 'rgba(28, 26, 23, 0.084)', borderRadius: 4, padding: '2px 7px', fontSize: 10 }}>
           {suggestion.impact} impact · {suggestion.difficulty} effort
         </span>
-        <span style={{ color: 'var(--color-apex-muted)', background: 'rgba(255,255,255,0.04)', borderRadius: 4, padding: '2px 7px', fontSize: 10 }}>
+        <span style={{ color: 'var(--color-apex-muted)', background: 'rgba(28, 26, 23, 0.084)', borderRadius: 4, padding: '2px 7px', fontSize: 10 }}>
           {percentage(suggestion.confidence)} confidence · {percentage(suggestion.novelty)} novelty
         </span>
       </div>
@@ -101,7 +101,7 @@ function SuggestionCard({ suggestion }: { suggestion: SuggestionRow }) {
           <div><strong>Observed evidence:</strong> {observed.map(String).join(' · ')}</div>
         )}
         {suggestion.category === 'prompt_improvement' && typeof suggestion.proposedPlan?.candidatePrompt === 'string' && (
-          <pre style={{ whiteSpace: 'pre-wrap', maxHeight: 220, overflow: 'auto', fontSize: 10, padding: 10, borderRadius: 8, background: 'rgba(0,0,0,0.2)' }}>
+          <pre style={{ whiteSpace: 'pre-wrap', maxHeight: 220, overflow: 'auto', fontSize: 10, padding: 10, borderRadius: 8, background: '#ffffff' }}>
             {suggestion.proposedPlan.candidatePrompt}
           </pre>
         )}
@@ -126,14 +126,14 @@ function SuggestionCard({ suggestion }: { suggestion: SuggestionRow }) {
             aria-label="Dismiss and teach APEX not to repeat this idea"
             onClick={() => dismiss.mutate()}
             disabled={dismiss.isPending || implement.isPending}
-            style={{ display: 'flex', alignItems: 'center', gap: 5, padding: '8px 10px', borderRadius: 8, border: '1px solid rgba(255,255,255,0.08)', background: 'transparent', color: 'var(--color-apex-muted)', cursor: 'pointer', fontSize: 11, minHeight: 38 }}
+            style={{ display: 'flex', alignItems: 'center', gap: 5, padding: '8px 10px', borderRadius: 8, border: '1px solid rgba(28, 26, 23, 0.148)', background: 'transparent', color: 'var(--color-apex-muted)', cursor: 'pointer', fontSize: 11, minHeight: 38 }}
           >
             <Trash2 size={13} /> {dismiss.isPending ? 'Learning…' : 'Not useful'}
           </button>
         )}
       </div>
       {(implement.error || dismiss.error) && (
-        <div style={{ color: '#c45c66', fontSize: 10 }}>
+        <div style={{ color: 'var(--color-apex-red)', fontSize: 10 }}>
           {(implement.error ?? dismiss.error)?.message}
         </div>
       )}
@@ -165,14 +165,14 @@ export function SuggestionsPanel() {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
         <div>
           <h2 style={{ fontSize: 16, fontWeight: 700, color: 'var(--color-apex-text)', display: 'flex', alignItems: 'center', gap: 8, margin: 0 }}>
-            <Sparkles size={19} color="#c9a84a" /> Autonomous Opportunities
+            <Sparkles size={19} color="var(--color-apex-yellow)" /> Autonomous Opportunities
           </h2>
           <div style={{ color: 'var(--color-apex-muted)', fontSize: 11, marginTop: 4 }}>
             New ways to increase product value, efficiency, quality, distribution, and agent performance
           </div>
         </div>
         <div style={{ display: 'flex', gap: 7 }}>
-          <button onClick={() => discover.mutate()} disabled={discover.isPending} style={{ background: 'rgba(201,168,74,0.10)', border: '1px solid rgba(201,168,74,0.25)', borderRadius: 8, padding: '7px 11px', color: '#c9a84a', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 5, fontSize: 11, minHeight: 38 }}>
+          <button onClick={() => discover.mutate()} disabled={discover.isPending} style={{ background: 'rgba(201,168,74,0.10)', border: '1px solid rgba(201,168,74,0.25)', borderRadius: 8, padding: '7px 11px', color: 'var(--color-apex-yellow)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 5, fontSize: 11, minHeight: 38 }}>
             <Lightbulb size={13} /> {discover.isPending ? 'Queuing…' : 'Find new ideas'}
           </button>
           <button onClick={() => refetch()} aria-label="Refresh opportunities" style={{ background: 'rgba(90,158,174,0.06)', border: '1px solid rgba(90,158,174,0.15)', borderRadius: 8, padding: '7px 10px', color: 'var(--color-apex-cyan)', cursor: 'pointer', minHeight: 38 }}>
@@ -183,21 +183,21 @@ export function SuggestionsPanel() {
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 8 }}>
         <div style={{ background: 'var(--color-apex-card)', border: '1px solid rgba(90,158,174,0.15)', borderRadius: 10, padding: 11, color: 'var(--color-apex-muted)', fontSize: 11 }}>
-          <Bot size={14} color="#5a9eae" style={{ verticalAlign: 'middle', marginRight: 6 }} />
-          Background mode <strong style={{ color: backgroundActive ? 'var(--color-apex-green)' : '#c45c66' }}>{backgroundActive ? 'active' : 'starting'}</strong>
+          <Bot size={14} color="var(--color-apex-signal)" style={{ verticalAlign: 'middle', marginRight: 6 }} />
+          Background mode <strong style={{ color: backgroundActive ? 'var(--color-apex-green)' : 'var(--color-apex-red)' }}>{backgroundActive ? 'active' : 'starting'}</strong>
         </div>
         <div style={{ background: 'var(--color-apex-card)', border: '1px solid rgba(90,158,174,0.15)', borderRadius: 10, padding: 11, color: 'var(--color-apex-muted)', fontSize: 11 }}>
-          <Target size={14} color="#8b7ec8" style={{ verticalAlign: 'middle', marginRight: 6 }} />
+          <Target size={14} color="var(--color-apex-purple)" style={{ verticalAlign: 'middle', marginRight: 6 }} />
           {background?.activeProjectLoops ?? 0} project improvement loops
         </div>
         <div style={{ background: 'var(--color-apex-card)', border: '1px solid rgba(90,158,174,0.15)', borderRadius: 10, padding: 11, color: 'var(--color-apex-muted)', fontSize: 11 }}>
-          <Clock3 size={14} color="#c9a84a" style={{ verticalAlign: 'middle', marginRight: 6 }} />
+          <Clock3 size={14} color="var(--color-apex-yellow)" style={{ verticalAlign: 'middle', marginRight: 6 }} />
           Next discovery {nextDiscovery ? new Date(nextDiscovery).toLocaleString() : 'is being scheduled'}
         </div>
       </div>
 
       {suggestions.length === 0 ? (
-        <div style={{ textAlign: 'center', padding: 38, color: 'var(--color-apex-muted)', background: 'var(--color-apex-card)', borderRadius: 12, border: '1px solid rgba(255,255,255,0.06)' }}>
+        <div style={{ textAlign: 'center', padding: 38, color: 'var(--color-apex-muted)', background: 'var(--color-apex-card)', borderRadius: 12, border: '1px solid rgba(28, 26, 23, 0.116)' }}>
           <Sparkles size={36} style={{ margin: '0 auto 10px', display: 'block', opacity: 0.5 }} />
           <div style={{ fontSize: 13, fontWeight: 700 }}>Building the next opportunity set</div>
           <div style={{ fontSize: 11, marginTop: 4 }}>Discovery continues on schedule even while the dashboard is closed.</div>

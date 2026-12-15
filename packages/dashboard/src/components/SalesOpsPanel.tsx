@@ -35,7 +35,7 @@ function Metric({
       style={{
         padding: '14px 16px',
         borderRadius: 8,
-        background: 'rgba(0,0,0,0.2)',
+        background: '#ffffff',
         border: '1px solid var(--color-apex-line)',
         display: 'flex',
         flexDirection: 'column',
@@ -63,7 +63,7 @@ function Metric({
 function SectionTitle({ icon, title, hint }: { icon: React.ReactNode; title: string; hint?: string }) {
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14, minWidth: 0 }}>
-      <span style={{ color: 'var(--color-apex-brass)', display: 'flex' }}>{icon}</span>
+      <span style={{ color: 'var(--color-apex-brass-ink)', display: 'flex' }}>{icon}</span>
       <div>
         <div className="apex-display" style={{ fontSize: 15, color: 'var(--color-apex-text)' }}>
           {title}
@@ -82,7 +82,7 @@ const inputStyle: React.CSSProperties = {
   maxWidth: '100%',
   padding: '9px 11px',
   borderRadius: 6,
-  background: 'rgba(0,0,0,0.28)',
+  background: '#ffffff',
   border: '1px solid var(--color-apex-line)',
   color: 'var(--color-apex-text)',
   fontFamily: 'var(--font-sans)',
@@ -186,7 +186,7 @@ export function UpcomingAppointments() {
               style={{
                 padding: '12px 14px',
                 borderRadius: 8,
-                background: 'rgba(0,0,0,0.2)',
+                background: '#ffffff',
                 border: '1px solid var(--color-apex-line)',
                 display: 'flex',
                 flexDirection: 'column',
@@ -195,7 +195,7 @@ export function UpcomingAppointments() {
               }}
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-                <span className="apex-display" style={{ fontSize: 15, color: 'var(--color-apex-brass)' }}>
+                <span className="apex-display" style={{ fontSize: 15, color: 'var(--color-apex-brass-ink)' }}>
                   {a.appointmentAt
                     ? formatAppointment(a.appointmentAt)
                     : `${a.appointmentDateRaw ?? '?'} ${a.appointmentTimeRaw ?? ''} ${a.appointmentTimezoneRaw ?? ''} (unparsed — confirm manually)`}
@@ -318,7 +318,7 @@ export function CostAndMonitoring({ data }: { data: SalesOpsOverview }) {
                   color: 'var(--color-apex-muted)',
                   padding: '3px 8px',
                   borderRadius: 4,
-                  background: 'rgba(0,0,0,0.25)',
+                  background: '#ffffff',
                   border: '1px solid var(--color-apex-line)',
                 }}
               >

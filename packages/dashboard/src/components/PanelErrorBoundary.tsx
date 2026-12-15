@@ -54,8 +54,8 @@ export class PanelErrorBoundary extends Component<Props, State> {
         }}
       >
         <div className="apex-toolbar" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <AlertOctagon size={16} color="#ef4444" />
-          <span style={{ fontSize: 14, fontWeight: 600, color: '#f1f5f9' }}>
+          <AlertOctagon size={16} color="var(--color-apex-red)" />
+          <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--color-apex-text)' }}>
             {this.props.name} failed to render
           </span>
           <div style={{ flex: 1, minWidth: 0 }} />
@@ -67,7 +67,7 @@ export class PanelErrorBoundary extends Component<Props, State> {
             <Copy size={13} /> Copy error
           </button>
         </div>
-        <div style={{ fontSize: 12, color: '#fca5a5', marginTop: 8, overflowWrap: 'anywhere' }}>
+        <div style={{ fontSize: 12, color: 'var(--color-apex-red)', marginTop: 8, overflowWrap: 'anywhere' }}>
           {error.message}
         </div>
         <button
@@ -84,7 +84,7 @@ export class PanelErrorBoundary extends Component<Props, State> {
               marginTop: 10,
               fontSize: 10,
               lineHeight: 1.5,
-              color: '#94a3b8',
+              color: 'var(--color-apex-muted)',
               whiteSpace: 'pre-wrap',
               overflowWrap: 'anywhere',
               maxHeight: 220,

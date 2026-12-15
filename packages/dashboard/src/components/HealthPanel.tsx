@@ -22,9 +22,9 @@ import {
 // ─── Health Panel ─────────────────────────────────────────────────────────────
 
 const STATUS_COLORS = {
-  healthy: { bg: 'rgba(34, 197, 94, 0.15)', border: 'rgba(34, 197, 94, 0.4)', text: '#22c55e', dot: '#22c55e' },
-  degraded: { bg: 'rgba(234, 179, 8, 0.15)', border: 'rgba(234, 179, 8, 0.4)', text: '#eab308', dot: '#eab308' },
-  critical: { bg: 'rgba(239, 68, 68, 0.15)', border: 'rgba(239, 68, 68, 0.4)', text: '#ef4444', dot: '#ef4444' },
+  healthy: { bg: 'rgba(34, 197, 94, 0.15)', border: 'rgba(34, 197, 94, 0.4)', text: '#2f7a45', dot: '#2f7a45' },
+  degraded: { bg: 'rgba(234, 179, 8, 0.15)', border: 'rgba(234, 179, 8, 0.4)', text: '#7d6218', dot: '#7d6218' },
+  critical: { bg: 'rgba(239, 68, 68, 0.15)', border: 'rgba(239, 68, 68, 0.4)', text: '#b91c1c', dot: '#b91c1c' },
 } as const;
 
 const COMPONENT_ICONS: Record<string, React.ReactNode> = {
@@ -93,18 +93,18 @@ function ComponentCard({ name, check }: { name: string; check: ComponentCheck })
         <span style={{ color: colors.text, opacity: 0.8 }}>
           {COMPONENT_ICONS[name] ?? <Activity size={18} />}
         </span>
-        <span style={{ fontWeight: 600, color: '#e2e8f0', fontSize: 14 }}>
+        <span style={{ fontWeight: 600, color: 'var(--color-apex-text)', fontSize: 14 }}>
           {COMPONENT_LABELS[name] ?? name}
         </span>
         <span style={{ marginLeft: 'auto' }}>
           <StatusDot status={check.status} />
         </span>
       </div>
-      <div style={{ fontSize: 12, color: '#94a3b8', lineHeight: 1.4 }}>
+      <div style={{ fontSize: 12, color: 'var(--color-apex-muted)', lineHeight: 1.4 }}>
         {check.detail}
       </div>
       {check.ms !== undefined && (
-        <div style={{ fontSize: 11, color: '#64748b' }}>
+        <div style={{ fontSize: 11, color: 'var(--color-apex-muted)' }}>
           {check.ms}ms
         </div>
       )}
@@ -131,8 +131,8 @@ function AlertCard({ alert, onAcknowledge }: { alert: HealthAlert; onAcknowledge
     >
       <AlertTriangle size={16} color={colors.text} />
       <div style={{ flex: 1 }}>
-        <div style={{ fontSize: 13, fontWeight: 500, color: '#e2e8f0' }}>{alert.message}</div>
-        <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 2 }}>
+        <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--color-apex-text)' }}>{alert.message}</div>
+        <div style={{ fontSize: 11, color: 'var(--color-apex-muted)', marginTop: 2 }}>
           {alert.component} · {new Date(alert.firedAt).toLocaleTimeString()}
         </div>
       </div>
@@ -142,9 +142,9 @@ function AlertCard({ alert, onAcknowledge }: { alert: HealthAlert; onAcknowledge
           style={{
             padding: '4px 10px',
             borderRadius: 6,
-            background: 'rgba(255,255,255,0.08)',
-            border: '1px solid rgba(255,255,255,0.15)',
-            color: '#e2e8f0',
+            background: 'rgba(28, 26, 23, 0.148)',
+            border: '1px solid rgba(28, 26, 23, 0.22)',
+            color: 'var(--color-apex-text)',
             fontSize: 11,
             cursor: 'pointer',
             display: 'flex',
@@ -155,7 +155,7 @@ function AlertCard({ alert, onAcknowledge }: { alert: HealthAlert; onAcknowledge
           <BellOff size={12} /> ACK
         </button>
       ) : (
-        <span style={{ fontSize: 11, color: '#64748b' }}>
+        <span style={{ fontSize: 11, color: 'var(--color-apex-muted)' }}>
           <CheckCircle2 size={12} style={{ verticalAlign: 'middle' }} /> Ack'd
         </span>
       )}
@@ -207,7 +207,7 @@ export function HealthPanel() {
         initial={{ opacity: 0, y: -10 }}
         animate={{ opacity: 1, y: 0 }}
         style={{
-          background: `linear-gradient(135deg, ${overallColors.bg}, rgba(15, 23, 42, 0.5))`,
+          background: `linear-gradient(135deg, ${overallColors.bg}, var(--color-apex-surface))`,
           border: `1px solid ${overallColors.border}`,
           borderRadius: 16,
           padding: '24px 32px',
@@ -227,10 +227,10 @@ export function HealthPanel() {
           )}
         </div>
         <div>
-          <h2 style={{ margin: 0, fontSize: 22, fontWeight: 700, color: '#f1f5f9' }}>
+          <h2 style={{ margin: 0, fontSize: 22, fontWeight: 700, color: 'var(--color-apex-text)' }}>
             System {overall.charAt(0).toUpperCase() + overall.slice(1)}
           </h2>
-          <p style={{ margin: '4px 0 0', fontSize: 13, color: '#94a3b8' }}>
+          <p style={{ margin: '4px 0 0', fontSize: 13, color: 'var(--color-apex-muted)' }}>
             {Object.keys(checks).length} components monitored ·{' '}
             {report?.timestamp ? new Date(report.timestamp).toLocaleTimeString() : '...'} ·{' '}
             {summary.total > 0 ? (
@@ -247,9 +247,9 @@ export function HealthPanel() {
             marginLeft: 'auto',
             padding: '8px 16px',
             borderRadius: 8,
-            background: 'rgba(255,255,255,0.06)',
-            border: '1px solid rgba(255,255,255,0.12)',
-            color: '#e2e8f0',
+            background: 'rgba(28, 26, 23, 0.116)',
+            border: '1px solid rgba(28, 26, 23, 0.212)',
+            color: 'var(--color-apex-text)',
             fontSize: 13,
             cursor: 'pointer',
             display: 'flex',
@@ -263,7 +263,7 @@ export function HealthPanel() {
       </motion.div>
 
       {/* Component Grid */}
-      <h3 style={{ fontSize: 15, fontWeight: 600, color: '#cbd5e1', marginBottom: 12, display: 'flex', alignItems: 'center', gap: 8 }}>
+      <h3 style={{ fontSize: 15, fontWeight: 600, color: 'var(--color-apex-text)', marginBottom: 12, display: 'flex', alignItems: 'center', gap: 8 }}>
         <Activity size={16} /> Component Status
       </h3>
       <div style={{
@@ -278,7 +278,7 @@ export function HealthPanel() {
       </div>
 
       {/* Active Alerts */}
-      <h3 style={{ fontSize: 15, fontWeight: 600, color: '#cbd5e1', marginBottom: 12, display: 'flex', alignItems: 'center', gap: 8 }}>
+      <h3 style={{ fontSize: 15, fontWeight: 600, color: 'var(--color-apex-text)', marginBottom: 12, display: 'flex', alignItems: 'center', gap: 8 }}>
         <Bell size={16} /> Active Alerts
         {summary.total > 0 && (
           <span style={{
@@ -298,11 +298,11 @@ export function HealthPanel() {
         <div style={{
           padding: 20,
           textAlign: 'center',
-          color: '#64748b',
+          color: 'var(--color-apex-muted)',
           fontSize: 13,
-          background: 'rgba(255,255,255,0.02)',
+          background: 'rgba(28, 26, 23, 0.052)',
           borderRadius: 12,
-          border: '1px solid rgba(255,255,255,0.06)',
+          border: '1px solid rgba(28, 26, 23, 0.116)',
         }}>
           <CheckCircle2 size={20} style={{ marginBottom: 8, display: 'block', margin: '0 auto 8px' }} />
           No active alerts — all systems nominal

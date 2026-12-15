@@ -111,15 +111,15 @@ export function LearningPanel() {
               margin: 0,
               fontSize: 22,
               fontWeight: 700,
-              color: '#f1f5f9',
+              color: 'var(--color-apex-text)',
               display: 'flex',
               alignItems: 'center',
               gap: 10,
             }}
           >
-            <Brain size={24} color="#5a9eae" /> Learning & Adaptation System
+            <Brain size={24} color="var(--color-apex-signal)" /> Learning & Adaptation System
           </h2>
-          <p style={{ margin: '4px 0 0', fontSize: 13, color: '#94a3b8' }}>
+          <p style={{ margin: '4px 0 0', fontSize: 13, color: 'var(--color-apex-muted)' }}>
             Continuous performance tracking, automated pattern recognition, and approval-gated strategy optimization
           </p>
         </div>
@@ -131,7 +131,7 @@ export function LearningPanel() {
             borderRadius: 8,
             background: 'linear-gradient(135deg, rgba(90,158,174,0.2), rgba(59,130,246,0.2))',
             border: '1px solid rgba(90,158,174,0.4)',
-            color: '#5a9eae',
+            color: 'var(--color-apex-signal)',
             fontSize: 13,
             fontWeight: 600,
             cursor: 'pointer',
@@ -155,49 +155,49 @@ export function LearningPanel() {
         }}
       >
         <div className="glass-card" style={{ padding: '20px 24px', borderRadius: 12 }}>
-          <div style={{ fontSize: 12, color: '#94a3b8', display: 'flex', alignItems: 'center', gap: 6 }}>
-            <TrendingUp size={14} color="#22c55e" /> Success Rate
+          <div style={{ fontSize: 12, color: 'var(--color-apex-muted)', display: 'flex', alignItems: 'center', gap: 6 }}>
+            <TrendingUp size={14} color="var(--color-apex-green)" /> Success Rate
           </div>
-          <div style={{ fontSize: 28, fontWeight: 700, color: '#f8fafc', marginTop: 8 }}>
+          <div style={{ fontSize: 28, fontWeight: 700, color: 'var(--color-apex-text)', marginTop: 8 }}>
             {successRate.toFixed(1)}%
           </div>
-          <div style={{ fontSize: 11, color: '#64748b', marginTop: 4 }}>
+          <div style={{ fontSize: 11, color: 'var(--color-apex-muted)', marginTop: 4 }}>
             {successCount} / {totalTasks} tasks completed successfully
           </div>
         </div>
 
         <div className="glass-card" style={{ padding: '20px 24px', borderRadius: 12 }}>
-          <div style={{ fontSize: 12, color: '#94a3b8', display: 'flex', alignItems: 'center', gap: 6 }}>
-            <Clock size={14} color="#3b82f6" /> Avg Execution Time
+          <div style={{ fontSize: 12, color: 'var(--color-apex-muted)', display: 'flex', alignItems: 'center', gap: 6 }}>
+            <Clock size={14} color="#1d4ed8" /> Avg Execution Time
           </div>
-          <div style={{ fontSize: 28, fontWeight: 700, color: '#f8fafc', marginTop: 8 }}>
+          <div style={{ fontSize: 28, fontWeight: 700, color: 'var(--color-apex-text)', marginTop: 8 }}>
             {(avgDurationMs / 1000).toFixed(1)}s
           </div>
-          <div style={{ fontSize: 11, color: '#64748b', marginTop: 4 }}>
+          <div style={{ fontSize: 11, color: 'var(--color-apex-muted)', marginTop: 4 }}>
             Across {totalTasks} tracked task outcomes
           </div>
         </div>
 
         <div className="glass-card" style={{ padding: '20px 24px', borderRadius: 12 }}>
-          <div style={{ fontSize: 12, color: '#94a3b8', display: 'flex', alignItems: 'center', gap: 6 }}>
-            <Lightbulb size={14} color="#eab308" /> Active Insights
+          <div style={{ fontSize: 12, color: 'var(--color-apex-muted)', display: 'flex', alignItems: 'center', gap: 6 }}>
+            <Lightbulb size={14} color="var(--color-apex-yellow)" /> Active Insights
           </div>
-          <div style={{ fontSize: 28, fontWeight: 700, color: '#f8fafc', marginTop: 8 }}>
+          <div style={{ fontSize: 28, fontWeight: 700, color: 'var(--color-apex-text)', marginTop: 8 }}>
             {insights.length}
           </div>
-          <div style={{ fontSize: 11, color: '#64748b', marginTop: 4 }}>
+          <div style={{ fontSize: 11, color: 'var(--color-apex-muted)', marginTop: 4 }}>
             Automated patterns & improvements
           </div>
         </div>
 
         <div className="glass-card" style={{ padding: '20px 24px', borderRadius: 12 }}>
-          <div style={{ fontSize: 12, color: '#94a3b8', display: 'flex', alignItems: 'center', gap: 6 }}>
-            <Zap size={14} color="#a855f7" /> Strategy Queue
+          <div style={{ fontSize: 12, color: 'var(--color-apex-muted)', display: 'flex', alignItems: 'center', gap: 6 }}>
+            <Zap size={14} color="var(--color-apex-purple)" /> Strategy Queue
           </div>
-          <div style={{ fontSize: 28, fontWeight: 700, color: '#f8fafc', marginTop: 8 }}>
+          <div style={{ fontSize: 28, fontWeight: 700, color: 'var(--color-apex-text)', marginTop: 8 }}>
             {recommendationPage?.pagination.total ?? 0}
           </div>
-          <div style={{ fontSize: 11, color: '#64748b', marginTop: 4 }}>
+          <div style={{ fontSize: 11, color: 'var(--color-apex-muted)', marginTop: 4 }}>
             Pending human approval
           </div>
         </div>
@@ -207,11 +207,11 @@ export function LearningPanel() {
       <div className="apex-grid-collapse" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 24 }}>
         {/* Learning Insights Feed */}
         <div>
-          <h3 style={{ fontSize: 15, fontWeight: 600, color: '#cbd5e1', marginBottom: 16, display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Lightbulb size={16} color="#eab308" /> Learning Insights Feed
+          <h3 style={{ fontSize: 15, fontWeight: 600, color: 'var(--color-apex-text)', marginBottom: 16, display: 'flex', alignItems: 'center', gap: 8 }}>
+            <Lightbulb size={16} color="var(--color-apex-yellow)" /> Learning Insights Feed
           </h3>
           {insights.length === 0 ? (
-            <div style={{ padding: 24, textAlign: 'center', color: '#64748b', background: 'rgba(255,255,255,0.02)', borderRadius: 12, border: '1px solid rgba(255,255,255,0.06)' }}>
+            <div style={{ padding: 24, textAlign: 'center', color: 'var(--color-apex-muted)', background: 'rgba(28, 26, 23, 0.052)', borderRadius: 12, border: '1px solid rgba(28, 26, 23, 0.116)' }}>
               No insights generated yet. Execute more tasks or click "Run Pattern Analysis" above.
             </div>
           ) : (
@@ -222,26 +222,26 @@ export function LearningPanel() {
                   initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
                   style={{
-                    background: 'rgba(15,23,42,0.6)',
-                    border: '1px solid rgba(255,255,255,0.08)',
+                    background: 'var(--color-apex-surface)',
+                    border: '1px solid rgba(28, 26, 23, 0.148)',
                     borderRadius: 12,
                     padding: '16px 20px',
                   }}
                 >
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
-                    <span style={{ fontSize: 14, fontWeight: 600, color: '#f1f5f9' }}>{insight.title}</span>
+                    <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--color-apex-text)' }}>{insight.title}</span>
                     <span style={{
                       padding: '2px 8px',
                       borderRadius: 10,
                       fontSize: 10,
                       fontWeight: 700,
                       background: insight.insightType === 'warning' ? 'rgba(239,68,68,0.2)' : 'rgba(34,197,94,0.2)',
-                      color: insight.insightType === 'warning' ? '#ef4444' : '#22c55e',
+                      color: insight.insightType === 'warning' ? 'var(--color-apex-red)' : 'var(--color-apex-green)',
                     }}>
                       {(insight.confidence * 100).toFixed(0)}% confidence
                     </span>
                   </div>
-                  <p style={{ margin: 0, fontSize: 12, color: '#94a3b8', lineHeight: 1.4 }}>{insight.description}</p>
+                  <p style={{ margin: 0, fontSize: 12, color: 'var(--color-apex-muted)', lineHeight: 1.4 }}>{insight.description}</p>
                 </motion.div>
               ))}
             </div>
@@ -251,8 +251,8 @@ export function LearningPanel() {
         {/* Strategy Recommendations Queue */}
         <div>
           <div className="apex-toolbar" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginBottom: 16, flexWrap: 'wrap' }}>
-            <h3 style={{ fontSize: 15, fontWeight: 600, color: '#cbd5e1', margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
-              <Zap size={16} color="#a855f7" /> Strategy Recommendations (Approval Gated)
+            <h3 style={{ fontSize: 15, fontWeight: 600, color: 'var(--color-apex-text)', margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
+              <Zap size={16} color="var(--color-apex-purple)" /> Strategy Recommendations (Approval Gated)
             </h3>
             <input
               className="apex-input"
@@ -263,7 +263,7 @@ export function LearningPanel() {
             />
           </div>
           {recommendations.length === 0 ? (
-            <div style={{ padding: 24, textAlign: 'center', color: '#64748b', background: 'rgba(255,255,255,0.02)', borderRadius: 12, border: '1px solid rgba(255,255,255,0.06)' }}>
+            <div style={{ padding: 24, textAlign: 'center', color: 'var(--color-apex-muted)', background: 'rgba(28, 26, 23, 0.052)', borderRadius: 12, border: '1px solid rgba(28, 26, 23, 0.116)' }}>
               No pending strategy recommendations.
             </div>
           ) : (
@@ -274,18 +274,18 @@ export function LearningPanel() {
                   initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
                   style={{
-                    background: 'rgba(15,23,42,0.6)',
+                    background: 'var(--color-apex-surface)',
                     border: '1px solid rgba(168,85,247,0.3)',
                     borderRadius: 12,
                     padding: '16px 20px',
                   }}
                 >
                   <div className="apex-toolbar" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
-                    <span style={{ fontSize: 14, fontWeight: 600, color: '#f1f5f9' }}>{rec.title}</span>
-                    <span style={{ fontSize: 11, color: '#a855f7', fontWeight: 600 }}>{rec.status.toUpperCase()}</span>
+                    <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--color-apex-text)' }}>{rec.title}</span>
+                    <span style={{ fontSize: 11, color: 'var(--color-apex-purple)', fontWeight: 600 }}>{rec.status.toUpperCase()}</span>
                   </div>
-                  <p style={{ margin: '4px 0 8px', fontSize: 12, color: '#94a3b8', lineHeight: 1.4 }}>{rec.text}</p>
-                  <div style={{ fontSize: 11, color: '#22c55e', fontStyle: 'italic', marginBottom: 12 }}>
+                  <p style={{ margin: '4px 0 8px', fontSize: 12, color: 'var(--color-apex-muted)', lineHeight: 1.4 }}>{rec.text}</p>
+                  <div style={{ fontSize: 11, color: 'var(--color-apex-green)', fontStyle: 'italic', marginBottom: 12 }}>
                     Impact: {rec.expectedImpact}
                   </div>
                   {rec.status === 'pending' && (
@@ -297,7 +297,7 @@ export function LearningPanel() {
                           borderRadius: 6,
                           background: 'rgba(34,197,94,0.2)',
                           border: '1px solid rgba(34,197,94,0.4)',
-                          color: '#22c55e',
+                          color: 'var(--color-apex-green)',
                           fontSize: 12,
                           fontWeight: 600,
                           cursor: 'pointer',
@@ -315,7 +315,7 @@ export function LearningPanel() {
                           borderRadius: 6,
                           background: 'rgba(239,68,68,0.2)',
                           border: '1px solid rgba(239,68,68,0.4)',
-                          color: '#ef4444',
+                          color: 'var(--color-apex-red)',
                           fontSize: 12,
                           fontWeight: 600,
                           cursor: 'pointer',
@@ -333,7 +333,7 @@ export function LearningPanel() {
                           borderRadius: 6,
                           background: 'rgba(168,85,247,0.2)',
                           border: '1px solid rgba(168,85,247,0.4)',
-                          color: '#a855f7',
+                          color: 'var(--color-apex-purple)',
                           fontSize: 12,
                           fontWeight: 600,
                           cursor: 'pointer',
@@ -346,7 +346,7 @@ export function LearningPanel() {
                       </button>
                     </div>
                   )}
-                  {rec.duplicateCount > 0 && <div style={{ fontSize: 11, color: '#64748b' }}>{rec.duplicateCount} duplicate audit record(s)</div>}
+                  {rec.duplicateCount > 0 && <div style={{ fontSize: 11, color: 'var(--color-apex-muted)' }}>{rec.duplicateCount} duplicate audit record(s)</div>}
                 </motion.div>
               ))}
             </div>
@@ -354,7 +354,7 @@ export function LearningPanel() {
           {(recommendationPage?.pagination.totalPages ?? 1) > 1 && (
             <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 10, marginTop: 12 }}>
               <button className="apex-button" disabled={pendingPage <= 1} onClick={() => setPendingPage((page) => page - 1)}>Previous</button>
-              <span style={{ color: '#94a3b8', padding: 8 }}>Page {pendingPage} of {recommendationPage?.pagination.totalPages || 1}</span>
+              <span style={{ color: 'var(--color-apex-muted)', padding: 8 }}>Page {pendingPage} of {recommendationPage?.pagination.totalPages || 1}</span>
               <button className="apex-button" disabled={pendingPage >= (recommendationPage?.pagination.totalPages || 1)} onClick={() => setPendingPage((page) => page + 1)}>Next</button>
             </div>
           )}
@@ -363,7 +363,7 @@ export function LearningPanel() {
 
       <section style={{ marginTop: 28 }}>
         <div className="apex-toolbar" style={{ display: 'flex', justifyContent: 'space-between', gap: 12, marginBottom: 12 }}>
-          <h3 style={{ margin: 0, fontSize: 15, color: '#cbd5e1' }}>Strategy History</h3>
+          <h3 style={{ margin: 0, fontSize: 15, color: 'var(--color-apex-text)' }}>Strategy History</h3>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <select className="apex-input" value={historyStatus} onChange={(event) => { setHistoryStatus(event.target.value); setHistoryPage(1); }}>
               <option value="approved,applied,rejected,superseded">All history</option>
@@ -375,7 +375,7 @@ export function LearningPanel() {
           </div>
         </div>
         {cleanupPreview && (
-          <div className="glass-card" style={{ padding: 14, marginBottom: 12, color: '#cbd5e1', fontSize: 12 }}>
+          <div className="glass-card" style={{ padding: 14, marginBottom: 12, color: 'var(--color-apex-text)', fontSize: 12 }}>
             Examined {cleanupPreview.totalRowsExamined}; {cleanupPreview.semanticGroupsFound} groups; pending {cleanupPreview.pendingCountBefore} → {cleanupPreview.pendingCountAfter}; {cleanupPreview.unsafeConcurrencyItemsRejected} unsafe concurrency item(s).
             {cleanupPreview.dryRun && (
               <button className="apex-button" style={{ marginLeft: 12 }} onClick={() => { if (window.confirm('Supersede the duplicate queue records shown in this dry run? Audit rows will be preserved.')) cleanupMutation.mutate(true); }}>Confirm cleanup</button>
@@ -386,15 +386,15 @@ export function LearningPanel() {
           {(historyPageData?.items ?? []).map((rec) => (
             <div key={rec.id} className="glass-card" style={{ padding: 14 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}><strong>{rec.title}</strong><span>{rec.status.toUpperCase()}</span></div>
-              <div style={{ fontSize: 12, color: '#94a3b8' }}>{rec.expectedImpact}</div>
-              <div style={{ fontSize: 11, color: '#64748b' }}>{rec.duplicateCount} duplicate/superseded record(s) · observed {rec.occurrences} time(s)</div>
+              <div style={{ fontSize: 12, color: 'var(--color-apex-muted)' }}>{rec.expectedImpact}</div>
+              <div style={{ fontSize: 11, color: 'var(--color-apex-muted)' }}>{rec.duplicateCount} duplicate/superseded record(s) · observed {rec.occurrences} time(s)</div>
               {rec.status === 'approved' && <button className="apex-button" onClick={() => applyMutation.mutate(rec.id)}><Rocket size={14} /> Apply</button>}
             </div>
           ))}
         </div>
         <div style={{ display: 'flex', justifyContent: 'center', gap: 10, marginTop: 12 }}>
           <button className="apex-button" disabled={historyPage <= 1} onClick={() => setHistoryPage((page) => page - 1)}>Previous</button>
-          <span style={{ color: '#94a3b8', padding: 8 }}>Page {historyPage} of {historyPageData?.pagination.totalPages || 1}</span>
+          <span style={{ color: 'var(--color-apex-muted)', padding: 8 }}>Page {historyPage} of {historyPageData?.pagination.totalPages || 1}</span>
           <button className="apex-button" disabled={historyPage >= (historyPageData?.pagination.totalPages || 1)} onClick={() => setHistoryPage((page) => page + 1)}>Next</button>
         </div>
       </section>

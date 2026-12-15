@@ -180,8 +180,8 @@ export function WebinarDirector() {
         )}
 
         {publicUrl && (
-          <div className="webinar-room-link" style={{ marginTop: 16, padding: isMobile ? 10 : 12, borderRadius: 7, background: 'rgba(0,0,0,0.2)', display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-            <Radio size={15} color="var(--color-apex-brass)" />
+          <div className="webinar-room-link" style={{ marginTop: 16, padding: isMobile ? 10 : 12, borderRadius: 7, background: '#ffffff', display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+            <Radio size={15} color="var(--color-apex-brass-ink)" />
             <code style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--color-apex-muted)', fontSize: 11 }}>{publicUrl}</code>
             <button className="apex-icon-btn" onClick={() => void copyRoom()} style={iconButton} title="Copy attendee link"><Copy size={15} /></button>
             <button className="apex-icon-btn" onClick={() => window.open(publicUrl, '_blank', 'noopener,noreferrer')} style={iconButton} title="Open attendee room"><ExternalLink size={15} /></button>
@@ -321,7 +321,7 @@ export function WebinarDirector() {
                   {segments[segmentIndex].narration}
                 </div>
                 {segments[segmentIndex].demoCue && (
-                  <div style={{ marginTop: 14, padding: 11, borderRadius: 7, background: 'var(--color-apex-brass-soft)', color: 'var(--color-apex-brass)', fontSize: 12 }}>
+                  <div style={{ marginTop: 14, padding: 11, borderRadius: 7, background: 'var(--color-apex-brass-soft)', color: 'var(--color-apex-brass-ink)', fontSize: 12 }}>
                     Demo cue: {segments[segmentIndex].demoCue}
                   </div>
                 )}
@@ -367,7 +367,7 @@ export function WebinarDirector() {
               isMobile ? (
                 <div className="webinar-attendee-cards" style={{ display: 'grid', gap: 8 }}>
                   {dashboard.attendees.slice(0, 20).map((a) => (
-                    <div key={a.id} style={{ padding: 11, border: '1px solid var(--color-apex-line)', borderRadius: 7, background: 'rgba(0,0,0,0.14)', minWidth: 0 }}>
+                    <div key={a.id} style={{ padding: 11, border: '1px solid var(--color-apex-line)', borderRadius: 7, background: '#ffffff', minWidth: 0 }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'flex-start' }}>
                         <div style={{ minWidth: 0 }}>
                           <strong style={{ display: 'block', overflowWrap: 'anywhere' }}>{a.name}</strong>
@@ -447,7 +447,7 @@ export function WebinarDirector() {
                     border: 0,
                     borderLeft: active ? '3px solid var(--color-apex-brass)' : '3px solid transparent',
                     background: active ? 'var(--color-apex-brass-soft)' : 'transparent',
-                    color: active ? 'var(--color-apex-brass)' : 'var(--color-apex-muted)',
+                    color: active ? 'var(--color-apex-brass-ink)' : 'var(--color-apex-muted)',
                     borderRadius: 5,
                     padding: '9px 10px',
                     cursor: 'pointer',
@@ -475,7 +475,7 @@ function formatClock(seconds: number): string {
 
 function MiniMetric({ label, value }: { label: string; value: string }) {
   return (
-    <div style={{ padding: 9, border: '1px solid var(--color-apex-line)', borderRadius: 6, background: 'rgba(0,0,0,0.14)' }}>
+    <div style={{ padding: 9, border: '1px solid var(--color-apex-line)', borderRadius: 6, background: '#ffffff' }}>
       <div style={{ color: 'var(--color-apex-muted)', fontFamily: 'var(--font-mono)', fontSize: 8, textTransform: 'uppercase', letterSpacing: '0.07em' }}>{label}</div>
       <div style={{ marginTop: 4, color: 'var(--color-apex-text)', fontFamily: 'var(--font-mono)', fontSize: 13 }}>{value}</div>
     </div>
@@ -484,7 +484,7 @@ function MiniMetric({ label, value }: { label: string; value: string }) {
 
 function Metric({ label, value }: { label: string; value: number }) {
   return (
-    <div style={{ padding: 12, border: '1px solid var(--color-apex-line)', borderRadius: 7, background: 'rgba(0,0,0,0.14)' }}>
+    <div style={{ padding: 12, border: '1px solid var(--color-apex-line)', borderRadius: 7, background: '#ffffff' }}>
       <div style={{ fontFamily: 'var(--font-mono)', fontSize: 9, textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--color-apex-muted)' }}>{label}</div>
       <div className="apex-display" style={{ fontSize: 24, marginTop: 5, color: 'var(--color-apex-text)' }}>{value}</div>
     </div>
@@ -506,7 +506,7 @@ const primaryButton: React.CSSProperties = {
 
 const secondaryButton: React.CSSProperties = {
   border: '1px solid var(--color-apex-line)',
-  background: 'rgba(255,255,255,0.03)',
+  background: 'rgba(28, 26, 23, 0.068)',
   color: 'var(--color-apex-text)',
   borderRadius: 6,
   padding: '9px 12px',
@@ -530,7 +530,7 @@ const dangerButton: React.CSSProperties = {
 
 const iconButton: React.CSSProperties = {
   border: '1px solid var(--color-apex-line)',
-  background: 'rgba(255,255,255,0.03)',
+  background: 'rgba(28, 26, 23, 0.068)',
   color: 'var(--color-apex-muted)',
   borderRadius: 6,
   width: 34,

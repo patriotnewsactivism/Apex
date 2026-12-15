@@ -6,12 +6,12 @@ import { useApexEvent } from '../hooks/useWebSocket.js';
 import type { Task } from '../lib/api.js';
 
 const STATUS_COLUMNS = [
-  { key: 'pending', label: 'Pending', color: '#64748b' },
-  { key: 'in_progress', label: 'In Progress', color: '#5a9eae' },
-  { key: 'awaiting_approval', label: 'Needs Approval', color: '#c9a84a' },
-  { key: 'blocked', label: 'Blocked', color: '#c4894a' },
-  { key: 'done', label: 'Done', color: '#6a9f78' },
-  { key: 'failed', label: 'Failed', color: '#c45c66' },
+  { key: 'pending', label: 'Pending', color: 'var(--color-apex-muted)' },
+  { key: 'in_progress', label: 'In Progress', color: 'var(--color-apex-signal)' },
+  { key: 'awaiting_approval', label: 'Needs Approval', color: 'var(--color-apex-yellow)' },
+  { key: 'blocked', label: 'Blocked', color: 'var(--color-apex-orange)' },
+  { key: 'done', label: 'Done', color: 'var(--color-apex-green)' },
+  { key: 'failed', label: 'Failed', color: 'var(--color-apex-red)' },
 ];
 
 function TaskCard({ task }: { task: Task }) {
@@ -33,7 +33,7 @@ function TaskCard({ task }: { task: Task }) {
         <div
           style={{
             fontSize: 10,
-            color: '#5a9eae',
+            color: 'var(--color-apex-signal)',
             fontFamily: 'var(--font-mono)',
             opacity: 0.7,
             marginBottom: 6,
@@ -49,7 +49,7 @@ function TaskCard({ task }: { task: Task }) {
             padding: '2px 6px',
             borderRadius: 4,
             background: 'rgba(90,158,174,0.1)',
-            color: '#5a9eae',
+            color: 'var(--color-apex-signal)',
             fontFamily: 'var(--font-mono)',
           }}
         >
@@ -60,7 +60,7 @@ function TaskCard({ task }: { task: Task }) {
             fontSize: 9,
             padding: '2px 6px',
             borderRadius: 4,
-            background: 'rgba(255,255,255,0.05)',
+            background: 'rgba(28, 26, 23, 0.1)',
             color: 'var(--color-apex-muted)',
           }}
         >
@@ -71,7 +71,7 @@ function TaskCard({ task }: { task: Task }) {
         <motion.div
           initial={{ opacity: 0, height: 0 }}
           animate={{ opacity: 1, height: 'auto' }}
-          style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid rgba(255,255,255,0.06)' }}
+          style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid rgba(28, 26, 23, 0.116)' }}
         >
           <div style={{ fontSize: 11, color: 'var(--color-apex-muted)', lineHeight: 1.6 }}>
             {task.description.slice(0, 300)}
@@ -82,12 +82,12 @@ function TaskCard({ task }: { task: Task }) {
               style={{
                 marginTop: 8,
                 fontSize: 11,
-                color: '#6a9f78',
+                color: 'var(--color-apex-green)',
                 fontFamily: 'var(--font-mono)',
                 background: 'rgba(106,159,120,0.05)',
                 padding: '8px 10px',
                 borderRadius: 6,
-                borderLeft: '2px solid #6a9f78',
+                borderLeft: '2px solid #3d7550',
               }}
             >
               {task.result.slice(0, 200)}
@@ -98,12 +98,12 @@ function TaskCard({ task }: { task: Task }) {
               style={{
                 marginTop: 8,
                 fontSize: 11,
-                color: '#c45c66',
+                color: 'var(--color-apex-red)',
                 fontFamily: 'var(--font-mono)',
                 background: 'rgba(196,92,102,0.05)',
                 padding: '8px 10px',
                 borderRadius: 6,
-                borderLeft: '2px solid #c45c66',
+                borderLeft: '2px solid #a23b4a',
               }}
             >
               {task.errorMessage}
@@ -149,7 +149,7 @@ export function TaskBoard() {
                 marginBottom: 10,
                 padding: '6px 10px',
                 borderRadius: 8,
-                background: 'rgba(255,255,255,0.03)',
+                background: 'rgba(28, 26, 23, 0.068)',
               }}
             >
               <span
@@ -186,7 +186,7 @@ export function TaskBoard() {
                     fontSize: 11,
                     padding: '20px 0',
                     borderRadius: 8,
-                    border: '1px dashed rgba(255,255,255,0.06)',
+                    border: '1px dashed rgba(28, 26, 23, 0.116)',
                   }}
                 >
                   Empty

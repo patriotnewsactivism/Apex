@@ -15,7 +15,7 @@ const inputStyle: React.CSSProperties = {
   maxWidth: '100%',
   padding: '9px 11px',
   borderRadius: 6,
-  background: 'rgba(0,0,0,0.28)',
+  background: '#ffffff',
   border: '1px solid var(--color-apex-line)',
   color: 'var(--color-apex-text)',
   fontFamily: 'var(--font-sans)',
@@ -43,13 +43,13 @@ const STATUS_LABEL: Record<CallBridgeStatus, string> = {
 };
 
 const STATUS_COLOR: Record<CallBridgeStatus, string> = {
-  dialing_operator: '#c9a84a',
-  dialing_customer: '#c9a84a',
-  active: '#6a9f78',
-  ai_dialing: '#c9a84a',
-  ai_joined: '#5a9eae',
-  ended: '#7d8a91',
-  failed: '#c45c66',
+  dialing_operator: '#7d6218',
+  dialing_customer: '#7d6218',
+  active: '#3d7550',
+  ai_dialing: '#7d6218',
+  ai_joined: '#2f6f7f',
+  ended: '#5f6672',
+  failed: '#a23b4a',
 };
 
 const LIVE_STATUSES: CallBridgeStatus[] = ['dialing_operator', 'dialing_customer', 'active', 'ai_dialing', 'ai_joined'];
@@ -136,7 +136,7 @@ function StartForm({ onStarted }: { onStarted: (id: string) => void }) {
   return (
     <div className="glass-card" style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 14 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-        <span style={{ color: 'var(--color-apex-brass)', display: 'flex' }}>
+        <span style={{ color: 'var(--color-apex-brass-ink)', display: 'flex' }}>
           <Users size={18} />
         </span>
         <div>
@@ -453,7 +453,7 @@ function LiveSession({ id, onEnded }: { id: string; onEnded: () => void }) {
             background: 'rgba(196,92,102,0.10)',
             border: '1px solid rgba(196,92,102,0.30)',
             fontSize: 11.5,
-            color: '#c45c66',
+            color: 'var(--color-apex-red)',
           }}
         >
           <AlertTriangle size={14} style={{ marginTop: 1, flexShrink: 0 }} />
@@ -612,7 +612,7 @@ function LiveCallMonitor({ onOpen }: { onOpen: (id: string) => void }) {
   return (
     <div className="glass-card" style={{ padding: 20 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
-        <span style={{ color: 'var(--color-apex-brass)', display: 'flex' }}>
+        <span style={{ color: 'var(--color-apex-brass-ink)', display: 'flex' }}>
           <Radio size={16} />
         </span>
         <div className="apex-display" style={{ fontSize: 15, color: 'var(--color-apex-text)' }}>
@@ -641,7 +641,7 @@ function LiveCallMonitor({ onOpen }: { onOpen: (id: string) => void }) {
               textAlign: 'left',
               padding: '8px 10px',
               borderRadius: 6,
-              background: 'rgba(0,0,0,0.22)',
+              background: '#ffffff',
               border: '1px solid var(--color-apex-line)',
               color: 'var(--color-apex-text)',
               fontSize: 11.5,
@@ -687,7 +687,7 @@ function LiveCallMonitor({ onOpen }: { onOpen: (id: string) => void }) {
         ))}
       </div>
       {joinError && (
-        <div style={{ marginTop: 8, fontSize: 11, color: '#c45c66' }}>{joinError}</div>
+        <div style={{ marginTop: 8, fontSize: 11, color: 'var(--color-apex-red)' }}>{joinError}</div>
       )}
     </div>
   );

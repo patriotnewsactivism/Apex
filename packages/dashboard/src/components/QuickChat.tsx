@@ -57,7 +57,7 @@ function PastVoiceCallRow({ session }: { session: VoiceChatSession }) {
   const failed = session.endedAt && !hasTurns;
 
   return (
-    <div style={{ borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
+    <div style={{ borderBottom: '1px solid rgba(28, 26, 23, 0.084)' }}>
       <button
         onClick={() => hasTurns && setOpen(!open)}
         disabled={!hasTurns}
@@ -87,10 +87,10 @@ function PastVoiceCallRow({ session }: { session: VoiceChatSession }) {
         <span style={{ flex: 'none', fontFamily: 'var(--font-mono)' }}>{formatVoiceCallWhen(session.startedAt)}</span>
       </button>
       {open && hasTurns && (
-        <div style={{ margin: '2px 0 8px', padding: 8, background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: 6, maxHeight: 200, overflowY: 'auto' }}>
+        <div style={{ margin: '2px 0 8px', padding: 8, background: 'rgba(28, 26, 23, 0.068)', border: '1px solid rgba(28, 26, 23, 0.148)', borderRadius: 6, maxHeight: 200, overflowY: 'auto' }}>
           {session.turns.map((t) => (
             <div key={t.id} style={{ fontSize: 11, marginBottom: 4 }}>
-              <strong style={{ color: t.role === 'user' ? 'var(--color-apex-text)' : '#5a9eae' }}>
+              <strong style={{ color: t.role === 'user' ? 'var(--color-apex-text)' : 'var(--color-apex-signal)' }}>
                 {t.role === 'user' ? 'Don: ' : 'Apex: '}
               </strong>
               <span style={{ color: 'var(--color-apex-muted)' }}>{t.text}</span>
@@ -237,13 +237,13 @@ function StatCard({
 
 function AgentPill({ agent }: { agent: Agent }) {
   const statusColors: Record<string, string> = {
-    idle: '#64748b',
-    active: '#5a9eae',
-    working: '#5a9eae',
-    thinking: '#8b7ec8',
-    error: '#c45c66',
+    idle: '#5f6672',
+    active: '#2f6f7f',
+    working: '#2f6f7f',
+    thinking: '#5f529e',
+    error: '#a23b4a',
   };
-  const c = statusColors[agent.liveStatus || agent.status] || '#64748b';
+  const c = statusColors[agent.liveStatus || agent.status] || '#5f6672';
   const isActive = agent.liveStatus === 'working' || agent.liveStatus === 'active' || agent.liveStatus === 'thinking';
 
   return (
@@ -256,8 +256,8 @@ function AgentPill({ agent }: { agent: Agent }) {
         gap: 8,
         padding: '8px 12px',
         borderRadius: 10,
-        background: isActive ? `${c}0a` : 'rgba(255,255,255,0.02)',
-        border: `1px solid ${isActive ? `${c}25` : 'rgba(255,255,255,0.05)'}`,
+        background: isActive ? `${c}0a` : 'rgba(28, 26, 23, 0.052)',
+        border: `1px solid ${isActive ? `${c}25` : 'rgba(28, 26, 23, 0.1)'}`,
         transition: 'all 0.2s',
       }}
     >
@@ -308,12 +308,12 @@ function AgentPill({ agent }: { agent: Agent }) {
 
 function LogLine({ entry }: { entry: LogEntry }) {
   const levelColors: Record<string, string> = {
-    info: '#5a9eae',
-    warn: '#c9a84a',
-    error: '#c45c66',
-    debug: '#64748b',
+    info: '#2f6f7f',
+    warn: '#7d6218',
+    error: '#a23b4a',
+    debug: '#5f6672',
   };
-  const c = levelColors[entry.level] || '#64748b';
+  const c = levelColors[entry.level] || '#5f6672';
   const time = new Date(entry.timestamp).toLocaleTimeString('en-US', {
     hour: '2-digit',
     minute: '2-digit',
@@ -330,7 +330,7 @@ function LogLine({ entry }: { entry: LogEntry }) {
         padding: '6px 0',
         fontSize: 11,
         fontFamily: 'var(--font-mono)',
-        borderBottom: '1px solid rgba(255,255,255,0.03)',
+        borderBottom: '1px solid rgba(28, 26, 23, 0.068)',
       }}
     >
       <span style={{ color: 'var(--color-apex-muted)', flexShrink: 0, fontSize: 10 }}>{time}</span>
@@ -366,22 +366,22 @@ function LogLine({ entry }: { entry: LogEntry }) {
 function GoalCard({ goal }: { goal: Goal }) {
   const statusConfig: Record<string, { color: string; icon: React.ReactNode; bg: string }> = {
     active: {
-      color: '#5a9eae',
+      color: 'var(--color-apex-signal)',
       icon: <Loader size={12} />,
       bg: 'rgba(90,158,174,0.06)',
     },
     completed: {
-      color: '#6a9f78',
+      color: 'var(--color-apex-green)',
       icon: <CheckCircle2 size={12} />,
       bg: 'rgba(106,159,120,0.06)',
     },
     paused: {
-      color: '#c9a84a',
+      color: 'var(--color-apex-yellow)',
       icon: <AlertTriangle size={12} />,
       bg: 'rgba(201,168,74,0.06)',
     },
     cancelled: {
-      color: '#c45c66',
+      color: 'var(--color-apex-red)',
       icon: <AlertTriangle size={12} />,
       bg: 'rgba(196,92,102,0.06)',
     },
@@ -451,7 +451,7 @@ function GoalCard({ goal }: { goal: Goal }) {
         <div
           style={{
             fontSize: 10,
-            color: '#6a9f78',
+            color: 'var(--color-apex-green)',
             fontFamily: 'var(--font-mono)',
             marginTop: 6,
             padding: '4px 8px',
@@ -860,7 +860,7 @@ export function ChatPanel({
               flex: 1,
               minHeight: 0,
               borderRadius: 14,
-              background: 'rgba(13,17,23,0.6)',
+              background: 'var(--color-apex-surface)',
               border: '1px solid rgba(90,158,174,0.08)',
               backdropFilter: 'blur(8px)',
               display: 'flex',
@@ -892,7 +892,7 @@ export function ChatPanel({
                   justifyContent: 'center',
                 }}
               >
-                <Sparkles size={14} color="#5a9eae" />
+                <Sparkles size={14} color="var(--color-apex-signal)" />
               </div>
               <div style={{ minWidth: 0 }}>
                 <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--color-apex-text)' }}>
@@ -920,7 +920,7 @@ export function ChatPanel({
                       borderRadius: 999,
                       border: '1px solid rgba(215,182,106,0.5)',
                       background: 'rgba(215,182,106,0.12)',
-                      color: '#d7b66a',
+                      color: 'var(--color-apex-brass-ink)',
                       fontSize: 10, fontFamily: 'var(--font-mono)', cursor: 'pointer',
                     }}
                   >
@@ -959,7 +959,7 @@ export function ChatPanel({
                       borderRadius: 999,
                       border: `1px solid ${copilot.active ? 'rgba(215,182,106,0.55)' : 'rgba(90,158,174,0.18)'}`,
                       background: copilot.active ? 'rgba(215,182,106,0.15)' : 'transparent',
-                      color: copilot.active ? '#d7b66a' : 'var(--color-apex-muted)',
+                      color: copilot.active ? 'var(--color-apex-brass-ink)' : 'var(--color-apex-muted)',
                       fontSize: 9, fontFamily: 'var(--font-mono)', cursor: 'pointer',
                     }}
                   >
@@ -989,7 +989,7 @@ export function ChatPanel({
                 style={{
                   padding: '7px 12px', borderBottom: '1px solid rgba(215,182,106,0.2)',
                   background: 'rgba(215,182,106,0.07)', display: 'flex',
-                  alignItems: 'center', gap: 8, color: '#d7b66a', fontSize: 10,
+                  alignItems: 'center', gap: 8, color: 'var(--color-apex-brass-ink)', fontSize: 10,
                 }}
               >
                 <MousePointer2 size={13} />
@@ -1006,7 +1006,7 @@ export function ChatPanel({
                   style={{
                     display: 'flex', alignItems: 'center', gap: 5, borderRadius: 6,
                     border: '1px solid rgba(196,92,102,0.45)', background: 'rgba(196,92,102,0.15)',
-                    color: '#e47780', padding: '5px 9px', cursor: 'pointer', fontSize: 10, fontWeight: 700,
+                    color: 'var(--color-apex-red)', padding: '5px 9px', cursor: 'pointer', fontSize: 10, fontWeight: 700,
                   }}
                 >
                   <Octagon size={12} /> Stop
@@ -1049,8 +1049,8 @@ export function ChatPanel({
                         background:
                           msg.role === 'user'
                             ? 'linear-gradient(135deg, rgba(90,158,174,0.15), rgba(139,126,200,0.08))'
-                            : 'rgba(255,255,255,0.03)',
-                        border: `1px solid ${msg.role === 'user' ? 'rgba(90,158,174,0.18)' : 'rgba(255,255,255,0.05)'}`,
+                            : 'rgba(28, 26, 23, 0.068)',
+                        border: `1px solid ${msg.role === 'user' ? 'rgba(90,158,174,0.18)' : 'rgba(28, 26, 23, 0.1)'}`,
                         fontSize: 13,
                         lineHeight: 1.5,
                         color: 'var(--color-apex-text)',
@@ -1070,7 +1070,7 @@ export function ChatPanel({
                             background: 'rgba(106,159,120,0.1)',
                             border: '1px solid rgba(106,159,120,0.25)',
                             fontSize: 10,
-                            color: '#6a9f78',
+                            color: 'var(--color-apex-green)',
                             fontFamily: 'var(--font-mono)',
                             display: 'inline-flex',
                             alignItems: 'center',
@@ -1093,7 +1093,7 @@ export function ChatPanel({
                     display: 'flex',
                     alignItems: 'center',
                     gap: 8,
-                    color: '#5a9eae',
+                    color: 'var(--color-apex-signal)',
                     fontSize: 12,
                   }}
                 >
@@ -1105,7 +1105,7 @@ export function ChatPanel({
                 <motion.div
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
-                  style={{ color: '#c45c66', fontSize: 11 }}
+                  style={{ color: 'var(--color-apex-red)', fontSize: 11 }}
                 >
                   {voiceError}
                 </motion.div>
@@ -1148,7 +1148,7 @@ export function ChatPanel({
                 <motion.span
                   animate={{ opacity: [1, 0.3, 1] }}
                   transition={{ repeat: Infinity, duration: 1.4 }}
-                  style={{ width: 7, height: 7, borderRadius: '50%', background: '#6a9f78', display: 'inline-block' }}
+                  style={{ width: 7, height: 7, borderRadius: '50%', background: '#3d7550', display: 'inline-block' }}
                 />
               )}
               {liveVoice.status === 'idle' || liveVoice.status === 'ended'
@@ -1170,7 +1170,7 @@ export function ChatPanel({
                     border: '1px solid rgba(90,158,174,0.18)',
                     fontSize: 9,
                     fontFamily: 'var(--font-mono)',
-                    color: liveProvider.provider === 'gemini' ? '#6a9f78' : '#c9a84a',
+                    color: liveProvider.provider === 'gemini' ? 'var(--color-apex-green)' : 'var(--color-apex-yellow)',
                     whiteSpace: 'nowrap',
                   }}
                 >
@@ -1222,7 +1222,7 @@ export function ChatPanel({
                       background: liveVoice.muted
                         ? 'rgba(196,92,102,0.15)'
                         : 'rgba(215,182,106,0.08)',
-                      color: liveVoice.muted ? '#e47780' : '#d7b66a',
+                      color: liveVoice.muted ? 'var(--color-apex-red)' : 'var(--color-apex-brass-ink)',
                       display: 'flex',
                       alignItems: 'center',
                       gap: 6,
@@ -1243,7 +1243,7 @@ export function ChatPanel({
                     borderRadius: 8,
                     border: '1px solid rgba(196,92,102,0.35)',
                     background: 'rgba(196,92,102,0.12)',
-                    color: '#c45c66',
+                    color: 'var(--color-apex-red)',
                     display: 'flex',
                     alignItems: 'center',
                     gap: 6,
@@ -1264,7 +1264,7 @@ export function ChatPanel({
                   borderRadius: 8,
                   border: '1px solid rgba(90,158,174,0.25)',
                   background: 'rgba(90,158,174,0.1)',
-                  color: '#5a9eae',
+                  color: 'var(--color-apex-signal)',
                   display: 'flex',
                   alignItems: 'center',
                   gap: 6,
@@ -1296,7 +1296,7 @@ export function ChatPanel({
                   borderRadius: 8,
                 }}
               >
-                <strong style={{ color: '#5a9eae' }}>Tips:</strong> Ask questions, check on approvals,
+                <strong style={{ color: 'var(--color-apex-signal)' }}>Tips:</strong> Ask questions, check on approvals,
                 or just talk it through — I'll only deploy a goal when you're actually giving an
                 order. Shift+Enter for newlines. Tap the mic for voice input.
               </motion.div>
@@ -1305,12 +1305,12 @@ export function ChatPanel({
               <button
                 onClick={() => setExpanded(!expanded)}
                 style={{
-                  background: 'rgba(13,17,23,0.6)',
+                  background: 'var(--color-apex-surface)',
                   border: '1px solid rgba(90,158,174,0.12)',
                   borderRadius: 10,
                   padding: '11px',
                   cursor: 'pointer',
-                  color: expanded ? '#5a9eae' : 'var(--color-apex-muted)',
+                  color: expanded ? 'var(--color-apex-signal)' : 'var(--color-apex-muted)',
                   display: 'flex',
                   alignItems: 'center',
                   transition: 'all 0.15s',
@@ -1361,8 +1361,8 @@ export function ChatPanel({
                   flexShrink: 0,
                   borderRadius: 10,
                   border: `1px solid ${isRecording ? 'rgba(196,92,102,0.4)' : 'rgba(90,158,174,0.12)'}`,
-                  background: isRecording ? 'rgba(196,92,102,0.12)' : 'rgba(13,17,23,0.6)',
-                  color: isRecording ? '#c45c66' : 'var(--color-apex-muted)',
+                  background: isRecording ? 'rgba(196,92,102,0.12)' : 'var(--color-apex-surface)',
+                  color: isRecording ? 'var(--color-apex-red)' : 'var(--color-apex-muted)',
                   cursor: isTranscribing ? 'wait' : 'pointer',
                 }}
               >
@@ -1442,31 +1442,31 @@ export function QuickChat() {
           label="Active Goals"
           value={activeGoals}
           icon={<Target size={16} />}
-          color="#5a9eae"
-          glow="#5a9eae"
+          color="var(--color-apex-signal)"
+          glow="#2f6f7f"
           sub={`${goals.length} total`}
         />
         <StatCard
           label="Completed"
           value={completedGoals}
           icon={<CheckCircle2 size={16} />}
-          color="#6a9f78"
-          glow="#6a9f78"
+          color="var(--color-apex-green)"
+          glow="#3d7550"
         />
         <StatCard
           label="Agents"
           value={`${activeAgentCount}/${agents.length}`}
           icon={<Users size={16} />}
-          color="#8b7ec8"
-          glow="#8b7ec8"
+          color="var(--color-apex-purple)"
+          glow="#5f529e"
           sub={activeAgentCount > 0 ? 'working' : 'standing by'}
         />
         <StatCard
           label="Status"
           value={connected ? 'LIVE' : 'OFF'}
           icon={<Zap size={16} />}
-          color={connected ? '#6a9f78' : '#c45c66'}
-          glow={connected ? '#6a9f78' : '#c45c66'}
+          color={connected ? 'var(--color-apex-green)' : 'var(--color-apex-red)'}
+          glow={connected ? '#3d7550' : '#a23b4a'}
           sub={connected ? 'WebSocket connected' : 'Reconnecting...'}
         />
       </div>
@@ -1501,7 +1501,7 @@ export function QuickChat() {
         <div
           style={{
             borderRadius: 14,
-            background: 'rgba(13,17,23,0.6)',
+            background: 'var(--color-apex-surface)',
             border: '1px solid rgba(139,126,200,0.08)',
             backdropFilter: 'blur(8px)',
             overflow: 'hidden',
@@ -1516,7 +1516,7 @@ export function QuickChat() {
               gap: 8,
             }}
           >
-            <Bot size={14} color="#8b7ec8" />
+            <Bot size={14} color="var(--color-apex-purple)" />
             <span
               style={{
                 fontSize: 12,
@@ -1568,7 +1568,7 @@ export function QuickChat() {
         <div
           style={{
             borderRadius: 14,
-            background: 'rgba(13,17,23,0.6)',
+            background: 'var(--color-apex-surface)',
             border: '1px solid rgba(90,158,174,0.08)',
             backdropFilter: 'blur(8px)',
             overflow: 'hidden',
@@ -1583,7 +1583,7 @@ export function QuickChat() {
               gap: 8,
             }}
           >
-            <Target size={14} color="#5a9eae" />
+            <Target size={14} color="var(--color-apex-signal)" />
             <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--color-apex-text)' }}>
               Recent Goals
             </span>
@@ -1630,7 +1630,7 @@ export function QuickChat() {
         <div
           style={{
             borderRadius: 14,
-            background: 'rgba(13,17,23,0.6)',
+            background: 'var(--color-apex-surface)',
             border: '1px solid rgba(106,159,120,0.08)',
             backdropFilter: 'blur(8px)',
             overflow: 'hidden',
@@ -1647,7 +1647,7 @@ export function QuickChat() {
               gap: 8,
             }}
           >
-            <Terminal size={14} color="#6a9f78" />
+            <Terminal size={14} color="var(--color-apex-green)" />
             <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--color-apex-text)' }}>
               Live Feed
             </span>
@@ -1657,7 +1657,7 @@ export function QuickChat() {
                 width: 6,
                 height: 6,
                 borderRadius: '50%',
-                background: connected ? '#6a9f78' : '#c45c66',
+                background: connected ? '#3d7550' : '#a23b4a',
                 boxShadow: connected ? '0 0 6px #6a9f7880' : 'none',
               }}
             />

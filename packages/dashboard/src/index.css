@@ -10,38 +10,43 @@
 */
 
 @theme {
-  /* Surfaces — warm graphite steel, never pure black */
-  --color-apex-bg: #111318;
-  --color-apex-surface: #191c24;
-  --color-apex-card: #1e222b;
-  --color-apex-subtle: #252a35;
-  --color-apex-raised: #262b36;
+  /* Light theme (Dec 15, 2026) — warm paper surfaces, dark ink type.
+     Token names are unchanged so every component that reads them follows. */
+
+  /* Surfaces — warm off-white paper, cards pure white */
+  --color-apex-bg: #f4f2ec;
+  --color-apex-surface: #faf9f6;
+  --color-apex-card: #ffffff;
+  --color-apex-subtle: #ece8df;
+  --color-apex-raised: #e7e2d8;
 
   /* Rules */
-  --color-apex-border: rgba(184, 149, 108, 0.14);
-  --color-apex-border-hover: rgba(184, 149, 108, 0.36);
-  --color-apex-line: #2e3340;
+  --color-apex-border: rgba(125, 95, 54, 0.30);
+  --color-apex-border-hover: rgba(125, 95, 54, 0.55);
+  --color-apex-line: #d6d0c4;
 
-  /* Authority — human gate, CEO, approvals, active chrome */
+  /* Authority — gold fill kept (dark text on it passes AA); brass-ink is the
+     darker gold used wherever brass is text or an icon on a light surface */
   --color-apex-brass: #b8956c;
-  --color-apex-brass-dim: rgba(184, 149, 108, 0.55);
-  --color-apex-brass-soft: rgba(184, 149, 108, 0.12);
+  --color-apex-brass-ink: #7d5f36;
+  --color-apex-brass-dim: rgba(125, 95, 54, 0.65);
+  --color-apex-brass-soft: rgba(184, 149, 108, 0.18);
 
-  /* Live signal — machine activity (replaces neon cyan; keep -cyan alias) */
-  --color-apex-cyan: #5a9eae;
-  --color-apex-cyan-dim: rgba(90, 158, 174, 0.65);
-  --color-apex-signal: #5a9eae;
+  /* Live signal — darkened teal so it reads on white (replaces neon cyan; keep -cyan alias) */
+  --color-apex-cyan: #2f6f7f;
+  --color-apex-cyan-dim: rgba(47, 111, 127, 0.7);
+  --color-apex-signal: #2f6f7f;
 
-  /* Role / state */
-  --color-apex-purple: #8b7ec8;
-  --color-apex-green: #6a9f78;
-  --color-apex-orange: #c4894a;
-  --color-apex-red: #c45c66;
-  --color-apex-yellow: #c9a84a;
+  /* Role / state — darkened for AA text contrast on white */
+  --color-apex-purple: #5f529e;
+  --color-apex-green: #3d7550;
+  --color-apex-orange: #8f5a22;
+  --color-apex-red: #a23b4a;
+  --color-apex-yellow: #7d6218;
 
   /* Type */
-  --color-apex-text: #e4e0d6;
-  --color-apex-muted: #8a909c;
+  --color-apex-text: #1d1b18;
+  --color-apex-muted: #5c6370;
 
   --font-display: 'Syne', system-ui, sans-serif;
   --font-sans: 'IBM Plex Sans', system-ui, sans-serif;
@@ -70,7 +75,19 @@ body {
   color: var(--color-apex-text);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  color-scheme: light;
 }
+
+/* Light theme: form controls that carry no styling of their own (e.g. the
+   four-digit send-code modal) would otherwise be invisible on white. Zero
+   specificity (:where) so every styled input, class or inline, is unchanged. */
+:where(input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):not([type='color']), textarea, select) {
+  background-color: #ffffff;
+  color: var(--color-apex-text);
+  border: 1px solid var(--color-apex-line);
+  border-radius: 6px;
+}
+:where(input, textarea)::placeholder { color: var(--color-apex-muted); opacity: 1; }
 
 /* Focus ring — visible, not neon */
 :focus-visible {
@@ -82,7 +99,7 @@ body {
 ::-webkit-scrollbar { width: 6px; height: 6px; }
 ::-webkit-scrollbar-track { background: var(--color-apex-surface); }
 ::-webkit-scrollbar-thumb {
-  background: rgba(184, 149, 108, 0.28);
+  background: rgba(125, 95, 54, 0.32);
   border-radius: 2px;
 }
 ::-webkit-scrollbar-thumb:hover { background: var(--color-apex-brass); }
@@ -181,7 +198,7 @@ body {
 }
 
 .gradient-text {
-  color: var(--color-apex-brass);
+  color: var(--color-apex-brass-ink);
   background: none;
   -webkit-text-fill-color: unset;
 }
@@ -199,7 +216,7 @@ body {
   font-family: var(--font-sans);
 }
 .btn-primary:hover {
-  background: #c9a87a;
+  background: #c4a27a;
 }
 .btn-primary:active { transform: translateY(1px); }
 .btn-primary:disabled {
@@ -209,7 +226,7 @@ body {
 
 .btn-secondary {
   background: transparent;
-  color: var(--color-apex-brass);
+  color: var(--color-apex-brass-ink);
   font-weight: 500;
   border: 1px solid var(--color-apex-border);
   border-radius: 6px;
@@ -240,7 +257,7 @@ body {
 
 /* Inputs */
 .apex-input {
-  background: rgba(0, 0, 0, 0.22);
+  background: #ffffff;
   border: 1px solid var(--color-apex-line);
   border-radius: 6px;
   color: var(--color-apex-text);

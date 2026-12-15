@@ -90,15 +90,15 @@ export function PipelinePanel() {
               margin: 0,
               fontSize: 22,
               fontWeight: 700,
-              color: '#f1f5f9',
+              color: 'var(--color-apex-text)',
               display: 'flex',
               alignItems: 'center',
               gap: 10,
             }}
           >
-            <GitBranch size={24} color="#5a9eae" /> CI/CD & Deployment Pipeline
+            <GitBranch size={24} color="var(--color-apex-signal)" /> CI/CD & Deployment Pipeline
           </h2>
-          <p style={{ margin: '4px 0 0', fontSize: 13, color: '#94a3b8' }}>
+          <p style={{ margin: '4px 0 0', fontSize: 13, color: 'var(--color-apex-muted)' }}>
             Automated testing, typechecks, production builds, and approval-gated deployments
           </p>
         </div>
@@ -111,9 +111,9 @@ export function PipelinePanel() {
             style={{
               padding: '8px 14px',
               borderRadius: 8,
-              background: 'rgba(255,255,255,0.06)',
-              border: '1px solid rgba(255,255,255,0.15)',
-              color: '#e2e8f0',
+              background: 'rgba(28, 26, 23, 0.116)',
+              border: '1px solid rgba(28, 26, 23, 0.22)',
+              color: 'var(--color-apex-text)',
               fontSize: 13,
               cursor: 'pointer',
               display: 'flex',
@@ -131,9 +131,9 @@ export function PipelinePanel() {
             style={{
               padding: '8px 14px',
               borderRadius: 8,
-              background: 'rgba(255,255,255,0.06)',
-              border: '1px solid rgba(255,255,255,0.15)',
-              color: '#e2e8f0',
+              background: 'rgba(28, 26, 23, 0.116)',
+              border: '1px solid rgba(28, 26, 23, 0.22)',
+              color: 'var(--color-apex-text)',
               fontSize: 13,
               cursor: 'pointer',
               display: 'flex',
@@ -153,7 +153,7 @@ export function PipelinePanel() {
               borderRadius: 8,
               background: 'linear-gradient(135deg, rgba(34,197,94,0.3), rgba(16,185,129,0.3))',
               border: '1px solid rgba(34,197,94,0.5)',
-              color: '#22c55e',
+              color: 'var(--color-apex-green)',
               fontSize: 13,
               fontWeight: 600,
               cursor: 'pointer',
@@ -178,37 +178,37 @@ export function PipelinePanel() {
         }}
       >
         <div className="glass-card" style={{ padding: '20px 24px', borderRadius: 12 }}>
-          <div style={{ fontSize: 12, color: '#94a3b8', display: 'flex', alignItems: 'center', gap: 6 }}>
-            <Activity size={14} color="#5a9eae" /> Latest Pipeline Run
+          <div style={{ fontSize: 12, color: 'var(--color-apex-muted)', display: 'flex', alignItems: 'center', gap: 6 }}>
+            <Activity size={14} color="var(--color-apex-signal)" /> Latest Pipeline Run
           </div>
-          <div style={{ fontSize: 20, fontWeight: 700, color: '#f8fafc', marginTop: 8 }}>
+          <div style={{ fontSize: 20, fontWeight: 700, color: 'var(--color-apex-text)', marginTop: 8 }}>
             {latestRun ? latestRun.status.toUpperCase() : 'NO RUNS'}
           </div>
-          <div style={{ fontSize: 11, color: '#64748b', marginTop: 4 }}>
+          <div style={{ fontSize: 11, color: 'var(--color-apex-muted)', marginTop: 4 }}>
             Branch: {latestRun?.branch ?? 'main'} · Repo: {latestRun?.repo ?? 'Apex'}
           </div>
         </div>
 
         <div className="glass-card" style={{ padding: '20px 24px', borderRadius: 12 }}>
-          <div style={{ fontSize: 12, color: '#94a3b8', display: 'flex', alignItems: 'center', gap: 6 }}>
-            <CheckCircle2 size={14} color="#22c55e" /> Test Suite Pass Rate
+          <div style={{ fontSize: 12, color: 'var(--color-apex-muted)', display: 'flex', alignItems: 'center', gap: 6 }}>
+            <CheckCircle2 size={14} color="var(--color-apex-green)" /> Test Suite Pass Rate
           </div>
-          <div style={{ fontSize: 20, fontWeight: 700, color: '#f8fafc', marginTop: 8 }}>
+          <div style={{ fontSize: 20, fontWeight: 700, color: 'var(--color-apex-text)', marginTop: 8 }}>
             {latestTest ? `${latestTest.passed} / ${latestTest.totalTests} Passed` : 'Passed'}
           </div>
-          <div style={{ fontSize: 11, color: '#64748b', marginTop: 4 }}>
+          <div style={{ fontSize: 11, color: 'var(--color-apex-muted)', marginTop: 4 }}>
             Strict typecheck across 9 workspace packages
           </div>
         </div>
 
         <div className="glass-card" style={{ padding: '20px 24px', borderRadius: 12 }}>
-          <div style={{ fontSize: 12, color: '#94a3b8', display: 'flex', alignItems: 'center', gap: 6 }}>
-            <Server size={14} color="#a855f7" /> Live Deployment
+          <div style={{ fontSize: 12, color: 'var(--color-apex-muted)', display: 'flex', alignItems: 'center', gap: 6 }}>
+            <Server size={14} color="var(--color-apex-purple)" /> Live Deployment
           </div>
-          <div style={{ fontSize: 20, fontWeight: 700, color: '#22c55e', marginTop: 8 }}>
+          <div style={{ fontSize: 20, fontWeight: 700, color: 'var(--color-apex-green)', marginTop: 8 }}>
             HEALTHY
           </div>
-          <div style={{ fontSize: 11, color: '#64748b', marginTop: 4 }}>
+          <div style={{ fontSize: 11, color: 'var(--color-apex-muted)', marginTop: 4 }}>
             Platform: Google Cloud Run · Node.js runtime
           </div>
         </div>
@@ -218,11 +218,11 @@ export function PipelinePanel() {
       <div className="apex-grid-collapse" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 24 }}>
         {/* Active Deployments */}
         <div>
-          <h3 style={{ fontSize: 15, fontWeight: 600, color: '#cbd5e1', marginBottom: 16, display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Server size={16} color="#5a9eae" /> Deployment Status
+          <h3 style={{ fontSize: 15, fontWeight: 600, color: 'var(--color-apex-text)', marginBottom: 16, display: 'flex', alignItems: 'center', gap: 8 }}>
+            <Server size={16} color="var(--color-apex-signal)" /> Deployment Status
           </h3>
           {deploymentsList.length === 0 ? (
-            <div style={{ padding: 24, textAlign: 'center', color: '#64748b', background: 'rgba(255,255,255,0.02)', borderRadius: 12, border: '1px solid rgba(255,255,255,0.06)' }}>
+            <div style={{ padding: 24, textAlign: 'center', color: 'var(--color-apex-muted)', background: 'rgba(28, 26, 23, 0.052)', borderRadius: 12, border: '1px solid rgba(28, 26, 23, 0.116)' }}>
               No active deployment records found.
             </div>
           ) : (
@@ -233,14 +233,14 @@ export function PipelinePanel() {
                   initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
                   style={{
-                    background: 'rgba(15,23,42,0.6)',
-                    border: '1px solid rgba(255,255,255,0.08)',
+                    background: 'var(--color-apex-surface)',
+                    border: '1px solid rgba(28, 26, 23, 0.148)',
                     borderRadius: 12,
                     padding: '16px 20px',
                   }}
                 >
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
-                    <span style={{ fontSize: 14, fontWeight: 600, color: '#f1f5f9' }}>
+                    <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--color-apex-text)' }}>
                       {dep.environment.toUpperCase()} ({dep.platform})
                     </span>
                     <span style={{
@@ -249,13 +249,13 @@ export function PipelinePanel() {
                       fontSize: 10,
                       fontWeight: 700,
                       background: dep.status === 'healthy' ? 'rgba(34,197,94,0.2)' : 'rgba(239,68,68,0.2)',
-                      color: dep.status === 'healthy' ? '#22c55e' : '#ef4444',
+                      color: dep.status === 'healthy' ? 'var(--color-apex-green)' : 'var(--color-apex-red)',
                     }}>
                       {dep.status.toUpperCase()}
                     </span>
                   </div>
-                  <div style={{ fontSize: 12, color: '#94a3b8', marginBottom: 10 }}>
-                    URL: <a href={dep.deploymentUrl ?? '#'} target="_blank" rel="noreferrer" style={{ color: '#5a9eae', textDecoration: 'none' }}>{dep.deploymentUrl}</a>
+                  <div style={{ fontSize: 12, color: 'var(--color-apex-muted)', marginBottom: 10 }}>
+                    URL: <a href={dep.deploymentUrl ?? '#'} target="_blank" rel="noreferrer" style={{ color: 'var(--color-apex-signal)', textDecoration: 'none' }}>{dep.deploymentUrl}</a>
                   </div>
                   {dep.status === 'healthy' && !dep.rolledBack && (
                     <button
@@ -266,7 +266,7 @@ export function PipelinePanel() {
                         borderRadius: 6,
                         background: 'rgba(239,68,68,0.15)',
                         border: '1px solid rgba(239,68,68,0.3)',
-                        color: '#ef4444',
+                        color: 'var(--color-apex-red)',
                         fontSize: 11,
                         cursor: 'pointer',
                         display: 'flex',
@@ -285,11 +285,11 @@ export function PipelinePanel() {
 
         {/* Pipeline History */}
         <div>
-          <h3 style={{ fontSize: 15, fontWeight: 600, color: '#cbd5e1', marginBottom: 16, display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Layers size={16} color="#3b82f6" /> Recent Pipeline Runs
+          <h3 style={{ fontSize: 15, fontWeight: 600, color: 'var(--color-apex-text)', marginBottom: 16, display: 'flex', alignItems: 'center', gap: 8 }}>
+            <Layers size={16} color="#1d4ed8" /> Recent Pipeline Runs
           </h3>
           {history.length === 0 ? (
-            <div style={{ padding: 24, textAlign: 'center', color: '#64748b', background: 'rgba(255,255,255,0.02)', borderRadius: 12, border: '1px solid rgba(255,255,255,0.06)' }}>
+            <div style={{ padding: 24, textAlign: 'center', color: 'var(--color-apex-muted)', background: 'rgba(28, 26, 23, 0.052)', borderRadius: 12, border: '1px solid rgba(28, 26, 23, 0.116)' }}>
               No pipeline run history available.
             </div>
           ) : (
@@ -300,19 +300,19 @@ export function PipelinePanel() {
                   initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
                   style={{
-                    background: 'rgba(15,23,42,0.6)',
-                    border: '1px solid rgba(255,255,255,0.08)',
+                    background: 'var(--color-apex-surface)',
+                    border: '1px solid rgba(28, 26, 23, 0.148)',
                     borderRadius: 12,
                     padding: '16px 20px',
                   }}
                 >
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
-                    <span style={{ fontSize: 13, fontWeight: 600, color: '#f1f5f9' }}>{run.id}</span>
-                    <span style={{ fontSize: 11, color: run.status === 'success' ? '#22c55e' : '#ef4444', fontWeight: 600 }}>
+                    <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--color-apex-text)' }}>{run.id}</span>
+                    <span style={{ fontSize: 11, color: run.status === 'success' ? 'var(--color-apex-green)' : 'var(--color-apex-red)', fontWeight: 600 }}>
                       {run.status.toUpperCase()}
                     </span>
                   </div>
-                  <div style={{ fontSize: 11, color: '#64748b' }}>
+                  <div style={{ fontSize: 11, color: 'var(--color-apex-muted)' }}>
                     Trigger: {run.triggerType} · {new Date(run.startedAt).toLocaleTimeString()}
                     {run.durationMs && ` · ${(run.durationMs / 1000).toFixed(1)}s`}
                   </div>

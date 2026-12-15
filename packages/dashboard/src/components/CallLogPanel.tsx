@@ -12,15 +12,15 @@ import { Phone, ChevronDown, ChevronRight, PhoneOff, Play, FileText } from 'luci
 // table filtered to booked meetings only; this shows everything.
 
 const DISPOSITION_COLOR: Record<CallOutcome['disposition'], string> = {
-  appointment_booked: '#6a9f78',
-  qualified: '#6a9f78',
-  callback_requested: '#c9a84a',
-  dnc: '#c45c66',
-  not_interested: '#7d8a91',
-  voicemail: '#7d8a91',
-  no_answer: '#7d8a91',
-  no_decision: '#5a9eae',
-  failed_to_dial: '#c45c66',
+  appointment_booked: '#3d7550',
+  qualified: '#3d7550',
+  callback_requested: '#7d6218',
+  dnc: '#a23b4a',
+  not_interested: '#5f6672',
+  voicemail: '#5f6672',
+  no_answer: '#5f6672',
+  no_decision: '#2f6f7f',
+  failed_to_dial: '#a23b4a',
 };
 
 const DISPOSITION_LABEL: Record<CallOutcome['disposition'], string> = {
@@ -79,12 +79,12 @@ function RecordingPlayer({ callId }: { callId: string }) {
         style={{
           display: 'inline-flex', alignItems: 'center', gap: 6, padding: '4px 10px', fontSize: 11,
           borderRadius: 4, cursor: state === 'loading' ? 'wait' : 'pointer',
-          background: 'rgba(245,166,35,0.12)', color: '#f5a623', border: '1px solid rgba(245,166,35,0.4)',
+          background: 'rgba(245,166,35,0.12)', color: 'var(--color-apex-orange)', border: '1px solid rgba(245,166,35,0.4)',
         }}
       >
         <Play size={11} /> {state === 'loading' ? 'Loading audio...' : 'Listen to call'}
       </button>
-      {state === 'error' && <span style={{ fontSize: 11, color: '#c45c66' }}>{message}</span>}
+      {state === 'error' && <span style={{ fontSize: 11, color: 'var(--color-apex-red)' }}>{message}</span>}
     </div>
   );
 }
@@ -117,8 +117,8 @@ function TranscriptViewer({ callId, inline }: { callId: string; inline: string |
         onClick={toggle}
         style={{
           display: 'inline-flex', alignItems: 'center', gap: 6, padding: '4px 10px', fontSize: 11,
-          borderRadius: 4, cursor: 'pointer', background: 'rgba(255,255,255,0.05)',
-          color: 'var(--color-apex-text)', border: '1px solid rgba(255,255,255,0.14)',
+          borderRadius: 4, cursor: 'pointer', background: 'rgba(28, 26, 23, 0.1)',
+          color: 'var(--color-apex-text)', border: '1px solid rgba(28, 26, 23, 0.22)',
         }}
       >
         <FileText size={11} /> {open ? 'Hide transcript' : 'View transcript'}
@@ -136,13 +136,13 @@ function TranscriptViewer({ callId, inline }: { callId: string; inline: string |
 
 function CallRow({ call }: { call: CallOutcome }) {
   const [open, setOpen] = useState(false);
-  const color = DISPOSITION_COLOR[call.disposition] ?? '#7d8a91';
+  const color = DISPOSITION_COLOR[call.disposition] ?? 'var(--color-apex-muted)';
   // Every call is expandable: audio and transcript load on demand, so even a
   // row with no stored text can still be listened to.
   const hasDetail = call.disposition !== 'failed_to_dial' || Boolean(call.endedReason);
 
   return (
-    <div style={{ borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
+    <div style={{ borderBottom: '1px solid rgba(28, 26, 23, 0.084)' }}>
       <button
         onClick={() => hasDetail && setOpen(!open)}
         disabled={!hasDetail}
@@ -199,9 +199,9 @@ function CallRow({ call }: { call: CallOutcome }) {
         </span>
       </button>
       {open && hasDetail && (
-        <div style={{ margin: '2px 0 10px', padding: 10, background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: 6, display: 'flex', flexDirection: 'column', gap: 6 }}>
+        <div style={{ margin: '2px 0 10px', padding: 10, background: 'rgba(28, 26, 23, 0.068)', border: '1px solid rgba(28, 26, 23, 0.148)', borderRadius: 6, display: 'flex', flexDirection: 'column', gap: 6 }}>
           {call.disposition === 'failed_to_dial' && call.endedReason && (
-            <div style={{ fontSize: 11, color: '#c45c66' }}>
+            <div style={{ fontSize: 11, color: 'var(--color-apex-red)' }}>
               <strong>Why it failed:</strong> {call.endedReason}
             </div>
           )}
@@ -255,7 +255,7 @@ export function CallLogPanel() {
         <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--color-apex-text)', display: 'flex', alignItems: 'center', gap: 8 }}>
           <Phone size={16} /> Call log
         </div>
-        <div style={{ fontSize: 11, color: failed > 0 ? '#c45c66' : 'var(--color-apex-muted)' }}>
+        <div style={{ fontSize: 11, color: failed > 0 ? 'var(--color-apex-red)' : 'var(--color-apex-muted)' }}>
           {calls.length} recent{failed > 0 ? ` · ${failed} failed to dial` : ''}
         </div>
       </div>

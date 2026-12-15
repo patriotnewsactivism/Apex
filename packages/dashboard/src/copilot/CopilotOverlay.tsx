@@ -62,7 +62,7 @@ export function CopilotOverlay({ state }: { state: CopilotOverlayState | null })
           animate={{ opacity: 1, scale: 1 }}
           style={{
             position: 'fixed', left: rect.left, top: rect.top, width: rect.width, height: rect.height,
-            border: '2px solid #d7b66a', borderRadius: 8,
+            border: '2px solid #7d5f36', borderRadius: 8,
             boxShadow: '0 0 0 4px rgba(215,182,106,0.16), 0 0 28px rgba(215,182,106,0.42)',
             pointerEvents: 'none', zIndex: 90,
           }}
@@ -71,7 +71,7 @@ export function CopilotOverlay({ state }: { state: CopilotOverlayState | null })
             initial={{ x: -14, y: -16, opacity: 0 }}
             animate={{ x: 2, y: 2, opacity: 1 }}
             transition={{ duration: 0.25 }}
-            style={{ position: 'absolute', right: -14, bottom: -18, color: '#d7b66a', filter: 'drop-shadow(0 2px 4px rgba(0,0,0,0.8))' }}
+            style={{ position: 'absolute', right: -14, bottom: -18, color: 'var(--color-apex-brass-ink)', filter: 'drop-shadow(0 2px 4px rgba(0,0,0,0.8))' }}
           >
             <MousePointer2 size={25} fill="rgba(215,182,106,0.2)" />
           </motion.div>
@@ -84,8 +84,8 @@ export function CopilotOverlay({ state }: { state: CopilotOverlayState | null })
         style={{
           position: 'fixed', top: 16, left: '50%', transform: 'translateX(-50%)',
           maxWidth: 'min(90vw, 520px)', padding: '9px 14px', borderRadius: 8,
-          border: '1px solid rgba(215,182,106,0.45)', background: 'rgba(20,18,15,0.94)',
-          boxShadow: '0 8px 28px rgba(0,0,0,0.4)', color: '#d7b66a',
+          border: '1px solid rgba(215,182,106,0.45)', background: '#ffffff',
+          boxShadow: '0 8px 28px rgba(0,0,0,0.4)', color: 'var(--color-apex-brass-ink)',
           fontFamily: 'var(--font-mono)', fontSize: 11, pointerEvents: 'none', zIndex: 91,
         }}
       >

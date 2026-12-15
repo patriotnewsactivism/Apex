@@ -48,7 +48,7 @@ export function CalendarSettingsPanel() {
   return (
     <div style={{ background: 'var(--color-apex-card)', border: '1px solid rgba(90,158,174,0.15)', borderRadius: 12, padding: 20, minWidth: 0 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
-        <CalendarClock size={18} color="#c9a84a" />
+        <CalendarClock size={18} color="var(--color-apex-yellow)" />
         <span style={{ fontSize: 15, fontWeight: 700, color: 'var(--color-apex-text)' }}>Calendar booking</span>
       </div>
       <p style={{ fontSize: 12, color: 'var(--color-apex-muted)', margin: '0 0 14px', lineHeight: 1.45 }}>
@@ -232,7 +232,7 @@ const inputStyle = {
   maxWidth: '100%',
   boxSizing: 'border-box' as const,
   minWidth: 0,
-  background: 'rgba(255,255,255,0.03)',
+  background: 'rgba(28, 26, 23, 0.068)',
   color: 'var(--color-apex-text)',
   border: '1px solid var(--color-apex-line)',
   borderRadius: 6,
@@ -247,7 +247,7 @@ const buttonStyle = {
   borderRadius: 8,
   border: '1px solid var(--color-apex-brass)',
   background: 'transparent',
-  color: 'var(--color-apex-brass)',
+  color: 'var(--color-apex-brass-ink)',
   cursor: 'pointer',
   fontSize: 12,
 };

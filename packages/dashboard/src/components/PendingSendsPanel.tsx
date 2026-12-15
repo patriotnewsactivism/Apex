@@ -60,11 +60,11 @@ export function PendingSendsPanel() {
             <div style={{ fontSize: 13, color: 'var(--color-apex-muted)' }}>Outbound gate</div>
             <h2 style={{ margin: '4px 0 0', fontSize: 18 }}>Pending sends</h2>
           </div>
-          <div style={{ fontSize: 13, color: locked ? '#f2b8b5' : 'var(--color-apex-muted)' }}>
+          <div style={{ fontSize: 13, color: locked ? 'var(--color-apex-red)' : 'var(--color-apex-muted)' }}>
             {locked ? 'locked' : liveLabel ?? 'live'}
           </div>
         </div>
-        {error && <p style={{ color: '#f2b8b5', marginBottom: 0 }}>{error}</p>}
+        {error && <p style={{ color: 'var(--color-apex-red)', marginBottom: 0 }}>{error}</p>}
         {notice && <p style={{ color: 'var(--color-apex-muted)', marginBottom: 0 }}>{notice}</p>}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 12 }}>
           {(jobs.data?.jobs ?? []).length === 0 && <p style={{ margin: 0, color: 'var(--color-apex-muted)' }}>No send jobs yet.</p>}
@@ -77,7 +77,7 @@ export function PendingSendsPanel() {
                 textAlign: 'left',
                 width: '100%',
                 minWidth: 0,
-                background: selected?.id === job.id ? 'rgba(255,255,255,0.06)' : 'transparent',
+                background: selected?.id === job.id ? 'rgba(28, 26, 23, 0.116)' : 'transparent',
                 border: '1px solid var(--color-apex-line)',
                 borderRadius: 8,
                 padding: 10,
@@ -99,7 +99,7 @@ export function PendingSendsPanel() {
       {selected && <JobDetail job={selected} onRun={run} onCode={() => setShowCode(true)} />}
 
       {showCode && selected && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(8,10,14,0.72)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, zIndex: 50 }}>
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(29, 27, 24, 0.38)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, zIndex: 50 }}>
           <form
             className="glass-card"
             style={{ padding: 16, width: 'min(420px, 100%)', display: 'flex', flexDirection: 'column', gap: 10 }}

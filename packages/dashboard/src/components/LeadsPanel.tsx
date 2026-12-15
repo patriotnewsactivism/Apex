@@ -9,10 +9,10 @@ import { useApexEvent } from '../hooks/useWebSocket.js';
 import { COPILOT_PANEL_EVENT, type CopilotPanelEventDetail } from '../copilot/actions.js';
 
 const STATUS_COLORS: Record<string, string> = {
-  new: '#5a9eae',
-  contacted: '#c9a84a',
-  qualified: '#6a9f78',
-  rejected: '#c45c66',
+  new: '#2f6f7f',
+  contacted: '#7d6218',
+  qualified: '#3d7550',
+  rejected: '#a23b4a',
 };
 
 const STATUS_BG: Record<string, string> = {
@@ -32,12 +32,12 @@ const PIPELINE_LABELS: Record<string, string> = {
 };
 
 const PIPELINE_COLORS: Record<string, string> = {
-  DISCOVERED: '#5a9eae',
+  DISCOVERED: '#2f6f7f',
   BASIC_ENRICHMENT: '#7b8ab8',
-  CONTACT_FOUND: '#c9a84a',
-  QUALIFIED: '#6a9f78',
+  CONTACT_FOUND: '#7d6218',
+  QUALIFIED: '#3d7550',
   DEEP_RESEARCH: '#b77f5f',
-  CAMPAIGN_READY: '#d7b66a',
+  CAMPAIGN_READY: '#7d5f36',
 };
 
 export function LeadsPanel() {
@@ -231,7 +231,7 @@ export function LeadsPanel() {
                 }}
               >
                 <div style={{ width: 6, height: 6, borderRadius: '50%', background: PIPELINE_COLORS[status] ?? '#666' }} />
-                <span style={{ fontSize: 11, color: PIPELINE_COLORS[status] ?? '#999', fontWeight: 600, textTransform: 'uppercase' }}>
+                <span style={{ fontSize: 11, color: PIPELINE_COLORS[status] ?? 'var(--color-apex-muted)', fontWeight: 600, textTransform: 'uppercase' }}>
                   {PIPELINE_LABELS[status] ?? status}: {count}
                 </span>
               </div>
@@ -305,7 +305,7 @@ export function LeadsPanel() {
               border: '1px solid rgba(90,158,174,0.3)',
               borderRadius: 6,
               padding: '6px 12px',
-              color: '#5a9eae',
+              color: 'var(--color-apex-signal)',
               cursor: 'pointer',
               display: 'flex',
               alignItems: 'center',
@@ -327,7 +327,7 @@ export function LeadsPanel() {
               value={provider}
               onChange={(event) => setProvider(event.target.value)}
               placeholder="Provider name, for example apollo"
-              style={{ flex: '1 1 160px', minWidth: 0, padding: '8px 10px', borderRadius: 6, border: '1px solid var(--color-apex-line)', background: 'rgba(0,0,0,0.28)', color: 'var(--color-apex-text)' }}
+              style={{ flex: '1 1 160px', minWidth: 0, padding: '8px 10px', borderRadius: 6, border: '1px solid var(--color-apex-line)', background: '#ffffff', color: 'var(--color-apex-text)' }}
             />
             <label style={{ fontSize: 12, color: 'var(--color-apex-muted)', display: 'flex', alignItems: 'center', gap: 6 }}>
               <input type="checkbox" checked={overwrite} onChange={(event) => setOverwrite(event.target.checked)} />
@@ -339,7 +339,7 @@ export function LeadsPanel() {
             onChange={(event) => setImportText(event.target.value)}
             placeholder={'Company Name,Email,Phone,Decision Maker,Title\nNorthside Dental,ada@northside.example,+17135550100,Ada Lopez,Owner'}
             rows={6}
-            style={{ width: '100%', boxSizing: 'border-box', padding: 10, borderRadius: 6, border: '1px solid var(--color-apex-line)', background: 'rgba(0,0,0,0.28)', color: 'var(--color-apex-text)', fontFamily: 'var(--font-mono)', fontSize: 12 }}
+            style={{ width: '100%', boxSizing: 'border-box', padding: 10, borderRadius: 6, border: '1px solid var(--color-apex-line)', background: '#ffffff', color: 'var(--color-apex-text)', fontFamily: 'var(--font-mono)', fontSize: 12 }}
           />
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <button className="btn-secondary" onClick={() => importPreview.mutate()} disabled={!importText.trim() || importPreview.isPending}>Preview</button>
@@ -378,7 +378,7 @@ export function LeadsPanel() {
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
             style={{
-              background: 'rgba(13,17,23,0.8)',
+              background: 'var(--color-apex-surface)',
               border: '1px solid rgba(90,158,174,0.15)',
               borderRadius: 6,
               padding: '6px 10px',
@@ -398,7 +398,7 @@ export function LeadsPanel() {
             value={pipelineFilter}
             onChange={(e) => setPipelineFilter(e.target.value)}
             style={{
-              background: 'rgba(13,17,23,0.8)',
+              background: 'var(--color-apex-surface)',
               border: '1px solid rgba(90,158,174,0.15)',
               borderRadius: 6,
               padding: '6px 10px',
@@ -417,7 +417,7 @@ export function LeadsPanel() {
             value={industryFilter}
             onChange={(e) => setIndustryFilter(e.target.value)}
             style={{
-              background: 'rgba(13,17,23,0.8)',
+              background: 'var(--color-apex-surface)',
               border: '1px solid rgba(90,158,174,0.15)',
               borderRadius: 6,
               padding: '6px 10px',
@@ -437,7 +437,7 @@ export function LeadsPanel() {
               style={{
                 background: 'transparent',
                 border: 'none',
-                color: '#c45c66',
+                color: 'var(--color-apex-red)',
                 cursor: 'pointer',
                 fontSize: 12,
               }}
@@ -451,7 +451,7 @@ export function LeadsPanel() {
       {/* Leads table */}
       <div className="glass-card" style={{ overflow: 'hidden' }}>
         {isLoading ? (
-          <div style={{ padding: 40, textAlign: 'center', color: '#5a9eae', fontSize: 13 }}>
+          <div style={{ padding: 40, textAlign: 'center', color: 'var(--color-apex-signal)', fontSize: 13 }}>
             Loading leads...
           </div>
         ) : displayedLeads.length === 0 ? (
@@ -489,7 +489,7 @@ export function LeadsPanel() {
                         onClick={() => setExpandedId(isExpanded ? null : lead.id)}
                         style={{
                           cursor: 'pointer',
-                          borderBottom: '1px solid rgba(255,255,255,0.03)',
+                          borderBottom: '1px solid rgba(28, 26, 23, 0.068)',
                           background: isExpanded ? 'rgba(90,158,174,0.03)' : 'transparent',
                         }}
                         whileHover={{ background: 'rgba(90,158,174,0.03)' }}
@@ -507,7 +507,7 @@ export function LeadsPanel() {
                               onClick={(e) => e.stopPropagation()}
                               style={{
                                 fontSize: 10,
-                                color: '#5a9eae',
+                                color: 'var(--color-apex-signal)',
                                 textDecoration: 'none',
                                 display: 'inline-flex',
                                 alignItems: 'center',
@@ -519,7 +519,7 @@ export function LeadsPanel() {
                             </a>
                           )}
                           {verification?.status === 'verified' && (
-                            <div style={{ marginTop: 3, fontSize: 9, color: '#6a9f78', fontWeight: 700, textTransform: 'uppercase' }}>
+                            <div style={{ marginTop: 3, fontSize: 9, color: 'var(--color-apex-green)', fontWeight: 700, textTransform: 'uppercase' }}>
                               Verified business
                             </div>
                           )}
@@ -528,8 +528,8 @@ export function LeadsPanel() {
                         <td style={{ padding: '8px 12px', color: 'var(--color-apex-muted)' }}>{lead.city || '—'}</td>
                         <td style={{ padding: '8px 12px', color: 'var(--color-apex-muted)' }}>
                           <div style={{ fontWeight: 600, color: 'var(--color-apex-text)' }}>{lead.decisionMakerName || 'Decision maker pending'}</div>
-                          {lead.contactEmail && <a href={`mailto:${lead.contactEmail}`} onClick={(e) => e.stopPropagation()} style={{ color: '#5a9eae', display: 'flex', gap: 4, alignItems: 'center' }}><Mail size={10} />{lead.contactEmail}</a>}
-                          {lead.contactPhone && <a href={`tel:${lead.contactPhone}`} onClick={(e) => e.stopPropagation()} style={{ color: '#5a9eae', display: 'flex', gap: 4, alignItems: 'center' }}><Phone size={10} />{lead.contactPhone}</a>}
+                          {lead.contactEmail && <a href={`mailto:${lead.contactEmail}`} onClick={(e) => e.stopPropagation()} style={{ color: 'var(--color-apex-signal)', display: 'flex', gap: 4, alignItems: 'center' }}><Mail size={10} />{lead.contactEmail}</a>}
+                          {lead.contactPhone && <a href={`tel:${lead.contactPhone}`} onClick={(e) => e.stopPropagation()} style={{ color: 'var(--color-apex-signal)', display: 'flex', gap: 4, alignItems: 'center' }}><Phone size={10} />{lead.contactPhone}</a>}
                           {lead.contactSourceUrl && (
                             <a
                               href={lead.contactSourceUrl}
@@ -553,7 +553,7 @@ export function LeadsPanel() {
                               borderRadius: 4,
                               background: `${PIPELINE_COLORS[lead.pipelineState] ?? '#666'}18`,
                               border: `1px solid ${PIPELINE_COLORS[lead.pipelineState] ?? '#666'}44`,
-                              color: PIPELINE_COLORS[lead.pipelineState] ?? '#999',
+                              color: PIPELINE_COLORS[lead.pipelineState] ?? 'var(--color-apex-muted)',
                               fontSize: 10,
                               fontWeight: 700,
                               textTransform: 'uppercase',
@@ -573,11 +573,11 @@ export function LeadsPanel() {
                               updateStatus.mutate({ id: lead.id, status: e.target.value });
                             }}
                             style={{
-                              background: STATUS_BG[lead.status] ?? 'rgba(255,255,255,0.05)',
+                              background: STATUS_BG[lead.status] ?? 'rgba(28, 26, 23, 0.1)',
                               border: `1px solid ${STATUS_COLORS[lead.status] ?? '#666'}44`,
                               borderRadius: 4,
                               padding: '2px 6px',
-                              color: STATUS_COLORS[lead.status] ?? '#999',
+                              color: STATUS_COLORS[lead.status] ?? 'var(--color-apex-muted)',
                               fontSize: 10,
                               fontWeight: 600,
                               cursor: 'pointer',
@@ -633,7 +633,7 @@ export function LeadsPanel() {
                       </motion.tr>
                       {isExpanded && (
                         <tr key={`${lead.id}-detail`}>
-                          <td colSpan={9} style={{ padding: '12px 24px', background: 'rgba(0,0,0,0.2)' }}>
+                          <td colSpan={9} style={{ padding: '12px 24px', background: '#ffffff' }}>
                             <div className="apex-grid-collapse" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
                               <div>
                                 <div style={{ fontSize: 10, color: 'var(--color-apex-muted)', textTransform: 'uppercase', fontWeight: 600, marginBottom: 4 }}>

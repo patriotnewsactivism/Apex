@@ -15,9 +15,9 @@ import { LifecycleBadge } from './CrmOperatorPanels.js';
 const wrap: CSSProperties = { overflowWrap: 'anywhere', wordBreak: 'break-word', minWidth: 0, maxWidth: '100%' };
 const row: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', minWidth: 0 };
 const label: CSSProperties = { fontSize: 12, color: 'var(--color-apex-muted)' };
-const input: CSSProperties = { flex: '1 1 140px', minWidth: 0, padding: '6px 8px', borderRadius: 6, border: '1px solid var(--color-apex-line)', background: 'rgba(0,0,0,0.28)', color: 'var(--color-apex-text)' };
+const input: CSSProperties = { flex: '1 1 140px', minWidth: 0, padding: '6px 8px', borderRadius: 6, border: '1px solid var(--color-apex-line)', background: '#ffffff', color: 'var(--color-apex-text)' };
 const button: CSSProperties = { padding: '6px 10px' };
-const card: CSSProperties = { minWidth: 0, padding: 12, borderRadius: 10, background: 'rgba(0,0,0,0.18)', border: '1px solid rgba(255,255,255,0.10)' };
+const card: CSSProperties = { minWidth: 0, padding: 12, borderRadius: 10, background: '#ffffff', border: '1px solid rgba(28, 26, 23, 0.18)' };
 
 function usd(value: number): string {
   return `$${Math.round(value).toLocaleString('en-US')}`;
@@ -120,7 +120,7 @@ export function DealsPipelinePanel({ onOpenCompany }: { onOpenCompany?: (company
                   fontSize: 11,
                   padding: '3px 7px',
                   borderRadius: 999,
-                  border: '1px solid rgba(255,255,255,0.14)',
+                  border: '1px solid rgba(28, 26, 23, 0.22)',
                   color: stage.owner === 'deal' ? 'var(--color-apex-text)' : 'var(--color-apex-muted)',
                   whiteSpace: 'nowrap',
                 }}
@@ -193,7 +193,7 @@ export function DealsPipelinePanel({ onOpenCompany }: { onOpenCompany?: (company
             </div>
             {stage.deals.length === 0 && <span style={label}>Empty.</span>}
             {stage.deals.map((deal) => (
-              <div key={deal.id} style={{ ...card, background: 'rgba(255,255,255,0.04)', display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <div key={deal.id} style={{ ...card, background: 'rgba(28, 26, 23, 0.084)', display: 'flex', flexDirection: 'column', gap: 6 }}>
                 <div style={{ ...wrap, fontWeight: 650 }}>{deal.name}</div>
                 <div style={{ ...label, ...wrap }}>{dealLine(deal)}</div>
                 {deal.nextStep && <div style={{ ...label, ...wrap }}>Next: {deal.nextStep}</div>}
@@ -255,7 +255,7 @@ export function DealsPipelinePanel({ onOpenCompany }: { onOpenCompany?: (company
               <span style={label}>{data?.unassigned.deals.length} · {usd(data?.unassigned.totalUsd ?? 0)}</span>
             </div>
             {data?.unassigned.deals.map((deal) => (
-              <div key={deal.id} style={{ ...card, background: 'rgba(255,255,255,0.04)' }}>
+              <div key={deal.id} style={{ ...card, background: 'rgba(28, 26, 23, 0.084)' }}>
                 <div style={{ ...wrap, fontWeight: 650 }}>{deal.name}</div>
                 <div style={{ ...label, ...wrap }}>{dealLine(deal)}</div>
                 <select
@@ -326,7 +326,7 @@ export function CompaniesPanel({ initialCompanyId }: { initialCompanyId?: string
             key={company.id}
             type="button"
             onClick={() => setSelectedId(company.id)}
-            style={{ textAlign: 'left', background: 'none', border: 'none', color: 'inherit', padding: '8px 0', borderTop: '1px solid rgba(255,255,255,0.08)', cursor: 'pointer', ...wrap }}
+            style={{ textAlign: 'left', background: 'none', border: 'none', color: 'inherit', padding: '8px 0', borderTop: '1px solid rgba(28, 26, 23, 0.148)', cursor: 'pointer', ...wrap }}
           >
             <div style={{ fontWeight: 650 }}>{company.name}</div>
             <div style={label}>
@@ -366,7 +366,7 @@ export function CompaniesPanel({ initialCompanyId }: { initialCompanyId?: string
             <div style={{ fontWeight: 650, marginBottom: 6 }}>Contacts</div>
             {page.contacts.length === 0 && <div style={label}>No contacts linked to this company yet.</div>}
             {page.contacts.map((contact) => (
-              <div key={contact.id} style={{ padding: '8px 0', borderTop: '1px solid rgba(255,255,255,0.08)', ...wrap }}>
+              <div key={contact.id} style={{ padding: '8px 0', borderTop: '1px solid rgba(28, 26, 23, 0.148)', ...wrap }}>
                 <div style={{ fontWeight: 600 }}>{contact.name}</div>
                 <div style={{ ...row, gap: 6, marginTop: 4 }}>
                   <LifecycleBadge stage={contact.lifecycleStage} />
@@ -374,7 +374,7 @@ export function CompaniesPanel({ initialCompanyId }: { initialCompanyId?: string
                     {[contact.title, contact.email, contact.phoneE164, [contact.city, contact.state].filter(Boolean).join(', ')]
                       .filter(Boolean).join(' · ')}
                   </span>
-                  {contact.doNotContact && <span style={{ fontSize: 12, color: '#c45c66' }}>do not contact</span>}
+                  {contact.doNotContact && <span style={{ fontSize: 12, color: 'var(--color-apex-red)' }}>do not contact</span>}
                 </div>
               </div>
             ))}
@@ -384,7 +384,7 @@ export function CompaniesPanel({ initialCompanyId }: { initialCompanyId?: string
             <div style={{ fontWeight: 650, marginBottom: 6 }}>Deals</div>
             {page.deals.length === 0 && <div style={label}>No deals on this account yet.</div>}
             {page.deals.map((deal) => (
-              <div key={deal.id} style={{ padding: '8px 0', borderTop: '1px solid rgba(255,255,255,0.08)', ...wrap }}>
+              <div key={deal.id} style={{ padding: '8px 0', borderTop: '1px solid rgba(28, 26, 23, 0.148)', ...wrap }}>
                 <div style={{ fontWeight: 600 }}>{deal.name} · {deal.status}</div>
                 <div style={label}>
                   {[usd(deal.amountUsd), deal.stageName, deal.expectedCloseChicago ? `closes ${deal.expectedCloseChicago}` : null,
@@ -399,7 +399,7 @@ export function CompaniesPanel({ initialCompanyId }: { initialCompanyId?: string
             <div style={{ fontWeight: 650, marginBottom: 6 }}>Timeline</div>
             {(page.timeline ?? []).length === 0 && <div style={label}>No history recorded for this company yet.</div>}
             {(page.timeline ?? []).map((event) => (
-              <div key={event.id} style={{ padding: '8px 0', borderTop: '1px solid rgba(255,255,255,0.08)', ...wrap }}>
+              <div key={event.id} style={{ padding: '8px 0', borderTop: '1px solid rgba(28, 26, 23, 0.148)', ...wrap }}>
                 <div style={label}>
                   {[event.occurredChicago, event.contactName, event.channel, event.eventKind].filter(Boolean).join(' · ')}
                 </div>

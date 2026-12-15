@@ -309,7 +309,7 @@ export function ModelRouterPanel() {
       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
         <div style={{ minWidth: 0 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <BrainCircuit size={20} color="#8b7ec8" />
+            <BrainCircuit size={20} color="var(--color-apex-purple)" />
             <span style={{ fontSize: 15, fontWeight: 700, color: 'var(--color-apex-text)' }}>OpenRouter Model Control</span>
             <ModelBadge>FREE-FIRST + GLM CONTINUITY</ModelBadge>
           </div>
@@ -328,7 +328,7 @@ export function ModelRouterPanel() {
       </div>
 
       {catalogQuery.error && (
-        <div style={{ border: '1px solid rgba(196,92,102,0.35)', borderRadius: 8, padding: 12, color: '#c45c66', fontSize: 11 }}>
+        <div style={{ border: '1px solid rgba(196,92,102,0.35)', borderRadius: 8, padding: 12, color: 'var(--color-apex-red)', fontSize: 11 }}>
           OpenRouter catalog unavailable: {(catalogQuery.error as Error).message}. Existing routing policy is unchanged.
         </div>
       )}
@@ -340,7 +340,7 @@ export function ModelRouterPanel() {
           ['Agent-ready', `${agentReadySelected}/${selectedModels.length || 0}`],
           ['Catalog models', String(models.length)],
         ].map(([label, value]) => (
-          <div key={label} style={{ padding: 12, borderRadius: 8, border: '1px solid var(--color-apex-border)', background: 'rgba(255,255,255,0.015)' }}>
+          <div key={label} style={{ padding: 12, borderRadius: 8, border: '1px solid var(--color-apex-border)', background: 'rgba(28, 26, 23, 0.044)' }}>
             <div style={{ fontSize: 10, color: 'var(--color-apex-muted)' }}>{label}</div>
             <div style={{ fontSize: 18, fontWeight: 700, color: 'var(--color-apex-text)', marginTop: 3 }}>{value}</div>
           </div>
@@ -349,7 +349,7 @@ export function ModelRouterPanel() {
 
       <div style={{ border: '1px solid rgba(139,126,200,0.28)', borderRadius: 10, padding: 14, background: 'rgba(139,126,200,0.035)' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 7, marginBottom: 10 }}>
-          <Sparkles size={15} color="#8b7ec8" />
+          <Sparkles size={15} color="var(--color-apex-purple)" />
           <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--color-apex-text)' }}>Model Intelligence routing policy</div>
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(180px,1fr))', gap: 10 }}>
@@ -444,7 +444,7 @@ export function ModelRouterPanel() {
         <div style={{ overflowX: 'auto' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 850, fontSize: 11 }}>
             <thead>
-              <tr style={{ background: 'rgba(255,255,255,0.025)', color: 'var(--color-apex-muted)', textAlign: 'left' }}>
+              <tr style={{ background: 'rgba(28, 26, 23, 0.06)', color: 'var(--color-apex-muted)', textAlign: 'left' }}>
                 <th style={{ padding: 9, width: 40 }}>Use</th>
                 <th style={{ padding: 9 }}>Model</th>
                 <th style={{ padding: 9 }}><DollarSign size={11} style={{ display: 'inline' }} /> Input / M</th>
@@ -480,8 +480,8 @@ export function ModelRouterPanel() {
                       </div>
                       <div style={{ fontSize: 9, color: 'var(--color-apex-muted)', fontFamily: 'var(--font-mono)', marginTop: 2 }}>{model.id}</div>
                     </td>
-                    <td style={{ padding: 9, color: model.isFree ? '#6a9f78' : 'var(--color-apex-text)', fontWeight: 600 }}>{price(model.pricing.inputPerMillion)}</td>
-                    <td style={{ padding: 9, color: model.isFree ? '#6a9f78' : 'var(--color-apex-text)', fontWeight: 600 }}>{price(model.pricing.outputPerMillion)}</td>
+                    <td style={{ padding: 9, color: model.isFree ? 'var(--color-apex-green)' : 'var(--color-apex-text)', fontWeight: 600 }}>{price(model.pricing.inputPerMillion)}</td>
+                    <td style={{ padding: 9, color: model.isFree ? 'var(--color-apex-green)' : 'var(--color-apex-text)', fontWeight: 600 }}>{price(model.pricing.outputPerMillion)}</td>
                     <td style={{ padding: 9 }}>{taskCost === null ? '—' : taskCost === 0 ? 'FREE' : `$${taskCost.toFixed(taskCost < 0.01 ? 4 : 3)}`}</td>
                     <td style={{ padding: 9 }}>{contextLabel(model.contextLength)}</td>
                     <td style={{ padding: 9 }}>
@@ -513,7 +513,7 @@ export function ModelRouterPanel() {
       <div style={{ border: '1px solid rgba(90,158,174,0.25)', borderRadius: 10, padding: 14, background: 'rgba(90,158,174,0.03)' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', marginBottom: 10 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-            <BarChart3 size={15} color="#5a9eae" />
+            <BarChart3 size={15} color="var(--color-apex-signal)" />
             <div>
               <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--color-apex-text)' }}>Observed Model Intelligence</div>
               <div style={{ fontSize: 9, color: 'var(--color-apex-muted)', marginTop: 2 }}>30-day evidence from actual APEX generations joined to completed task outcomes.</div>
@@ -537,7 +537,7 @@ export function ModelRouterPanel() {
           </select>
         </div>
 
-        {intelligenceQuery.error && <div style={{ color: '#c45c66', fontSize: 10 }}>Could not load model evidence: {(intelligenceQuery.error as Error).message}</div>}
+        {intelligenceQuery.error && <div style={{ color: 'var(--color-apex-red)', fontSize: 10 }}>Could not load model evidence: {(intelligenceQuery.error as Error).message}</div>}
         {intelligence && (
           <>
             <div style={{ fontSize: 10, color: 'var(--color-apex-muted)', lineHeight: 1.5, marginBottom: 10 }}>
@@ -546,7 +546,7 @@ export function ModelRouterPanel() {
             {intelligenceStats.length > 0 ? (
               <div style={{ overflowX: 'auto', border: '1px solid var(--color-apex-border)', borderRadius: 8 }}>
                 <table style={{ width: '100%', minWidth: 760, borderCollapse: 'collapse', fontSize: 10 }}>
-                  <thead><tr style={{ textAlign: 'left', color: 'var(--color-apex-muted)', background: 'rgba(255,255,255,0.02)' }}>
+                  <thead><tr style={{ textAlign: 'left', color: 'var(--color-apex-muted)', background: 'rgba(28, 26, 23, 0.052)' }}>
                     <th style={{ padding: 8 }}>Rank</th><th style={{ padding: 8 }}>Model</th><th style={{ padding: 8 }}>Observed score</th><th style={{ padding: 8 }}>Task success</th><th style={{ padding: 8 }}>Samples</th><th style={{ padding: 8 }}>Avg actual cost</th><th style={{ padding: 8 }}>Avg latency</th><th style={{ padding: 8 }}>Confidence</th>
                   </tr></thead>
                   <tbody>
@@ -587,7 +587,7 @@ export function ModelRouterPanel() {
             {policy.selectedModelIds.map((id, index) => {
               const model = modelById.get(id);
               return (
-                <div key={id} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: 7, borderRadius: 7, background: 'rgba(255,255,255,0.025)', minWidth: 0 }}>
+                <div key={id} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: 7, borderRadius: 7, background: 'rgba(28, 26, 23, 0.06)', minWidth: 0 }}>
                   <span style={{ width: 20, color: 'var(--color-apex-muted)', fontSize: 10 }}>{index + 1}</span>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontSize: 10, fontWeight: 600, color: 'var(--color-apex-text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{model?.name ?? id}</div>
@@ -598,7 +598,7 @@ export function ModelRouterPanel() {
                 </div>
               );
             })}
-            {policy.selectedModelIds.length === 0 && <div style={{ color: '#c45c66', fontSize: 10 }}>Select at least one model before saving.</div>}
+            {policy.selectedModelIds.length === 0 && <div style={{ color: 'var(--color-apex-red)', fontSize: 10 }}>Select at least one model before saving.</div>}
           </div>
         </div>
 
@@ -632,14 +632,14 @@ export function ModelRouterPanel() {
       </div>
 
       {ineligibleSelected && (
-        <div style={{ color: '#c45c66', fontSize: 11 }}>
+        <div style={{ color: 'var(--color-apex-red)', fontSize: 11 }}>
           Remove arbitrary paid models from the saved roster. Paid continuity is a dedicated runtime exception and is managed separately.
         </div>
       )}
       {(saveMutation.error || resetMutation.error) && (
-        <div style={{ color: '#c45c66', fontSize: 11 }}>{((saveMutation.error ?? resetMutation.error) as Error).message}</div>
+        <div style={{ color: 'var(--color-apex-red)', fontSize: 11 }}>{((saveMutation.error ?? resetMutation.error) as Error).message}</div>
       )}
-      {savedMessage && <div style={{ color: '#6a9f78', fontSize: 11, display: 'flex', alignItems: 'center', gap: 5 }}><Check size={13} /> {savedMessage}</div>}
+      {savedMessage && <div style={{ color: 'var(--color-apex-green)', fontSize: 11, display: 'flex', alignItems: 'center', gap: 5 }}><Check size={13} /> {savedMessage}</div>}
 
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         <button

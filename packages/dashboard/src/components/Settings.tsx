@@ -27,12 +27,12 @@ import { ModelRouterPanel } from './ModelRouterPanel.js';
 import { CalendarSettingsPanel } from './CalendarSettingsPanel.js';
 
 const CATEGORY_LABELS: Record<string, { label: string; color: string }> = {
-  ai: { label: 'AI Models', color: '#8b7ec8' },
-  search: { label: 'Search & Lead Data', color: '#5a9eae' },
-  voice: { label: 'Voice & Communications', color: '#c9a84a' },
-  dev: { label: 'Development', color: '#6a9f78' },
-  data: { label: 'Managed Projects & Data', color: '#6d8fc2' },
-  business: { label: 'Business & Payments', color: '#b978a6' },
+  ai: { label: 'AI Models', color: 'var(--color-apex-purple)' },
+  search: { label: 'Search & Lead Data', color: 'var(--color-apex-signal)' },
+  voice: { label: 'Voice & Communications', color: 'var(--color-apex-yellow)' },
+  dev: { label: 'Development', color: 'var(--color-apex-green)' },
+  data: { label: 'Managed Projects & Data', color: '#33538a' },
+  business: { label: 'Business & Payments', color: 'var(--color-apex-purple)' },
 };
 
 const CATEGORY_ORDER = ['ai', 'search', 'voice', 'dev', 'data', 'business'];
@@ -57,14 +57,14 @@ function integrationIcon(integration: IntegrationCatalogItem) {
 function probeColor(status: IntegrationProbeResult['status']) {
   switch (status) {
     case 'connected':
-      return '#6a9f78';
+      return '#3d7550';
     case 'configured':
-      return '#5a9eae';
+      return '#2f6f7f';
     case 'rate_limited':
-      return '#c9a84a';
+      return '#7d6218';
     case 'billing_required':
     case 'invalid_key':
-      return '#c45c66';
+      return '#a23b4a';
     default:
       return '#b978a6';
   }
@@ -88,7 +88,7 @@ function IntegrationCard({
 
   const cat = CATEGORY_LABELS[integration.category] ?? {
     label: integration.category,
-    color: '#5a9eae',
+    color: 'var(--color-apex-signal)',
   };
   const hasConfigured = integration.envVars.some((envVar) => envVar.configured);
   const hasEnteredValue = integration.envVars.some((envVar) => Boolean(values[envVar.key]?.trim()));
@@ -196,7 +196,7 @@ function IntegrationCard({
                   padding: '1px 6px',
                   borderRadius: 3,
                   background: 'rgba(106,159,120,0.1)',
-                  color: '#6a9f78',
+                  color: 'var(--color-apex-green)',
                   fontWeight: 600,
                 }}
               >
@@ -223,7 +223,7 @@ function IntegrationCard({
         <motion.div
           initial={{ opacity: 0, height: 0 }}
           animate={{ opacity: 1, height: 'auto' }}
-          style={{ padding: '0 16px 16px', borderTop: '1px solid rgba(255,255,255,0.04)' }}
+          style={{ padding: '0 16px 16px', borderTop: '1px solid rgba(28, 26, 23, 0.084)' }}
         >
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginTop: 12 }}>
             {integration.envVars.map((envVar) => {
@@ -262,7 +262,7 @@ function IntegrationCard({
                       <button
                         onClick={() => setShowSecrets((previous) => ({ ...previous, [envVar.key]: !previous[envVar.key] }))}
                         style={{
-                          background: 'rgba(255,255,255,0.04)',
+                          background: 'rgba(28, 26, 23, 0.084)',
                           border: '1px solid var(--color-apex-border)',
                           borderRadius: 8,
                           padding: '0 10px',
@@ -308,7 +308,7 @@ function IntegrationCard({
             })}
 
             {saveError && (
-              <div style={{ fontSize: 11, color: '#c45c66' }}>Save/test failed: {saveError}</div>
+              <div style={{ fontSize: 11, color: 'var(--color-apex-red)' }}>Save/test failed: {saveError}</div>
             )}
 
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -383,7 +383,7 @@ function ProjectAutonomyPanel() {
       }}
     >
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-        <Shield size={20} color="#c9a84a" />
+        <Shield size={20} color="var(--color-apex-yellow)" />
         <span style={{ fontSize: 15, fontWeight: 700, color: 'var(--color-apex-text)' }}>Project autonomy allowlist</span>
       </div>
       <p style={{ fontSize: 12, color: 'var(--color-apex-muted)', margin: '0 0 14px', lineHeight: 1.45 }}>
@@ -546,7 +546,7 @@ export function Settings() {
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
-          <Shield size={20} color="#5a9eae" />
+          <Shield size={20} color="var(--color-apex-signal)" />
           <span style={{ fontSize: 15, fontWeight: 700, color: 'var(--color-apex-text)' }}>Autonomy Level</span>
         </div>
         <p style={{ fontSize: 12, color: 'var(--color-apex-muted)', margin: '0 0 16px', lineHeight: 1.4 }}>
@@ -567,8 +567,8 @@ export function Settings() {
                   flex: '1 1 0',
                   minWidth: 120,
                   minHeight: 56,
-                  background: active ? 'rgba(90,158,174,0.12)' : 'rgba(255,255,255,0.03)',
-                  border: `1px solid ${active ? 'rgba(90,158,174,0.4)' : 'rgba(255,255,255,0.08)'}`,
+                  background: active ? 'rgba(90,158,174,0.12)' : 'rgba(28, 26, 23, 0.068)',
+                  border: `1px solid ${active ? 'rgba(90,158,174,0.4)' : 'rgba(28, 26, 23, 0.148)'}`,
                   borderRadius: 10,
                   padding: '10px 14px',
                   cursor: 'pointer',
@@ -598,7 +598,7 @@ export function Settings() {
       {/* Provider recovery */}
       <div className="glass-card" style={{ padding: 16, border: '1px solid rgba(196,92,102,0.2)' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-          <Zap size={17} color="#c9a84a" />
+          <Zap size={17} color="var(--color-apex-yellow)" />
           <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--color-apex-text)' }}>Workforce Recovery</span>
         </div>
         <div style={{ fontSize: 11, lineHeight: 1.5, color: 'var(--color-apex-muted)', marginBottom: 10 }}>
@@ -613,14 +613,14 @@ export function Settings() {
           {recoverMutation.isPending ? 'Recovering…' : 'Recover provider failures'}
         </button>
         {recoverMutation.isSuccess && (
-          <div style={{ fontSize: 11, color: '#6a9f78', marginTop: 8 }}>
+          <div style={{ fontSize: 11, color: 'var(--color-apex-green)', marginTop: 8 }}>
             Requeued {recoverMutation.data.recoveredTasks} task(s); reset {recoverMutation.data.resetAgentRows} agent row(s).
             {recoverMutation.data.skippedTasks > 0 ? ` ${recoverMutation.data.skippedTasks} more matching task(s) remain for a later batch.` : ''}
             {' '}{recoverMutation.data.note}
           </div>
         )}
         {recoverMutation.isError && (
-          <div style={{ fontSize: 11, color: '#c45c66', marginTop: 8 }}>
+          <div style={{ fontSize: 11, color: 'var(--color-apex-red)', marginTop: 8 }}>
             Recovery failed: {recoverMutation.error.message}
           </div>
         )}
@@ -629,10 +629,10 @@ export function Settings() {
       {/* System overview */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 12 }}>
         {[
-          { label: 'Agents', value: agents.length, color: '#8b7ec8', icon: <Cpu size={14} /> },
-          { label: 'Tools', value: tools.length, color: '#5a9eae', icon: <Zap size={14} /> },
-          { label: 'Configured', value: configuredCount, color: '#6a9f78', icon: <Check size={14} /> },
-          { label: 'Missing', value: Math.max(0, integrations.length - configuredCount), color: '#c45c66', icon: <Shield size={14} /> },
+          { label: 'Agents', value: agents.length, color: 'var(--color-apex-purple)', icon: <Cpu size={14} /> },
+          { label: 'Tools', value: tools.length, color: 'var(--color-apex-signal)', icon: <Zap size={14} /> },
+          { label: 'Configured', value: configuredCount, color: 'var(--color-apex-green)', icon: <Check size={14} /> },
+          { label: 'Missing', value: Math.max(0, integrations.length - configuredCount), color: 'var(--color-apex-red)', icon: <Shield size={14} /> },
         ].map((stat) => (
           <div key={stat.label} className="glass-card" style={{ padding: '12px 14px' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: stat.color, marginBottom: 4 }}>
@@ -661,7 +661,7 @@ export function Settings() {
             alignItems: 'center',
             gap: 8,
             padding: '10px 14px',
-            background: 'rgba(255,255,255,0.03)',
+            background: 'rgba(28, 26, 23, 0.068)',
             borderRadius: 8,
             border: '1px solid var(--color-apex-border)',
             fontFamily: 'var(--font-mono)',
@@ -687,7 +687,7 @@ export function Settings() {
         </div>
       )}
       {integrationsError && (
-        <div className="glass-card" style={{ padding: 16, color: '#c45c66', fontSize: 12 }}>
+        <div className="glass-card" style={{ padding: 16, color: 'var(--color-apex-red)', fontSize: 12 }}>
           Could not load integrations: {integrationsError.message}
         </div>
       )}
@@ -695,7 +695,7 @@ export function Settings() {
       {CATEGORY_ORDER.map((category) => {
         const categoryIntegrations = integrations.filter((integration) => integration.category === category);
         if (categoryIntegrations.length === 0) return null;
-        const categoryInfo = CATEGORY_LABELS[category] ?? { label: category, color: '#5a9eae' };
+        const categoryInfo = CATEGORY_LABELS[category] ?? { label: category, color: 'var(--color-apex-signal)' };
         return (
           <div key={category}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
@@ -722,7 +722,7 @@ export function Settings() {
       {tools.length > 0 && (
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
-            <div style={{ width: 8, height: 8, borderRadius: '50%', background: '#5a9eae' }} />
+            <div style={{ width: 8, height: 8, borderRadius: '50%', background: '#2f6f7f' }} />
             <span style={{ fontSize: 14, fontWeight: 700, color: 'var(--color-apex-text)' }}>Available Tools</span>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 200px), 1fr))', gap: 8 }}>
@@ -740,7 +740,7 @@ export function Settings() {
                       padding: '1px 6px',
                       borderRadius: 3,
                       background: 'rgba(255,216,10,0.1)',
-                      color: '#c9a84a',
+                      color: 'var(--color-apex-yellow)',
                       fontWeight: 600,
                       display: 'inline-block',
                     }}

@@ -7,34 +7,34 @@ type RoutedAgent = Agent & { routeLabel?: string };
 
 /* Hierarchy ink: brass for authority, signal for eng live, green for ops */
 const ROLE_COLORS: Record<string, string> = {
-  CEO: '#b8956c',
-  CTO: '#5a9eae',
-  COO: '#6a9f78',
-  LEAD_DEV: '#8b7ec8',
-  FRONTEND: '#5a9eae',
-  BACKEND: '#5a9eae',
-  DEVOPS: '#5a9eae',
-  QA: '#c9a84a',
-  RESEARCH: '#6a9f78',
-  DOCS: '#6a9f78',
-  OPS: '#6a9f78',
-  SALES: '#b8956c',
-  MARKETING: '#b8956c',
-  CUSTOMER_SUCCESS: '#6a9f78',
-  QA_DIRECTOR: '#c9a84a',
+  CEO: '#7d5f36',
+  CTO: '#2f6f7f',
+  COO: '#3d7550',
+  LEAD_DEV: '#5f529e',
+  FRONTEND: '#2f6f7f',
+  BACKEND: '#2f6f7f',
+  DEVOPS: '#2f6f7f',
+  QA: '#7d6218',
+  RESEARCH: '#3d7550',
+  DOCS: '#3d7550',
+  OPS: '#3d7550',
+  SALES: '#7d5f36',
+  MARKETING: '#7d5f36',
+  CUSTOMER_SUCCESS: '#3d7550',
+  QA_DIRECTOR: '#7d6218',
 };
 
 const STATUS_COLORS: Record<string, string> = {
   idle: '#8a909c',
-  thinking: '#5a9eae',
-  acting: '#8b7ec8',
-  blocked: '#c4894a',
-  error: '#c45c66',
-  done: '#6a9f78',
+  thinking: '#2f6f7f',
+  acting: '#5f529e',
+  blocked: '#8f5a22',
+  error: '#a23b4a',
+  done: '#3d7550',
 };
 
 function StatusDot({ status }: { status: string }) {
-  const color = STATUS_COLORS[status] ?? '#64748b';
+  const color = STATUS_COLORS[status] ?? 'var(--color-apex-muted)';
   const isPulsing = status === 'thinking' || status === 'acting';
   return (
     <span
@@ -55,7 +55,7 @@ function StatusDot({ status }: { status: string }) {
 function AgentCard({ agent }: { agent: RoutedAgent }) {
   const { agentStatuses } = useWebSocket();
   const liveStatus = agentStatuses[agent.id] ?? agent.liveStatus ?? agent.status;
-  const roleColor = ROLE_COLORS[agent.role] ?? '#64748b';
+  const roleColor = ROLE_COLORS[agent.role] ?? '#5f6672';
 
   return (
     <motion.div

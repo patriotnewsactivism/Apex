@@ -14,7 +14,7 @@ const inputStyle: React.CSSProperties = {
   maxWidth: '100%',
   padding: '9px 11px',
   borderRadius: 6,
-  background: 'rgba(0,0,0,0.28)',
+  background: '#ffffff',
   border: '1px solid var(--color-apex-line)',
   color: 'var(--color-apex-text)',
   fontFamily: 'var(--font-sans)',
@@ -55,7 +55,7 @@ function ThreadRow({
         border: 'none',
         cursor: 'pointer',
         background: active ? 'var(--color-apex-brass-soft)' : 'transparent',
-        color: active ? 'var(--color-apex-brass)' : 'var(--color-apex-text)',
+        color: active ? 'var(--color-apex-brass-ink)' : 'var(--color-apex-text)',
       }}
     >
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 12.5, fontWeight: 600 }}>
@@ -89,7 +89,7 @@ function MessageBubble({ message }: { message: SmsMessage }) {
           minWidth: 0,
           padding: '8px 12px',
           borderRadius: 10,
-          background: outbound ? 'var(--color-apex-brass-soft)' : 'rgba(255,255,255,0.06)',
+          background: outbound ? 'var(--color-apex-brass-soft)' : 'rgba(28, 26, 23, 0.116)',
           border: `1px solid ${outbound ? 'rgba(184,150,94,0.35)' : 'var(--color-apex-line)'}`,
         }}
       >
