@@ -70,13 +70,13 @@ import {
 export type BridgeLegRole = 'operator' | 'customer' | 'ai' | 'monitor' | 'whisper' | 'barge';
 
 const BRIDGE_ROLES = new Set<BridgeLegRole>(['operator', 'customer', 'ai', 'monitor', 'whisper', 'barge']);
-export const APPROVED_APEX_OUTBOUND_NUMBER = '+18329757665';
-// 7665 is APEX's own number (Matthew, 2026-12-15): canonical APEX outbound
-// caller ID. Barbara's 0065 line stays approved for explicit per-call
-// selection and AI routing, but a legacy APEX_FRONT_DESK_NUMBER=0065
-// resolves to the canonical 7665 outbound line (see
-// configuredApexOutboundNumber), so existing deployments keep dialing
-// until the operator updates Railway / integrationSettings to 7665.
+export const APPROVED_APEX_OUTBOUND_NUMBER = '+18323071234';
+// 832-307-1234 is APEX's own number (Matthew, 2026-12-16): canonical APEX
+// outbound caller ID and the Apex Front Desk inbound line. Barbara's 0065
+// line stays approved for explicit per-call selection and AI routing, but a
+// legacy APEX_FRONT_DESK_NUMBER=0065 resolves to the canonical outbound line
+// (see configuredApexOutboundNumber), so existing deployments keep dialing
+// until the operator updates Railway / integrationSettings.
 // Hank's newsroom line (CNAM 'ON YOUR SIDE'): approved so bridge legs show the
 // newsroom caller ID and the bring-in-ai leg reaches Hank directly.
 export const NEWSROOM_BRIDGE_NUMBER = '+13466461352';
@@ -84,6 +84,10 @@ const APPROVED_APEX_OUTBOUND_NUMBERS: readonly string[] = [
   APPROVED_APEX_OUTBOUND_NUMBER,
   '+13466460065',
   NEWSROOM_BRIDGE_NUMBER,
+  // The former APEX sales line. Kept approved so an existing
+  // APEX_FRONT_DESK_NUMBER setting and explicit per-call overrides keep
+  // working; the canonical default above is 832-307-1234.
+  '+18329757665',
 ];
 
 interface ClientState {
@@ -195,7 +199,7 @@ export function configuredApexOutboundNumber(): string | null {
   const normalized = normalizeE164(process.env.APEX_FRONT_DESK_NUMBER);
   if (!normalized || !APPROVED_APEX_OUTBOUND_NUMBERS.includes(normalized)) return null;
   // Migrate a legacy Barbara-line (0065) configuration to the canonical
-  // APEX 7665 caller ID without altering inbound/AI line routing or
+  // APEX 832-307-1234 caller ID without altering inbound/AI line routing or
   // explicit per-call caller-ID overrides.
   return normalized === '+13466460065' ? APPROVED_APEX_OUTBOUND_NUMBER : normalized;
 }

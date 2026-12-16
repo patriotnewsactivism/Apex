@@ -26,7 +26,7 @@ There is no SignalWire code in the APEX repo (GitHub code search for "signalwire
 | Spec item | Implementation |
 |---|---|
 | Selectable participant | DIALER_PARTICIPANTS registry in packages/api-server/src/apex-dialer.ts (Marcus, Hank, Jason). Picker in the dashboard "APEX AI Dialer" card. |
-| AI calls Matthew first from 7665 | POST /api/call-bridge/dialer/start dials the operator leg with caller ID +18329757665. |
+| AI calls Matthew first from 832-307-1234 | POST /api/call-bridge/dialer/start dials the operator leg with caller ID +18323071234. |
 | Announces on the line, staying quiet, asks if ready | On Matthew's answer, Telnyx speak plays the ready prompt to his leg only. |
 | Waits for go before dialing target | Session status awaiting_go. Target is dialed by POST /api/call-bridge/:id/go (Go button) or a spoken go detected in transcription on Matthew's leg. The claim is atomic, so it dials once. |
 | Takeover / stay quiet / hand back | Existing POST /:id/takeover (unmute AI) and POST /:id/hand-back (mute AI). |

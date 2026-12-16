@@ -55,7 +55,7 @@ The offer: any donation of $100 or more earns 6 months of exclusive VIP access (
 
 ## Verification
 
-After the backend deploy and Cartesia tool configuration, test with a Cartesia phone call (not only the browser preview): lead lookup; qualification; calendar slot check; confirmed booking; consented SMS; an explicit DNC; a human transfer; and the completed call row in APEX Sales Ops. Check that +1 832-975-7665 is the originating number on **APEX Telnyx calls** (the bridge follows `APEX_FRONT_DESK_NUMBER`; set it to +18329757665 in Railway and in any stored `integrationSettings` row — a legacy 0065 value resolves to 7665 in code until migrated). Cartesia calls need their own configured number/trunk before making the same caller-ID claim. Measure tool and turn latency from real call logs; no endpoint can promise a fixed 400 ms response when a calendar, database, or carrier is involved.
+After the backend deploy and Cartesia tool configuration, test with a Cartesia phone call (not only the browser preview): lead lookup; qualification; calendar slot check; confirmed booking; consented SMS; an explicit DNC; a human transfer; and the completed call row in APEX Sales Ops. Check that +1 832-307-1234 is the originating number on **APEX Telnyx calls** (the bridge follows `APEX_FRONT_DESK_NUMBER`; set it to +18323071234 in Railway and in any stored `integrationSettings` row — a legacy 0065 value resolves to the canonical line in code until migrated). Cartesia calls need their own configured number/trunk before making the same caller-ID claim. Measure tool and turn latency from real call logs; no endpoint can promise a fixed 400 ms response when a calendar, database, or carrier is involved.
 
 
 ### Railway credential resilience
