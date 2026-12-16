@@ -327,7 +327,7 @@ export function LeadsPanel() {
               value={provider}
               onChange={(event) => setProvider(event.target.value)}
               placeholder="Provider name, for example apollo"
-              style={{ flex: '1 1 160px', minWidth: 0, padding: '8px 10px', borderRadius: 6, border: '1px solid var(--color-apex-line)', background: '#ffffff', color: 'var(--color-apex-text)' }}
+              style={{ flex: '1 1 160px', minWidth: 0, padding: '8px 10px', borderRadius: 6, border: '1px solid var(--color-apex-line)', background: 'var(--color-apex-card)', color: 'var(--color-apex-text)' }}
             />
             <label style={{ fontSize: 12, color: 'var(--color-apex-muted)', display: 'flex', alignItems: 'center', gap: 6 }}>
               <input type="checkbox" checked={overwrite} onChange={(event) => setOverwrite(event.target.checked)} />
@@ -339,7 +339,7 @@ export function LeadsPanel() {
             onChange={(event) => setImportText(event.target.value)}
             placeholder={'Company Name,Email,Phone,Decision Maker,Title\nNorthside Dental,ada@northside.example,+17135550100,Ada Lopez,Owner'}
             rows={6}
-            style={{ width: '100%', boxSizing: 'border-box', padding: 10, borderRadius: 6, border: '1px solid var(--color-apex-line)', background: '#ffffff', color: 'var(--color-apex-text)', fontFamily: 'var(--font-mono)', fontSize: 12 }}
+            style={{ width: '100%', boxSizing: 'border-box', padding: 10, borderRadius: 6, border: '1px solid var(--color-apex-line)', background: 'var(--color-apex-card)', color: 'var(--color-apex-text)', fontFamily: 'var(--font-mono)', fontSize: 12 }}
           />
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <button className="btn-secondary" onClick={() => importPreview.mutate()} disabled={!importText.trim() || importPreview.isPending}>Preview</button>
@@ -489,7 +489,7 @@ export function LeadsPanel() {
                         onClick={() => setExpandedId(isExpanded ? null : lead.id)}
                         style={{
                           cursor: 'pointer',
-                          borderBottom: '1px solid rgba(28, 26, 23, 0.068)',
+                          borderBottom: '1px solid rgba(244, 241, 234, 0.068)',
                           background: isExpanded ? 'rgba(90,158,174,0.03)' : 'transparent',
                         }}
                         whileHover={{ background: 'rgba(90,158,174,0.03)' }}
@@ -573,7 +573,7 @@ export function LeadsPanel() {
                               updateStatus.mutate({ id: lead.id, status: e.target.value });
                             }}
                             style={{
-                              background: STATUS_BG[lead.status] ?? 'rgba(28, 26, 23, 0.1)',
+                              background: STATUS_BG[lead.status] ?? 'rgba(244, 241, 234, 0.1)',
                               border: `1px solid ${STATUS_COLORS[lead.status] ?? '#666'}44`,
                               borderRadius: 4,
                               padding: '2px 6px',
@@ -633,7 +633,7 @@ export function LeadsPanel() {
                       </motion.tr>
                       {isExpanded && (
                         <tr key={`${lead.id}-detail`}>
-                          <td colSpan={9} style={{ padding: '12px 24px', background: '#ffffff' }}>
+                          <td colSpan={9} style={{ padding: '12px 24px', background: 'var(--color-apex-card)' }}>
                             <div className="apex-grid-collapse" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
                               <div>
                                 <div style={{ fontSize: 10, color: 'var(--color-apex-muted)', textTransform: 'uppercase', fontWeight: 600, marginBottom: 4 }}>

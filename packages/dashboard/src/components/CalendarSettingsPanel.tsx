@@ -232,7 +232,7 @@ const inputStyle = {
   maxWidth: '100%',
   boxSizing: 'border-box' as const,
   minWidth: 0,
-  background: 'rgba(28, 26, 23, 0.068)',
+  background: 'rgba(244, 241, 234, 0.068)',
   color: 'var(--color-apex-text)',
   border: '1px solid var(--color-apex-line)',
   borderRadius: 6,

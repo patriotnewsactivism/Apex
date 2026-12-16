@@ -62,7 +62,7 @@ const inputStyle: CSSProperties = {
   maxWidth: '100%',
   padding: '9px 11px',
   borderRadius: 6,
-  background: '#ffffff',
+  background: 'var(--color-apex-card)',
   border: '1px solid var(--color-apex-line)',
   color: 'var(--color-apex-text)',
   fontFamily: 'var(--font-sans)',
@@ -106,7 +106,7 @@ function Badge({ text, tone }: { text: string; tone: string }) {
         fontFamily: 'var(--font-mono)',
         color: tone,
         border: `1px solid ${tone}`,
-        background: '#ffffff',
+        background: 'var(--color-apex-card)',
       }}
     >
       {text}
@@ -386,7 +386,7 @@ export function NewsroomPanel() {
                 display: 'flex',
                 flexDirection: 'column',
                 gap: 4,
-                background: '#ffffff',
+                background: 'var(--color-apex-card)',
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
@@ -448,7 +448,7 @@ export function NewsroomPanel() {
               padding: 14,
               borderRadius: 8,
               border: '1px solid var(--color-apex-border)',
-              background: '#ffffff',
+              background: 'var(--color-apex-card)',
               display: 'flex',
               flexDirection: 'column',
               gap: 10,
@@ -903,7 +903,7 @@ export function NewsroomPanel() {
                 border: '1px solid var(--color-apex-border)',
                 borderRadius: 8,
                 padding: '11px 13px',
-                background: '#ffffff',
+                background: 'var(--color-apex-card)',
                 display: 'flex',
                 flexDirection: 'column',
                 gap: 8,

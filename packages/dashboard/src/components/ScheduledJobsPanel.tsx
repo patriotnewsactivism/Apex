@@ -27,7 +27,7 @@ export function ScheduledJobsPanel() {
             style={{
               display: 'flex', alignItems: 'center', gap: 6, padding: '8px 10px', borderRadius: 5,
               border: `1px solid ${view === 'agenda' ? 'var(--color-apex-brass)' : 'var(--color-apex-line)'}`,
-              background: view === 'agenda' ? 'var(--color-apex-brass-soft)' : 'rgba(28, 26, 23, 0.06)',
+              background: view === 'agenda' ? 'var(--color-apex-brass-soft)' : 'rgba(244, 241, 234, 0.06)',
               color: view === 'agenda' ? 'var(--color-apex-brass-ink)' : 'var(--color-apex-muted)',
               cursor: 'pointer', fontFamily: 'var(--font-mono)', fontSize: 9,
             }}
@@ -40,7 +40,7 @@ export function ScheduledJobsPanel() {
             style={{
               display: 'flex', alignItems: 'center', gap: 6, padding: '8px 10px', borderRadius: 5,
               border: `1px solid ${view === 'registry' ? 'var(--color-apex-brass)' : 'var(--color-apex-line)'}`,
-              background: view === 'registry' ? 'var(--color-apex-brass-soft)' : 'rgba(28, 26, 23, 0.06)',
+              background: view === 'registry' ? 'var(--color-apex-brass-soft)' : 'rgba(244, 241, 234, 0.06)',
               color: view === 'registry' ? 'var(--color-apex-brass-ink)' : 'var(--color-apex-muted)',
               cursor: 'pointer', fontFamily: 'var(--font-mono)', fontSize: 9,
             }}

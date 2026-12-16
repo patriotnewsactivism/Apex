@@ -234,7 +234,7 @@ function EventButton({
         width: '100%',
         borderRadius: 8,
         border: `1px solid ${selected ? 'var(--color-apex-brass)' : 'var(--color-apex-line)'}`,
-        background: 'rgba(28, 26, 23, 0.068)',
+        background: 'rgba(244, 241, 234, 0.068)',
         padding: compact ? '6px 8px' : '10px 12px',
         cursor: 'pointer',
         color: 'inherit',

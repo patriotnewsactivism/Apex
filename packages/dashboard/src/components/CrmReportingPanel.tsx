@@ -30,8 +30,8 @@ import {
 const wrap: CSSProperties = { overflowWrap: 'anywhere', wordBreak: 'break-word', minWidth: 0, maxWidth: '100%' };
 const row: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', minWidth: 0 };
 const label: CSSProperties = { fontSize: 12, color: 'var(--color-apex-muted)' };
-const input: CSSProperties = { flex: '1 1 150px', minWidth: 0, padding: '6px 8px', borderRadius: 6, border: '1px solid var(--color-apex-line)', background: '#ffffff', color: 'var(--color-apex-text)' };
-const card: CSSProperties = { minWidth: 0, padding: 12, borderRadius: 10, background: '#ffffff', border: '1px solid rgba(28, 26, 23, 0.18)' };
+const input: CSSProperties = { flex: '1 1 150px', minWidth: 0, padding: '6px 8px', borderRadius: 6, border: '1px solid var(--color-apex-line)', background: 'var(--color-apex-card)', color: 'var(--color-apex-text)' };
+const card: CSSProperties = { minWidth: 0, padding: 12, borderRadius: 10, background: 'var(--color-apex-card)', border: '1px solid rgba(244, 241, 234, 0.18)' };
 const statValue: CSSProperties = { fontSize: 22, fontWeight: 700, lineHeight: 1.15 };
 
 function usd(value: number): string {
@@ -56,7 +56,7 @@ function Stat({ title, value, hint }: { title: string; value: string; hint?: str
 function Bar({ value, max, tone = 'var(--color-apex-brass)' }: { value: number; max: number; tone?: string }) {
   const width = max > 0 ? Math.max(2, Math.round((value / max) * 100)) : 0;
   return (
-    <div style={{ flex: '1 1 80px', height: 8, borderRadius: 4, background: 'rgba(28, 26, 23, 0.148)', minWidth: 40 }}>
+    <div style={{ flex: '1 1 80px', height: 8, borderRadius: 4, background: 'rgba(244, 241, 234, 0.148)', minWidth: 40 }}>
       <div style={{ width: `${width}%`, height: '100%', borderRadius: 4, background: tone }} />
     </div>
   );
@@ -315,7 +315,7 @@ export function CrmReportingPanel() {
           )}
           <span style={label}>{from || to ? `Window: ${from || 'start'} → ${to || 'now'}` : 'All time'}</span>
         </div>
-        <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', padding: 4, borderRadius: 8, background: '#ffffff', border: '1px solid var(--color-apex-line)' }}>
+        <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', padding: 4, borderRadius: 8, background: 'var(--color-apex-card)', border: '1px solid var(--color-apex-line)' }}>
           {TABS.map((t) => {
             const active = tab === t.id;
             return (

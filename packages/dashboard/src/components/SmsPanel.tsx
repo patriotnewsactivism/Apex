@@ -14,7 +14,7 @@ const inputStyle: React.CSSProperties = {
   maxWidth: '100%',
   padding: '9px 11px',
   borderRadius: 6,
-  background: '#ffffff',
+  background: 'var(--color-apex-card)',
   border: '1px solid var(--color-apex-line)',
   color: 'var(--color-apex-text)',
   fontFamily: 'var(--font-sans)',
@@ -89,7 +89,7 @@ function MessageBubble({ message }: { message: SmsMessage }) {
           minWidth: 0,
           padding: '8px 12px',
           borderRadius: 10,
-          background: outbound ? 'var(--color-apex-brass-soft)' : 'rgba(28, 26, 23, 0.116)',
+          background: outbound ? 'var(--color-apex-brass-soft)' : 'rgba(244, 241, 234, 0.116)',
           border: `1px solid ${outbound ? 'rgba(184,150,94,0.35)' : 'var(--color-apex-line)'}`,
         }}
       >

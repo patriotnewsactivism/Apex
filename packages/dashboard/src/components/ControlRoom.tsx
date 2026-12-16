@@ -146,8 +146,8 @@ function ScheduleCard({ job }: { job: ScheduledJobRow }) {
               key={preset.cron}
               onClick={() => updateMutation.mutate({ cronExpression: preset.cron })}
               style={{
-                background: isActive ? 'rgba(90,158,174,0.15)' : 'rgba(28, 26, 23, 0.084)',
-                border: `1px solid ${isActive ? 'rgba(90,158,174,0.4)' : 'rgba(28, 26, 23, 0.148)'}`,
+                background: isActive ? 'rgba(90,158,174,0.15)' : 'rgba(244, 241, 234, 0.084)',
+                border: `1px solid ${isActive ? 'rgba(90,158,174,0.4)' : 'rgba(244, 241, 234, 0.148)'}`,
                 borderRadius: 6,
                 padding: '4px 10px',
                 fontSize: 11,
@@ -171,8 +171,8 @@ function ScheduleCard({ job }: { job: ScheduledJobRow }) {
           onChange={(e) => setCustomCron(e.target.value)}
           style={{
             flex: 1,
-            background: 'rgba(28, 26, 23, 0.068)',
-            border: '1px solid rgba(28, 26, 23, 0.148)',
+            background: 'rgba(244, 241, 234, 0.068)',
+            border: '1px solid rgba(244, 241, 234, 0.148)',
             borderRadius: 6,
             padding: '6px 10px',
             fontSize: 12,
@@ -285,8 +285,8 @@ function AgentBehaviorCard({ agent }: { agent: Agent }) {
               style={{
                 flex: 1,
                 height: 24,
-                background: n <= concurrency ? 'rgba(90,158,174,0.2)' : 'rgba(28, 26, 23, 0.068)',
-                border: `1px solid ${n === concurrency ? 'rgba(90,158,174,0.5)' : 'rgba(28, 26, 23, 0.116)'}`,
+                background: n <= concurrency ? 'rgba(90,158,174,0.2)' : 'rgba(244, 241, 234, 0.068)',
+                border: `1px solid ${n === concurrency ? 'rgba(90,158,174,0.5)' : 'rgba(244, 241, 234, 0.116)'}`,
                 borderRadius: 4,
                 cursor: 'pointer',
                 transition: 'all 0.15s',

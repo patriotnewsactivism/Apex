@@ -268,7 +268,7 @@ export function LogStream() {
             display: 'flex',
             padding: 2,
             gap: 2,
-            background: 'rgba(28, 26, 23, 0.076)',
+            background: 'rgba(244, 241, 234, 0.076)',
             border: '1px solid var(--color-apex-line)',
             borderRadius: 6,
           }}
@@ -303,7 +303,7 @@ export function LogStream() {
               border: 0,
               borderRadius: 4,
               cursor: 'pointer',
-              background: mode === 'technical' ? 'rgba(28, 26, 23, 0.116)' : 'transparent',
+              background: mode === 'technical' ? 'rgba(244, 241, 234, 0.116)' : 'transparent',
               color: mode === 'technical' ? 'var(--color-apex-text)' : 'var(--color-apex-muted)',
               fontSize: 11,
               fontWeight: 600,
@@ -426,7 +426,7 @@ export function LogStream() {
                   gap: 10,
                   alignItems: 'start',
                   padding: '9px 2px',
-                  borderBottom: '1px solid rgba(28, 26, 23, 0.092)',
+                  borderBottom: '1px solid rgba(244, 241, 234, 0.092)',
                   minWidth: 0,
                 }}
               >
@@ -495,7 +495,7 @@ export function LogStream() {
                   gap: 8,
                   alignItems: 'flex-start',
                   padding: '3px 0',
-                  borderBottom: '1px solid rgba(28, 26, 23, 0.068)',
+                  borderBottom: '1px solid rgba(244, 241, 234, 0.068)',
                   maxWidth: '100%',
                   minWidth: 0,
                 }}

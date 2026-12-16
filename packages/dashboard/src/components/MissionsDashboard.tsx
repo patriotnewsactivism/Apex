@@ -285,7 +285,7 @@ function MissionDetailModal({ mission, onClose }: { mission: MissionDetail; onCl
           {/* Target definition */}
           <div style={{ marginBottom: 16 }}>
             <div style={{ fontSize: 11, color: 'var(--color-apex-muted)', fontWeight: 500, marginBottom: 4, textTransform: 'uppercase', letterSpacing: '0.04em' }}>Target Definition</div>
-            <pre style={{ fontSize: 12, fontFamily: 'var(--font-mono)', color: 'var(--color-apex-muted)', background: 'rgba(28, 26, 23, 0.068)', padding: '8px 12px', borderRadius: 6, overflow: 'auto', border: '1px solid var(--color-apex-line)' }}>
+            <pre style={{ fontSize: 12, fontFamily: 'var(--font-mono)', color: 'var(--color-apex-muted)', background: 'rgba(244, 241, 234, 0.068)', padding: '8px 12px', borderRadius: 6, overflow: 'auto', border: '1px solid var(--color-apex-line)' }}>
               {JSON.stringify(mission.targetDefinition, null, 2)}
             </pre>
           </div>
@@ -332,13 +332,13 @@ function MissionDetailModal({ mission, onClose }: { mission: MissionDetail; onCl
               Mission Steps ({mission.activeTasks.length} active / {mission.completedTasks} completed / {mission.totalTasks} total)
             </div>
             {mission.activeTasks.length === 0 && mission.totalTasks === 0 ? (
-              <div style={{ padding: '12px', textAlign: 'center', color: 'var(--color-apex-muted)', fontSize: 12, background: 'rgba(28, 26, 23, 0.052)', borderRadius: 6, border: '1px dashed var(--color-apex-line)' }}>
+              <div style={{ padding: '12px', textAlign: 'center', color: 'var(--color-apex-muted)', fontSize: 12, background: 'rgba(244, 241, 234, 0.052)', borderRadius: 6, border: '1px dashed var(--color-apex-line)' }}>
                 No steps created yet. Steps are created by agents as they execute the mission.
               </div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                 {mission.activeTasks.map(t => (
-                  <div key={t.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 10px', background: 'rgba(28, 26, 23, 0.052)', borderRadius: 5, borderLeft: `2px solid ${STATUS_COLOR[t.status]?.dot || '#5f6672'}` }}>
+                  <div key={t.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 10px', background: 'rgba(244, 241, 234, 0.052)', borderRadius: 5, borderLeft: `2px solid ${STATUS_COLOR[t.status]?.dot || '#5f6672'}` }}>
                     <span style={{ fontSize: 10, fontFamily: 'var(--font-mono)', color: STATUS_COLOR[t.status]?.text || 'var(--color-apex-muted)', textTransform: 'uppercase', flexShrink: 0 }}>{t.status}</span>
                     <span style={{ fontSize: 12, color: 'var(--color-apex-text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>{t.title}</span>
                     <span style={{ fontSize: 10, fontFamily: 'var(--font-mono)', color: 'var(--color-apex-muted)', flexShrink: 0 }}>P{t.priority}</span>
@@ -479,7 +479,7 @@ function CreateMissionDialog({ onClose, onCreated }: { onClose: () => void; onCr
               onChange={e => setObjective(e.target.value)}
               placeholder="e.g., Generate 12 qualified demonstrations with commercial roofing companies in Texas..."
               rows={3}
-              style={{ width: '100%', padding: '8px 12px', background: 'rgba(28, 26, 23, 0.068)', border: '1px solid var(--color-apex-line)', borderRadius: 6, color: 'var(--color-apex-text)', fontSize: 13, fontFamily: 'var(--font-sans)', resize: 'vertical', outline: 'none' }}
+              style={{ width: '100%', padding: '8px 12px', background: 'rgba(244, 241, 234, 0.068)', border: '1px solid var(--color-apex-line)', borderRadius: 6, color: 'var(--color-apex-text)', fontSize: 13, fontFamily: 'var(--font-sans)', resize: 'vertical', outline: 'none' }}
             />
           </div>
 
@@ -489,7 +489,7 @@ function CreateMissionDialog({ onClose, onCreated }: { onClose: () => void; onCr
               value={title}
               onChange={e => setTitle(e.target.value)}
               placeholder="Leave blank to auto-generate from objective"
-              style={{ width: '100%', padding: '8px 12px', background: 'rgba(28, 26, 23, 0.068)', border: '1px solid var(--color-apex-line)', borderRadius: 6, color: 'var(--color-apex-text)', fontSize: 13, fontFamily: 'var(--font-sans)', outline: 'none' }}
+              style={{ width: '100%', padding: '8px 12px', background: 'rgba(244, 241, 234, 0.068)', border: '1px solid var(--color-apex-line)', borderRadius: 6, color: 'var(--color-apex-text)', fontSize: 13, fontFamily: 'var(--font-sans)', outline: 'none' }}
             />
           </div>
 
@@ -503,7 +503,7 @@ function CreateMissionDialog({ onClose, onCreated }: { onClose: () => void; onCr
                 type="date"
                 value={deadlineAt}
                 onChange={e => setDeadlineAt(e.target.value)}
-                style={{ width: '100%', padding: '8px 12px', background: 'rgba(28, 26, 23, 0.068)', border: '1px solid var(--color-apex-line)', borderRadius: 6, color: 'var(--color-apex-text)', fontSize: 13, fontFamily: 'var(--font-sans)', outline: 'none' }}
+                style={{ width: '100%', padding: '8px 12px', background: 'rgba(244, 241, 234, 0.068)', border: '1px solid var(--color-apex-line)', borderRadius: 6, color: 'var(--color-apex-text)', fontSize: 13, fontFamily: 'var(--font-sans)', outline: 'none' }}
               />
             </div>
           </div>
@@ -512,7 +512,7 @@ function CreateMissionDialog({ onClose, onCreated }: { onClose: () => void; onCr
             <label style={{ display: 'block', fontSize: 11, color: 'var(--color-apex-muted)', fontWeight: 500, marginBottom: 4, textTransform: 'uppercase', letterSpacing: '0.04em' }}>Allowed Channels</label>
             <div style={{ display: 'flex', gap: 8 }}>
               {['call', 'email', 'sms'].map(ch => (
-                <label key={ch} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 10px', background: 'rgba(28, 26, 23, 0.068)', border: '1px solid var(--color-apex-line)', borderRadius: 5, cursor: 'pointer', fontSize: 12 }}>
+                <label key={ch} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 10px', background: 'rgba(244, 241, 234, 0.068)', border: '1px solid var(--color-apex-line)', borderRadius: 5, cursor: 'pointer', fontSize: 12 }}>
                   <input
                     type="checkbox"
                     checked={channels.includes(ch)}
@@ -533,7 +533,7 @@ function CreateMissionDialog({ onClose, onCreated }: { onClose: () => void; onCr
             <label style={{ display: 'block', fontSize: 11, color: 'var(--color-apex-muted)', fontWeight: 500, marginBottom: 4, textTransform: 'uppercase', letterSpacing: '0.04em' }}>First Touch Opt-In</label>
             <div style={{ display: 'flex', gap: 8 }}>
               {(['manual', 'auto_with_warn'] as const).map(opt => (
-                <label key={opt} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 10px', background: 'rgba(28, 26, 23, 0.068)', border: '1px solid var(--color-apex-line)', borderRadius: 5, cursor: 'pointer', fontSize: 12 }}>
+                <label key={opt} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 10px', background: 'rgba(244, 241, 234, 0.068)', border: '1px solid var(--color-apex-line)', borderRadius: 5, cursor: 'pointer', fontSize: 12 }}>
                   <input
                     type="radio"
                     name="firstTouchOptIn"
@@ -660,7 +660,7 @@ export function MissionsDashboard() {
               onClick={() => setActiveFilter(s === 'all' ? null : s)}
               style={{
                 padding: '4px 10px',
-                background: activeFilter === s ? 'var(--color-apex-brass-soft)' : 'rgba(28, 26, 23, 0.068)',
+                background: activeFilter === s ? 'var(--color-apex-brass-soft)' : 'rgba(244, 241, 234, 0.068)',
                 border: `1px solid ${activeFilter === s ? 'var(--color-apex-brass)' : 'var(--color-apex-line)'}`,
                 borderRadius: 12,
                 cursor: 'pointer',
@@ -787,7 +787,7 @@ export function MissionsDashboard() {
                 }}
               >
                 <span>{item.label}</span>
-                <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11, background: activeFilter === item.id ? 'rgba(212,165,116,0.2)' : 'rgba(28, 26, 23, 0.1)', padding: '1px 6px', borderRadius: 3 }}>
+                <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11, background: activeFilter === item.id ? 'rgba(212,165,116,0.2)' : 'rgba(244, 241, 234, 0.1)', padding: '1px 6px', borderRadius: 3 }}>
                   {item.count}
                 </span>
               </button>
@@ -796,7 +796,7 @@ export function MissionsDashboard() {
         </div>
 
         {/* Legend */}
-        <div style={{ padding: '10px 12px', background: 'rgba(28, 26, 23, 0.052)', borderRadius: 6, border: '1px solid var(--color-apex-line)' }}>
+        <div style={{ padding: '10px 12px', background: 'rgba(244, 241, 234, 0.052)', borderRadius: 6, border: '1px solid var(--color-apex-line)' }}>
           <div style={{ fontSize: 10, color: 'var(--color-apex-muted)', marginBottom: 6, fontWeight: 500, textTransform: 'uppercase', letterSpacing: '0.04em' }}>Status Legend</div>
           {Object.entries(STATUS_COLOR).map(([status, colors]) => (
             <div key={status} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 10, marginBottom: 2 }}>

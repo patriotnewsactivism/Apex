@@ -11,7 +11,7 @@ const fieldStyle: React.CSSProperties = {
   padding: '8px 10px',
   borderRadius: 6,
   border: '1px solid var(--color-apex-line)',
-  background: '#ffffff',
+  background: 'var(--color-apex-card)',
   color: 'var(--color-apex-text)',
   fontSize: 13,
 };

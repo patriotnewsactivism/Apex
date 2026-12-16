@@ -161,7 +161,7 @@ export function MultiAppPanel() {
             animate={{ opacity: 1, y: 0 }}
             style={{
               background: 'var(--color-apex-surface)',
-              border: '1px solid rgba(28, 26, 23, 0.148)',
+              border: '1px solid rgba(244, 241, 234, 0.148)',
               borderRadius: 14,
               padding: '20px',
               display: 'flex',

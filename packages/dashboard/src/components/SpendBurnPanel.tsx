@@ -115,7 +115,7 @@ export function SpendBurnPanel() {
             padding: '7px 10px',
             borderRadius: 5,
             border: '1px solid var(--color-apex-line)',
-            background: 'rgba(28, 26, 23, 0.068)',
+            background: 'rgba(244, 241, 234, 0.068)',
             color: 'var(--color-apex-text)',
             cursor: 'pointer',
             fontFamily: 'var(--font-mono)',
@@ -243,7 +243,7 @@ export function SpendBurnPanel() {
               padding: '7px 10px',
               borderRadius: 5,
               border: '1px solid var(--color-apex-line)',
-              background: 'rgba(28, 26, 23, 0.068)',
+              background: 'rgba(244, 241, 234, 0.068)',
               color: 'var(--color-apex-muted)',
               cursor: isFetching ? 'default' : 'pointer',
               fontFamily: 'var(--font-mono)',
@@ -343,7 +343,7 @@ export function SpendBurnPanel() {
           style={{
             height: 8,
             borderRadius: 999,
-            background: 'rgba(28, 26, 23, 0.116)',
+            background: 'rgba(244, 241, 234, 0.116)',
             overflow: 'hidden',
             marginTop: 11,
           }}
@@ -436,7 +436,7 @@ export function SpendBurnPanel() {
           style={{
             height: 8,
             borderRadius: 999,
-            background: 'rgba(28, 26, 23, 0.116)',
+            background: 'rgba(244, 241, 234, 0.116)',
             overflow: 'hidden',
             marginTop: 11,
           }}
@@ -491,7 +491,7 @@ export function SpendBurnPanel() {
                   {provider.provider}
                 </div>
                 <div style={{ minWidth: 0 }}>
-                  <div style={{ height: 6, borderRadius: 999, background: 'rgba(28, 26, 23, 0.108)', overflow: 'hidden' }}>
+                  <div style={{ height: 6, borderRadius: 999, background: 'rgba(244, 241, 234, 0.108)', overflow: 'hidden' }}>
                     <div
                       style={{
                         width: `${relative}%`,

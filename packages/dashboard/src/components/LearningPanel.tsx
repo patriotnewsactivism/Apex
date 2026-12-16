@@ -211,7 +211,7 @@ export function LearningPanel() {
             <Lightbulb size={16} color="var(--color-apex-yellow)" /> Learning Insights Feed
           </h3>
           {insights.length === 0 ? (
-            <div style={{ padding: 24, textAlign: 'center', color: 'var(--color-apex-muted)', background: 'rgba(28, 26, 23, 0.052)', borderRadius: 12, border: '1px solid rgba(28, 26, 23, 0.116)' }}>
+            <div style={{ padding: 24, textAlign: 'center', color: 'var(--color-apex-muted)', background: 'rgba(244, 241, 234, 0.052)', borderRadius: 12, border: '1px solid rgba(244, 241, 234, 0.116)' }}>
               No insights generated yet. Execute more tasks or click "Run Pattern Analysis" above.
             </div>
           ) : (
@@ -223,7 +223,7 @@ export function LearningPanel() {
                   animate={{ opacity: 1, y: 0 }}
                   style={{
                     background: 'var(--color-apex-surface)',
-                    border: '1px solid rgba(28, 26, 23, 0.148)',
+                    border: '1px solid rgba(244, 241, 234, 0.148)',
                     borderRadius: 12,
                     padding: '16px 20px',
                   }}
@@ -263,7 +263,7 @@ export function LearningPanel() {
             />
           </div>
           {recommendations.length === 0 ? (
-            <div style={{ padding: 24, textAlign: 'center', color: 'var(--color-apex-muted)', background: 'rgba(28, 26, 23, 0.052)', borderRadius: 12, border: '1px solid rgba(28, 26, 23, 0.116)' }}>
+            <div style={{ padding: 24, textAlign: 'center', color: 'var(--color-apex-muted)', background: 'rgba(244, 241, 234, 0.052)', borderRadius: 12, border: '1px solid rgba(244, 241, 234, 0.116)' }}>
               No pending strategy recommendations.
             </div>
           ) : (

@@ -35,7 +35,7 @@ function Metric({
       style={{
         padding: '14px 16px',
         borderRadius: 8,
-        background: '#ffffff',
+        background: 'var(--color-apex-card)',
         border: '1px solid var(--color-apex-line)',
         display: 'flex',
         flexDirection: 'column',
@@ -82,7 +82,7 @@ const inputStyle: React.CSSProperties = {
   maxWidth: '100%',
   padding: '9px 11px',
   borderRadius: 6,
-  background: '#ffffff',
+  background: 'var(--color-apex-card)',
   border: '1px solid var(--color-apex-line)',
   color: 'var(--color-apex-text)',
   fontFamily: 'var(--font-sans)',
@@ -186,7 +186,7 @@ export function UpcomingAppointments() {
               style={{
                 padding: '12px 14px',
                 borderRadius: 8,
-                background: '#ffffff',
+                background: 'var(--color-apex-card)',
                 border: '1px solid var(--color-apex-line)',
                 display: 'flex',
                 flexDirection: 'column',
@@ -318,7 +318,7 @@ export function CostAndMonitoring({ data }: { data: SalesOpsOverview }) {
                   color: 'var(--color-apex-muted)',
                   padding: '3px 8px',
                   borderRadius: 4,
-                  background: '#ffffff',
+                  background: 'var(--color-apex-card)',
                   border: '1px solid var(--color-apex-line)',
                 }}
               >

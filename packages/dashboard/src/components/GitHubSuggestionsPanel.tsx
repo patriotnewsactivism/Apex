@@ -16,7 +16,7 @@ function SuggestionCard({ suggestion }: { suggestion: GitHubSuggestionRow }) {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['github-suggestions'] }),
   });
   return (
-    <article style={{ background: 'var(--color-apex-card)', border: '1px solid rgba(28, 26, 23, 0.148)', borderRadius: 12, padding: 16, display: 'flex', flexDirection: 'column', gap: 8 }}>
+    <article style={{ background: 'var(--color-apex-card)', border: '1px solid rgba(244, 241, 234, 0.148)', borderRadius: 12, padding: 16, display: 'flex', flexDirection: 'column', gap: 8 }}>
       <div style={{ color: 'var(--color-apex-muted)', fontSize: 10 }}>
         {suggestion.repoFullName}{suggestion.repoIsPrivate ? ' · private' : ''}
         {suggestion.reviewedAt ? ` · reviewed ${new Date(suggestion.reviewedAt).toLocaleString()}` : ''}
@@ -36,10 +36,10 @@ function SuggestionCard({ suggestion }: { suggestion: GitHubSuggestionRow }) {
         ))}
       </div>
       <div style={{ display: 'flex', gap: 8, marginTop: 'auto' }}>
-        <button onClick={() => act.mutate('save')} disabled={act.isPending || suggestion.status === 'saved'} style={{ display: 'flex', alignItems: 'center', gap: 5, padding: '8px 11px', borderRadius: 8, border: '1px solid rgba(28, 26, 23, 0.212)', background: 'transparent', color: 'var(--color-apex-text)', cursor: 'pointer', fontSize: 11, minHeight: 38 }}>
+        <button onClick={() => act.mutate('save')} disabled={act.isPending || suggestion.status === 'saved'} style={{ display: 'flex', alignItems: 'center', gap: 5, padding: '8px 11px', borderRadius: 8, border: '1px solid rgba(244, 241, 234, 0.212)', background: 'transparent', color: 'var(--color-apex-text)', cursor: 'pointer', fontSize: 11, minHeight: 38 }}>
           <Bookmark size={13} /> {suggestion.status === 'saved' ? 'Saved' : 'Save'}
         </button>
-        <button onClick={() => act.mutate('dismiss')} disabled={act.isPending} style={{ display: 'flex', alignItems: 'center', gap: 5, padding: '8px 11px', borderRadius: 8, border: '1px solid rgba(28, 26, 23, 0.148)', background: 'transparent', color: 'var(--color-apex-muted)', cursor: 'pointer', fontSize: 11, minHeight: 38 }}>
+        <button onClick={() => act.mutate('dismiss')} disabled={act.isPending} style={{ display: 'flex', alignItems: 'center', gap: 5, padding: '8px 11px', borderRadius: 8, border: '1px solid rgba(244, 241, 234, 0.148)', background: 'transparent', color: 'var(--color-apex-muted)', cursor: 'pointer', fontSize: 11, minHeight: 38 }}>
           <Trash2 size={13} /> Dismiss
         </button>
         <button
@@ -47,7 +47,7 @@ function SuggestionCard({ suggestion }: { suggestion: GitHubSuggestionRow }) {
             if (suggestion.museTask) await navigator.clipboard.writeText(suggestion.museTask);
             setCopied(true);
           }}
-          style={{ display: 'flex', alignItems: 'center', gap: 5, padding: '8px 11px', borderRadius: 8, border: '1px solid rgba(28, 26, 23, 0.148)', background: 'transparent', color: 'var(--color-apex-muted)', cursor: 'pointer', fontSize: 11, minHeight: 38 }}
+          style={{ display: 'flex', alignItems: 'center', gap: 5, padding: '8px 11px', borderRadius: 8, border: '1px solid rgba(244, 241, 234, 0.148)', background: 'transparent', color: 'var(--color-apex-muted)', cursor: 'pointer', fontSize: 11, minHeight: 38 }}
         >
           <Copy size={13} /> {copied ? 'Copied' : 'Copy Muse task'}
         </button>
@@ -91,7 +91,7 @@ export function GitHubSuggestionsPanel() {
             aria-label="Filter by repo"
             value={repoFilter}
             onChange={(event) => setRepoFilter(event.target.value)}
-            style={{ background: 'var(--color-apex-card)', color: 'var(--color-apex-text)', border: '1px solid rgba(28, 26, 23, 0.212)', borderRadius: 8, padding: '8px 10px', fontSize: 11, minHeight: 38 }}
+            style={{ background: 'var(--color-apex-card)', color: 'var(--color-apex-text)', border: '1px solid rgba(244, 241, 234, 0.212)', borderRadius: 8, padding: '8px 10px', fontSize: 11, minHeight: 38 }}
           >
             <option value="">All included repos</option>
             {(data?.repos ?? []).filter((repo) => repo.included).map((repo) => (

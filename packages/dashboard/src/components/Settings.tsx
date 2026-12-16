@@ -223,7 +223,7 @@ function IntegrationCard({
         <motion.div
           initial={{ opacity: 0, height: 0 }}
           animate={{ opacity: 1, height: 'auto' }}
-          style={{ padding: '0 16px 16px', borderTop: '1px solid rgba(28, 26, 23, 0.084)' }}
+          style={{ padding: '0 16px 16px', borderTop: '1px solid rgba(244, 241, 234, 0.084)' }}
         >
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginTop: 12 }}>
             {integration.envVars.map((envVar) => {
@@ -262,7 +262,7 @@ function IntegrationCard({
                       <button
                         onClick={() => setShowSecrets((previous) => ({ ...previous, [envVar.key]: !previous[envVar.key] }))}
                         style={{
-                          background: 'rgba(28, 26, 23, 0.084)',
+                          background: 'rgba(244, 241, 234, 0.084)',
                           border: '1px solid var(--color-apex-border)',
                           borderRadius: 8,
                           padding: '0 10px',
@@ -567,8 +567,8 @@ export function Settings() {
                   flex: '1 1 0',
                   minWidth: 120,
                   minHeight: 56,
-                  background: active ? 'rgba(90,158,174,0.12)' : 'rgba(28, 26, 23, 0.068)',
-                  border: `1px solid ${active ? 'rgba(90,158,174,0.4)' : 'rgba(28, 26, 23, 0.148)'}`,
+                  background: active ? 'rgba(90,158,174,0.12)' : 'rgba(244, 241, 234, 0.068)',
+                  border: `1px solid ${active ? 'rgba(90,158,174,0.4)' : 'rgba(244, 241, 234, 0.148)'}`,
                   borderRadius: 10,
                   padding: '10px 14px',
                   cursor: 'pointer',
@@ -661,7 +661,7 @@ export function Settings() {
             alignItems: 'center',
             gap: 8,
             padding: '10px 14px',
-            background: 'rgba(28, 26, 23, 0.068)',
+            background: 'rgba(244, 241, 234, 0.068)',
             borderRadius: 8,
             border: '1px solid var(--color-apex-border)',
             fontFamily: 'var(--font-mono)',

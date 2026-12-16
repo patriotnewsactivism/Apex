@@ -48,7 +48,7 @@ function TabStrip({ active, onChange }: { active: SubTab; onChange: (tab: SubTab
         flexWrap: 'wrap',
         padding: 4,
         borderRadius: 8,
-        background: '#ffffff',
+        background: 'var(--color-apex-card)',
         border: '1px solid var(--color-apex-line)',
       }}
     >

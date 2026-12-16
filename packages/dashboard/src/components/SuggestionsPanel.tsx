@@ -86,10 +86,10 @@ function SuggestionCard({ suggestion }: { suggestion: SuggestionRow }) {
         <span style={{ color: meta.color, background: `${meta.color}12`, borderRadius: 4, padding: '2px 7px', fontSize: 10, fontWeight: 700 }}>
           VALUE {suggestion.valueScore}/100
         </span>
-        <span style={{ color: 'var(--color-apex-muted)', background: 'rgba(28, 26, 23, 0.084)', borderRadius: 4, padding: '2px 7px', fontSize: 10 }}>
+        <span style={{ color: 'var(--color-apex-muted)', background: 'rgba(244, 241, 234, 0.084)', borderRadius: 4, padding: '2px 7px', fontSize: 10 }}>
           {suggestion.impact} impact · {suggestion.difficulty} effort
         </span>
-        <span style={{ color: 'var(--color-apex-muted)', background: 'rgba(28, 26, 23, 0.084)', borderRadius: 4, padding: '2px 7px', fontSize: 10 }}>
+        <span style={{ color: 'var(--color-apex-muted)', background: 'rgba(244, 241, 234, 0.084)', borderRadius: 4, padding: '2px 7px', fontSize: 10 }}>
           {percentage(suggestion.confidence)} confidence · {percentage(suggestion.novelty)} novelty
         </span>
       </div>
@@ -101,7 +101,7 @@ function SuggestionCard({ suggestion }: { suggestion: SuggestionRow }) {
           <div><strong>Observed evidence:</strong> {observed.map(String).join(' · ')}</div>
         )}
         {suggestion.category === 'prompt_improvement' && typeof suggestion.proposedPlan?.candidatePrompt === 'string' && (
-          <pre style={{ whiteSpace: 'pre-wrap', maxHeight: 220, overflow: 'auto', fontSize: 10, padding: 10, borderRadius: 8, background: '#ffffff' }}>
+          <pre style={{ whiteSpace: 'pre-wrap', maxHeight: 220, overflow: 'auto', fontSize: 10, padding: 10, borderRadius: 8, background: 'var(--color-apex-card)' }}>
             {suggestion.proposedPlan.candidatePrompt}
           </pre>
         )}
@@ -126,7 +126,7 @@ function SuggestionCard({ suggestion }: { suggestion: SuggestionRow }) {
             aria-label="Dismiss and teach APEX not to repeat this idea"
             onClick={() => dismiss.mutate()}
             disabled={dismiss.isPending || implement.isPending}
-            style={{ display: 'flex', alignItems: 'center', gap: 5, padding: '8px 10px', borderRadius: 8, border: '1px solid rgba(28, 26, 23, 0.148)', background: 'transparent', color: 'var(--color-apex-muted)', cursor: 'pointer', fontSize: 11, minHeight: 38 }}
+            style={{ display: 'flex', alignItems: 'center', gap: 5, padding: '8px 10px', borderRadius: 8, border: '1px solid rgba(244, 241, 234, 0.148)', background: 'transparent', color: 'var(--color-apex-muted)', cursor: 'pointer', fontSize: 11, minHeight: 38 }}
           >
             <Trash2 size={13} /> {dismiss.isPending ? 'Learning…' : 'Not useful'}
           </button>
@@ -197,7 +197,7 @@ export function SuggestionsPanel() {
       </div>
 
       {suggestions.length === 0 ? (
-        <div style={{ textAlign: 'center', padding: 38, color: 'var(--color-apex-muted)', background: 'var(--color-apex-card)', borderRadius: 12, border: '1px solid rgba(28, 26, 23, 0.116)' }}>
+        <div style={{ textAlign: 'center', padding: 38, color: 'var(--color-apex-muted)', background: 'var(--color-apex-card)', borderRadius: 12, border: '1px solid rgba(244, 241, 234, 0.116)' }}>
           <Sparkles size={36} style={{ margin: '0 auto 10px', display: 'block', opacity: 0.5 }} />
           <div style={{ fontSize: 13, fontWeight: 700 }}>Building the next opportunity set</div>
           <div style={{ fontSize: 11, marginTop: 4 }}>Discovery continues on schedule even while the dashboard is closed.</div>

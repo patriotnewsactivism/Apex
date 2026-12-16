@@ -180,7 +180,7 @@ export function WebinarDirector() {
         )}
 
         {publicUrl && (
-          <div className="webinar-room-link" style={{ marginTop: 16, padding: isMobile ? 10 : 12, borderRadius: 7, background: '#ffffff', display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+          <div className="webinar-room-link" style={{ marginTop: 16, padding: isMobile ? 10 : 12, borderRadius: 7, background: 'var(--color-apex-card)', display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
             <Radio size={15} color="var(--color-apex-brass-ink)" />
             <code style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--color-apex-muted)', fontSize: 11 }}>{publicUrl}</code>
             <button className="apex-icon-btn" onClick={() => void copyRoom()} style={iconButton} title="Copy attendee link"><Copy size={15} /></button>
@@ -367,7 +367,7 @@ export function WebinarDirector() {
               isMobile ? (
                 <div className="webinar-attendee-cards" style={{ display: 'grid', gap: 8 }}>
                   {dashboard.attendees.slice(0, 20).map((a) => (
-                    <div key={a.id} style={{ padding: 11, border: '1px solid var(--color-apex-line)', borderRadius: 7, background: '#ffffff', minWidth: 0 }}>
+                    <div key={a.id} style={{ padding: 11, border: '1px solid var(--color-apex-line)', borderRadius: 7, background: 'var(--color-apex-card)', minWidth: 0 }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'flex-start' }}>
                         <div style={{ minWidth: 0 }}>
                           <strong style={{ display: 'block', overflowWrap: 'anywhere' }}>{a.name}</strong>
@@ -475,7 +475,7 @@ function formatClock(seconds: number): string {
 
 function MiniMetric({ label, value }: { label: string; value: string }) {
   return (
-    <div style={{ padding: 9, border: '1px solid var(--color-apex-line)', borderRadius: 6, background: '#ffffff' }}>
+    <div style={{ padding: 9, border: '1px solid var(--color-apex-line)', borderRadius: 6, background: 'var(--color-apex-card)' }}>
       <div style={{ color: 'var(--color-apex-muted)', fontFamily: 'var(--font-mono)', fontSize: 8, textTransform: 'uppercase', letterSpacing: '0.07em' }}>{label}</div>
       <div style={{ marginTop: 4, color: 'var(--color-apex-text)', fontFamily: 'var(--font-mono)', fontSize: 13 }}>{value}</div>
     </div>
@@ -484,7 +484,7 @@ function MiniMetric({ label, value }: { label: string; value: string }) {
 
 function Metric({ label, value }: { label: string; value: number }) {
   return (
-    <div style={{ padding: 12, border: '1px solid var(--color-apex-line)', borderRadius: 7, background: '#ffffff' }}>
+    <div style={{ padding: 12, border: '1px solid var(--color-apex-line)', borderRadius: 7, background: 'var(--color-apex-card)' }}>
       <div style={{ fontFamily: 'var(--font-mono)', fontSize: 9, textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--color-apex-muted)' }}>{label}</div>
       <div className="apex-display" style={{ fontSize: 24, marginTop: 5, color: 'var(--color-apex-text)' }}>{value}</div>
     </div>
@@ -506,7 +506,7 @@ const primaryButton: React.CSSProperties = {
 
 const secondaryButton: React.CSSProperties = {
   border: '1px solid var(--color-apex-line)',
-  background: 'rgba(28, 26, 23, 0.068)',
+  background: 'rgba(244, 241, 234, 0.068)',
   color: 'var(--color-apex-text)',
   borderRadius: 6,
   padding: '9px 12px',
@@ -530,7 +530,7 @@ const dangerButton: React.CSSProperties = {
 
 const iconButton: React.CSSProperties = {
   border: '1px solid var(--color-apex-line)',
-  background: 'rgba(28, 26, 23, 0.068)',
+  background: 'rgba(244, 241, 234, 0.068)',
   color: 'var(--color-apex-muted)',
   borderRadius: 6,
   width: 34,
