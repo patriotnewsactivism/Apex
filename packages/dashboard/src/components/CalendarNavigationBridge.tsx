@@ -1,6 +1,12 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { CalendarClock } from 'lucide-react';
 import { useIsMobile } from '../hooks/useIsMobile.js';
+
+/** The public landing page renders its own sticky CTA and has no scheduler, so
+ *  the operator shortcut must not float over it. `.pl-shell` only exists there. */
+function isPublicLanding(): boolean {
+  return Boolean(document.querySelector('.pl-shell'));
+}
 
 function relabelScheduledNavigation() {
   const scheduled = document.getElementById('nav-scheduled');
@@ -41,15 +47,21 @@ function navigateToScheduledPage() {
 
 export function CalendarNavigationBridge() {
   const isMobile = useIsMobile();
+  const [publicLanding, setPublicLanding] = useState(false);
 
   useEffect(() => {
+    const sync = () => setPublicLanding(isPublicLanding());
+    sync();
     relabelScheduledNavigation();
-    const observer = new MutationObserver(() => relabelScheduledNavigation());
+    const observer = new MutationObserver(() => {
+      relabelScheduledNavigation();
+      sync();
+    });
     observer.observe(document.body, { childList: true, subtree: true, characterData: true });
     return () => observer.disconnect();
   }, []);
 
-  if (!isMobile) return null;
+  if (!isMobile || publicLanding) return null;
 
   return (
     <button

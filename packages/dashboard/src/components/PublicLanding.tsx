@@ -219,7 +219,7 @@ export function PublicLanding({ onOperatorLogin }: PublicLandingProps) {
             onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
             aria-label="APEX home"
           >
-            <span className="pl-brand-mark" aria-hidden="true">ΛΛ</span>
+            <span className="pl-brand-mark" aria-hidden="true" />
             <span className="pl-brand-name">APEX</span>
           </button>
           <div className="pl-nav-links">
