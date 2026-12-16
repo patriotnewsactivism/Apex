@@ -112,9 +112,9 @@ describe('configured sales voice override', () => {
 });
 
 describe('sales agent spoken name', () => {
-  it('defaults to Daniel and takes a configured name', () => {
-    expect(cartesiaSalesSpokenName({})).toBe('Daniel');
+  it('defaults to Don and takes a configured name', () => {
+    expect(cartesiaSalesSpokenName({})).toBe('Don');
     expect(cartesiaSalesSpokenName({ CARTESIA_SALES_SPOKEN_NAME: '  Riley  ' })).toBe('Riley');
-    expect(cartesiaSalesSpokenName({ CARTESIA_SALES_SPOKEN_NAME: '   ' })).toBe('Daniel');
+    expect(cartesiaSalesSpokenName({ CARTESIA_SALES_SPOKEN_NAME: '   ' })).toBe('Don');
   });
 });

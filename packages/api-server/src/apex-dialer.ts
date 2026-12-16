@@ -2,7 +2,8 @@
 //
 // Spec (Matthew, by voice, Dec 9, 2026): the selected AI participant (Marcus,
 // Hank or Jason, by name; more voices can be added later) calls Matthew first
-// from +1 346-646-0065. It announces it is on the line and staying quiet, then
+// from APEX's own line, +1 832-307-1234 (0065 is We the People News's number and
+// 7665 is the buildmybot.app main line). It announces it is on the line and staying quiet, then
 // asks whether he is ready for it to call the target, giving him a moment for
 // last-second adjustments. When he says go, it dials the target itself. When
 // the target answers, Matthew can cue the AI to take over, keep it quiet while
@@ -18,7 +19,7 @@
 // natural pauses (commas, short sentences). Nothing here changes pitch or tempo.
 
 export const APEX_DIALER_MODE = 'apex_dialer';
-export const APEX_DIALER_CALLER_ID = '+18329757665';
+export const APEX_DIALER_CALLER_ID = '+18323071234';
 
 export type DialerTone = 'compassionate' | 'professional';
 
