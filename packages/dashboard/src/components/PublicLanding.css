@@ -69,12 +69,15 @@
   align-items: center; padding-top: 104px; padding-bottom: 96px;
 }
 .pl-eyebrow {
+  display: flex; align-items: center; gap: 12px;
   text-transform: uppercase; letter-spacing: 0.22em; font-size: 11px;
   color: var(--pl-brass); font-weight: 600; margin: 0 0 22px;
 }
+.pl-eyebrow::before { content: ''; width: 26px; height: 1px; background: var(--pl-brass); flex: none; }
 .pl-hero h1 {
   font-size: clamp(40px, 5.2vw, 66px); line-height: 1.04;
   letter-spacing: -0.015em; margin: 0 0 24px;
+  text-wrap: balance; color: var(--pl-ink);
 }
 .pl-lede { font-size: 18px; line-height: 1.65; color: var(--pl-muted); margin: 0 0 34px; max-width: 32em; }
 .pl-hero-actions { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 26px; }
@@ -89,7 +92,11 @@
 .pl-btn-primary:disabled { opacity: 0.6; cursor: wait; }
 .pl-btn-secondary { background: transparent; color: var(--pl-ink); border-color: var(--pl-line-2); }
 .pl-btn-secondary:hover { border-color: var(--pl-brass); }
-.pl-price-line { font-size: 14.5px; font-weight: 500; letter-spacing: 0.01em; margin: 0 0 14px; }
+.pl-price-line {
+  font-size: 15px; font-weight: 500; letter-spacing: 0.01em; margin: 0 0 14px;
+  color: var(--pl-ink); font-variant-numeric: tabular-nums;
+  padding-left: 14px; border-left: 1px solid var(--pl-brass);
+}
 .pl-trust { display: flex; align-items: center; gap: 8px; color: var(--pl-faint); font-size: 13px; margin: 0; }
 
 .pl-hero-preview {
