@@ -84,7 +84,7 @@ export function CopilotOverlay({ state }: { state: CopilotOverlayState | null })
         style={{
           position: 'fixed', top: 16, left: '50%', transform: 'translateX(-50%)',
           maxWidth: 'min(90vw, 520px)', padding: '9px 14px', borderRadius: 8,
-          border: '1px solid rgba(215,182,106,0.45)', background: '#ffffff',
+          border: '1px solid rgba(215,182,106,0.45)', background: 'var(--color-apex-card)',
           boxShadow: '0 8px 28px rgba(0,0,0,0.4)', color: 'var(--color-apex-brass-ink)',
           fontFamily: 'var(--font-mono)', fontSize: 11, pointerEvents: 'none', zIndex: 91,
         }}

@@ -117,8 +117,8 @@ function TranscriptViewer({ callId, inline }: { callId: string; inline: string |
         onClick={toggle}
         style={{
           display: 'inline-flex', alignItems: 'center', gap: 6, padding: '4px 10px', fontSize: 11,
-          borderRadius: 4, cursor: 'pointer', background: 'rgba(28, 26, 23, 0.1)',
-          color: 'var(--color-apex-text)', border: '1px solid rgba(28, 26, 23, 0.22)',
+          borderRadius: 4, cursor: 'pointer', background: 'rgba(244, 241, 234, 0.1)',
+          color: 'var(--color-apex-text)', border: '1px solid rgba(244, 241, 234, 0.22)',
         }}
       >
         <FileText size={11} /> {open ? 'Hide transcript' : 'View transcript'}
@@ -142,7 +142,7 @@ function CallRow({ call }: { call: CallOutcome }) {
   const hasDetail = call.disposition !== 'failed_to_dial' || Boolean(call.endedReason);
 
   return (
-    <div style={{ borderBottom: '1px solid rgba(28, 26, 23, 0.084)' }}>
+    <div style={{ borderBottom: '1px solid rgba(244, 241, 234, 0.084)' }}>
       <button
         onClick={() => hasDetail && setOpen(!open)}
         disabled={!hasDetail}
@@ -199,7 +199,7 @@ function CallRow({ call }: { call: CallOutcome }) {
         </span>
       </button>
       {open && hasDetail && (
-        <div style={{ margin: '2px 0 10px', padding: 10, background: 'rgba(28, 26, 23, 0.068)', border: '1px solid rgba(28, 26, 23, 0.148)', borderRadius: 6, display: 'flex', flexDirection: 'column', gap: 6 }}>
+        <div style={{ margin: '2px 0 10px', padding: 10, background: 'rgba(244, 241, 234, 0.068)', border: '1px solid rgba(244, 241, 234, 0.148)', borderRadius: 6, display: 'flex', flexDirection: 'column', gap: 6 }}>
           {call.disposition === 'failed_to_dial' && call.endedReason && (
             <div style={{ fontSize: 11, color: 'var(--color-apex-red)' }}>
               <strong>Why it failed:</strong> {call.endedReason}

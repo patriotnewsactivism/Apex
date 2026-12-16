@@ -111,8 +111,8 @@ export function PipelinePanel() {
             style={{
               padding: '8px 14px',
               borderRadius: 8,
-              background: 'rgba(28, 26, 23, 0.116)',
-              border: '1px solid rgba(28, 26, 23, 0.22)',
+              background: 'rgba(244, 241, 234, 0.116)',
+              border: '1px solid rgba(244, 241, 234, 0.22)',
               color: 'var(--color-apex-text)',
               fontSize: 13,
               cursor: 'pointer',
@@ -131,8 +131,8 @@ export function PipelinePanel() {
             style={{
               padding: '8px 14px',
               borderRadius: 8,
-              background: 'rgba(28, 26, 23, 0.116)',
-              border: '1px solid rgba(28, 26, 23, 0.22)',
+              background: 'rgba(244, 241, 234, 0.116)',
+              border: '1px solid rgba(244, 241, 234, 0.22)',
               color: 'var(--color-apex-text)',
               fontSize: 13,
               cursor: 'pointer',
@@ -222,7 +222,7 @@ export function PipelinePanel() {
             <Server size={16} color="var(--color-apex-signal)" /> Deployment Status
           </h3>
           {deploymentsList.length === 0 ? (
-            <div style={{ padding: 24, textAlign: 'center', color: 'var(--color-apex-muted)', background: 'rgba(28, 26, 23, 0.052)', borderRadius: 12, border: '1px solid rgba(28, 26, 23, 0.116)' }}>
+            <div style={{ padding: 24, textAlign: 'center', color: 'var(--color-apex-muted)', background: 'rgba(244, 241, 234, 0.052)', borderRadius: 12, border: '1px solid rgba(244, 241, 234, 0.116)' }}>
               No active deployment records found.
             </div>
           ) : (
@@ -234,7 +234,7 @@ export function PipelinePanel() {
                   animate={{ opacity: 1, y: 0 }}
                   style={{
                     background: 'var(--color-apex-surface)',
-                    border: '1px solid rgba(28, 26, 23, 0.148)',
+                    border: '1px solid rgba(244, 241, 234, 0.148)',
                     borderRadius: 12,
                     padding: '16px 20px',
                   }}
@@ -289,7 +289,7 @@ export function PipelinePanel() {
             <Layers size={16} color="#1d4ed8" /> Recent Pipeline Runs
           </h3>
           {history.length === 0 ? (
-            <div style={{ padding: 24, textAlign: 'center', color: 'var(--color-apex-muted)', background: 'rgba(28, 26, 23, 0.052)', borderRadius: 12, border: '1px solid rgba(28, 26, 23, 0.116)' }}>
+            <div style={{ padding: 24, textAlign: 'center', color: 'var(--color-apex-muted)', background: 'rgba(244, 241, 234, 0.052)', borderRadius: 12, border: '1px solid rgba(244, 241, 234, 0.116)' }}>
               No pipeline run history available.
             </div>
           ) : (
@@ -301,7 +301,7 @@ export function PipelinePanel() {
                   animate={{ opacity: 1, y: 0 }}
                   style={{
                     background: 'var(--color-apex-surface)',
-                    border: '1px solid rgba(28, 26, 23, 0.148)',
+                    border: '1px solid rgba(244, 241, 234, 0.148)',
                     borderRadius: 12,
                     padding: '16px 20px',
                   }}

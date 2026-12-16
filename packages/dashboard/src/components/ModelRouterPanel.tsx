@@ -340,7 +340,7 @@ export function ModelRouterPanel() {
           ['Agent-ready', `${agentReadySelected}/${selectedModels.length || 0}`],
           ['Catalog models', String(models.length)],
         ].map(([label, value]) => (
-          <div key={label} style={{ padding: 12, borderRadius: 8, border: '1px solid var(--color-apex-border)', background: 'rgba(28, 26, 23, 0.044)' }}>
+          <div key={label} style={{ padding: 12, borderRadius: 8, border: '1px solid var(--color-apex-border)', background: 'rgba(244, 241, 234, 0.044)' }}>
             <div style={{ fontSize: 10, color: 'var(--color-apex-muted)' }}>{label}</div>
             <div style={{ fontSize: 18, fontWeight: 700, color: 'var(--color-apex-text)', marginTop: 3 }}>{value}</div>
           </div>
@@ -444,7 +444,7 @@ export function ModelRouterPanel() {
         <div style={{ overflowX: 'auto' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 850, fontSize: 11 }}>
             <thead>
-              <tr style={{ background: 'rgba(28, 26, 23, 0.06)', color: 'var(--color-apex-muted)', textAlign: 'left' }}>
+              <tr style={{ background: 'rgba(244, 241, 234, 0.06)', color: 'var(--color-apex-muted)', textAlign: 'left' }}>
                 <th style={{ padding: 9, width: 40 }}>Use</th>
                 <th style={{ padding: 9 }}>Model</th>
                 <th style={{ padding: 9 }}><DollarSign size={11} style={{ display: 'inline' }} /> Input / M</th>
@@ -546,7 +546,7 @@ export function ModelRouterPanel() {
             {intelligenceStats.length > 0 ? (
               <div style={{ overflowX: 'auto', border: '1px solid var(--color-apex-border)', borderRadius: 8 }}>
                 <table style={{ width: '100%', minWidth: 760, borderCollapse: 'collapse', fontSize: 10 }}>
-                  <thead><tr style={{ textAlign: 'left', color: 'var(--color-apex-muted)', background: 'rgba(28, 26, 23, 0.052)' }}>
+                  <thead><tr style={{ textAlign: 'left', color: 'var(--color-apex-muted)', background: 'rgba(244, 241, 234, 0.052)' }}>
                     <th style={{ padding: 8 }}>Rank</th><th style={{ padding: 8 }}>Model</th><th style={{ padding: 8 }}>Observed score</th><th style={{ padding: 8 }}>Task success</th><th style={{ padding: 8 }}>Samples</th><th style={{ padding: 8 }}>Avg actual cost</th><th style={{ padding: 8 }}>Avg latency</th><th style={{ padding: 8 }}>Confidence</th>
                   </tr></thead>
                   <tbody>
@@ -587,7 +587,7 @@ export function ModelRouterPanel() {
             {policy.selectedModelIds.map((id, index) => {
               const model = modelById.get(id);
               return (
-                <div key={id} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: 7, borderRadius: 7, background: 'rgba(28, 26, 23, 0.06)', minWidth: 0 }}>
+                <div key={id} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: 7, borderRadius: 7, background: 'rgba(244, 241, 234, 0.06)', minWidth: 0 }}>
                   <span style={{ width: 20, color: 'var(--color-apex-muted)', fontSize: 10 }}>{index + 1}</span>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontSize: 10, fontWeight: 600, color: 'var(--color-apex-text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{model?.name ?? id}</div>

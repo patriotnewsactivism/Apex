@@ -50,7 +50,7 @@ function ApprovalCard({
   return (
     <motion.div
       className="glass-card"
-      style={{ padding: 20, borderColor: isPending ? `${accent}4d` : 'rgba(28, 26, 23, 0.148)' }}
+      style={{ padding: 20, borderColor: isPending ? `${accent}4d` : 'rgba(244, 241, 234, 0.148)' }}
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, scale: 0.95 }}
@@ -132,7 +132,7 @@ function ApprovalCard({
         style={{
           fontSize: 11,
           background: 'rgba(0,0,0,0.4)',
-          border: '1px solid rgba(28, 26, 23, 0.116)',
+          border: '1px solid rgba(244, 241, 234, 0.116)',
           borderRadius: 6,
           padding: '10px 12px',
           // Tool args are arbitrary JSON. Keep the horizontal scroll for wide
@@ -219,7 +219,7 @@ function Tab({
       onClick={onClick}
       style={{
         background: active ? 'rgba(90,158,174,0.12)' : 'transparent',
-        border: `1px solid ${active ? 'rgba(90,158,174,0.35)' : 'rgba(28, 26, 23, 0.148)'}`,
+        border: `1px solid ${active ? 'rgba(90,158,174,0.35)' : 'rgba(244, 241, 234, 0.148)'}`,
         borderRadius: 6,
         padding: '6px 14px',
         color: active ? 'var(--color-apex-signal)' : 'var(--color-apex-muted)',
@@ -239,7 +239,7 @@ function Tab({
             fontSize: 11,
             padding: '1px 6px',
             borderRadius: 10,
-            background: active ? 'rgba(90,158,174,0.2)' : 'rgba(28, 26, 23, 0.116)',
+            background: active ? 'rgba(90,158,174,0.2)' : 'rgba(244, 241, 234, 0.116)',
           }}
         >
           {count}
@@ -323,7 +323,7 @@ export function ApprovalQueue() {
             textAlign: 'center',
             color: 'var(--color-apex-muted)',
             padding: '60px 20px',
-            border: '1px dashed rgba(28, 26, 23, 0.148)',
+            border: '1px dashed rgba(244, 241, 234, 0.148)',
             borderRadius: 12,
           }}
         >

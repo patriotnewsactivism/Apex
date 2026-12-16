@@ -60,7 +60,7 @@ function TaskCard({ task }: { task: Task }) {
             fontSize: 9,
             padding: '2px 6px',
             borderRadius: 4,
-            background: 'rgba(28, 26, 23, 0.1)',
+            background: 'rgba(244, 241, 234, 0.1)',
             color: 'var(--color-apex-muted)',
           }}
         >
@@ -71,7 +71,7 @@ function TaskCard({ task }: { task: Task }) {
         <motion.div
           initial={{ opacity: 0, height: 0 }}
           animate={{ opacity: 1, height: 'auto' }}
-          style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid rgba(28, 26, 23, 0.116)' }}
+          style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid rgba(244, 241, 234, 0.116)' }}
         >
           <div style={{ fontSize: 11, color: 'var(--color-apex-muted)', lineHeight: 1.6 }}>
             {task.description.slice(0, 300)}
@@ -149,7 +149,7 @@ export function TaskBoard() {
                 marginBottom: 10,
                 padding: '6px 10px',
                 borderRadius: 8,
-                background: 'rgba(28, 26, 23, 0.068)',
+                background: 'rgba(244, 241, 234, 0.068)',
               }}
             >
               <span
@@ -186,7 +186,7 @@ export function TaskBoard() {
                     fontSize: 11,
                     padding: '20px 0',
                     borderRadius: 8,
-                    border: '1px dashed rgba(28, 26, 23, 0.116)',
+                    border: '1px dashed rgba(244, 241, 234, 0.116)',
                   }}
                 >
                   Empty

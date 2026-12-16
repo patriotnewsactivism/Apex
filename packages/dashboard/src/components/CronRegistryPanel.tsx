@@ -83,7 +83,7 @@ export function CronRegistryPanel() {
                   disabled={toggleMutation.isPending}
                   title={job.enabled ? 'Pause' : 'Enable'}
                   aria-label={`${job.enabled ? 'Pause' : 'Enable'} ${job.name}`}
-                  style={{ background: 'rgba(28, 26, 23, 0.084)', border: '1px solid var(--color-apex-line)', borderRadius: 5, padding: '7px 8px', cursor: 'pointer', color: job.enabled ? 'var(--color-apex-orange)' : 'var(--color-apex-green)', display: 'flex', alignItems: 'center', flexShrink: 0 }}
+                  style={{ background: 'rgba(244, 241, 234, 0.084)', border: '1px solid var(--color-apex-line)', borderRadius: 5, padding: '7px 8px', cursor: 'pointer', color: job.enabled ? 'var(--color-apex-orange)' : 'var(--color-apex-green)', display: 'flex', alignItems: 'center', flexShrink: 0 }}
                 >
                   {job.enabled ? <Pause size={13} /> : <Play size={13} />}
                 </button>

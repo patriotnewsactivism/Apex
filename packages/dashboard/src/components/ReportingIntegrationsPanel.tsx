@@ -9,7 +9,7 @@ import { api } from '../lib/api.js';
 
 const wrap: CSSProperties = { overflowWrap: 'anywhere', wordBreak: 'break-word', minWidth: 0, maxWidth: '100%' };
 const label: CSSProperties = { fontSize: 12, color: 'var(--color-apex-muted)' };
-const card: CSSProperties = { minWidth: 0, padding: 12, borderRadius: 10, background: '#ffffff', border: '1px solid rgba(28, 26, 23, 0.18)' };
+const card: CSSProperties = { minWidth: 0, padding: 12, borderRadius: 10, background: 'var(--color-apex-card)', border: '1px solid rgba(244, 241, 234, 0.18)' };
 const row: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', minWidth: 0 };
 
 function pct(v: number | null): string {

@@ -57,7 +57,7 @@ function PastVoiceCallRow({ session }: { session: VoiceChatSession }) {
   const failed = session.endedAt && !hasTurns;
 
   return (
-    <div style={{ borderBottom: '1px solid rgba(28, 26, 23, 0.084)' }}>
+    <div style={{ borderBottom: '1px solid rgba(244, 241, 234, 0.084)' }}>
       <button
         onClick={() => hasTurns && setOpen(!open)}
         disabled={!hasTurns}
@@ -87,7 +87,7 @@ function PastVoiceCallRow({ session }: { session: VoiceChatSession }) {
         <span style={{ flex: 'none', fontFamily: 'var(--font-mono)' }}>{formatVoiceCallWhen(session.startedAt)}</span>
       </button>
       {open && hasTurns && (
-        <div style={{ margin: '2px 0 8px', padding: 8, background: 'rgba(28, 26, 23, 0.068)', border: '1px solid rgba(28, 26, 23, 0.148)', borderRadius: 6, maxHeight: 200, overflowY: 'auto' }}>
+        <div style={{ margin: '2px 0 8px', padding: 8, background: 'rgba(244, 241, 234, 0.068)', border: '1px solid rgba(244, 241, 234, 0.148)', borderRadius: 6, maxHeight: 200, overflowY: 'auto' }}>
           {session.turns.map((t) => (
             <div key={t.id} style={{ fontSize: 11, marginBottom: 4 }}>
               <strong style={{ color: t.role === 'user' ? 'var(--color-apex-text)' : 'var(--color-apex-signal)' }}>
@@ -256,8 +256,8 @@ function AgentPill({ agent }: { agent: Agent }) {
         gap: 8,
         padding: '8px 12px',
         borderRadius: 10,
-        background: isActive ? `${c}0a` : 'rgba(28, 26, 23, 0.052)',
-        border: `1px solid ${isActive ? `${c}25` : 'rgba(28, 26, 23, 0.1)'}`,
+        background: isActive ? `${c}0a` : 'rgba(244, 241, 234, 0.052)',
+        border: `1px solid ${isActive ? `${c}25` : 'rgba(244, 241, 234, 0.1)'}`,
         transition: 'all 0.2s',
       }}
     >
@@ -330,7 +330,7 @@ function LogLine({ entry }: { entry: LogEntry }) {
         padding: '6px 0',
         fontSize: 11,
         fontFamily: 'var(--font-mono)',
-        borderBottom: '1px solid rgba(28, 26, 23, 0.068)',
+        borderBottom: '1px solid rgba(244, 241, 234, 0.068)',
       }}
     >
       <span style={{ color: 'var(--color-apex-muted)', flexShrink: 0, fontSize: 10 }}>{time}</span>
@@ -1049,8 +1049,8 @@ export function ChatPanel({
                         background:
                           msg.role === 'user'
                             ? 'linear-gradient(135deg, rgba(90,158,174,0.15), rgba(139,126,200,0.08))'
-                            : 'rgba(28, 26, 23, 0.068)',
-                        border: `1px solid ${msg.role === 'user' ? 'rgba(90,158,174,0.18)' : 'rgba(28, 26, 23, 0.1)'}`,
+                            : 'rgba(244, 241, 234, 0.068)',
+                        border: `1px solid ${msg.role === 'user' ? 'rgba(90,158,174,0.18)' : 'rgba(244, 241, 234, 0.1)'}`,
                         fontSize: 13,
                         lineHeight: 1.5,
                         color: 'var(--color-apex-text)',

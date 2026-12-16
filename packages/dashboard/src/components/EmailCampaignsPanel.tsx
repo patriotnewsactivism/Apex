@@ -22,7 +22,7 @@ const STATUS_COLOR: Record<string, string> = {
 };
 
 const FUNNEL_STEPS: Array<{ key: keyof EmailCampaignProgress; label: string; color: string }> = [
-  { key: 'queued', label: 'Queued', color: 'rgba(28, 26, 23, 0.22)' },
+  { key: 'queued', label: 'Queued', color: 'rgba(244, 241, 234, 0.22)' },
   { key: 'sent', label: 'Sent', color: 'var(--color-apex-signal)' },
   { key: 'delivered', label: 'Delivered', color: 'var(--color-apex-green)' },
   { key: 'opened', label: 'Opened', color: 'var(--color-apex-green)' },
@@ -30,7 +30,7 @@ const FUNNEL_STEPS: Array<{ key: keyof EmailCampaignProgress; label: string; col
   { key: 'bounced', label: 'Bounced', color: 'var(--color-apex-red)' },
   { key: 'complained', label: 'Complained', color: '#a23b4a' },
   { key: 'failed', label: 'Failed', color: 'var(--color-apex-red)' },
-  { key: 'suppressed', label: 'Suppressed', color: 'rgba(28, 26, 23, 0.132)' },
+  { key: 'suppressed', label: 'Suppressed', color: 'rgba(244, 241, 234, 0.132)' },
 ];
 
 function formatWhen(iso: string | null): string {
@@ -62,7 +62,7 @@ function emailPreviewSrcDoc(body: string): string {
 function FunnelBar({ campaign }: { campaign: EmailCampaignProgress }) {
   const total = campaign.totalTargets || 1;
   return (
-    <div style={{ display: 'flex', height: 8, borderRadius: 4, overflow: 'hidden', background: 'rgba(28, 26, 23, 0.116)' }}>
+    <div style={{ display: 'flex', height: 8, borderRadius: 4, overflow: 'hidden', background: 'rgba(244, 241, 234, 0.116)' }}>
       {FUNNEL_STEPS.map((step) => {
         const value = campaign[step.key] as number;
         if (!value) return null;
@@ -88,7 +88,7 @@ function SendRow({ send, contextLabel }: { send: EmailSendRow; contextLabel?: st
   const hasBody = Boolean(send.body);
 
   return (
-    <div style={{ borderBottom: '1px solid rgba(28, 26, 23, 0.084)' }}>
+    <div style={{ borderBottom: '1px solid rgba(244, 241, 234, 0.084)' }}>
       <button
         onClick={() => hasBody && setOpen(!open)}
         disabled={!hasBody}
@@ -120,13 +120,13 @@ function SendRow({ send, contextLabel }: { send: EmailSendRow; contextLabel?: st
         </span>
       </button>
       {open && hasBody && (
-        <div style={{ margin: '2px 0 10px', padding: 10, background: 'rgba(28, 26, 23, 0.068)', border: '1px solid rgba(28, 26, 23, 0.148)', borderRadius: 6 }}>
+        <div style={{ margin: '2px 0 10px', padding: 10, background: 'rgba(244, 241, 234, 0.068)', border: '1px solid rgba(244, 241, 234, 0.148)', borderRadius: 6 }}>
           <div style={{ fontSize: 11, color: 'var(--color-apex-text)', fontWeight: 600, marginBottom: 6 }}>{send.subject}</div>
           <iframe
             title={`Email preview to ${send.toEmail}`}
             sandbox=""
             srcDoc={emailPreviewSrcDoc(send.body ?? '')}
-            style={{ width: '100%', minHeight: 220, maxHeight: 320, border: 0, borderRadius: 4, background: '#fff' }}
+            style={{ width: '100%', minHeight: 220, maxHeight: 320, border: 0, borderRadius: 4, background: 'var(--color-apex-card)' }}
           />
           {send.errorMessage && (
             <div style={{ fontSize: 10, color: 'var(--color-apex-red)', marginTop: 6 }}>{send.errorMessage}</div>
@@ -226,7 +226,7 @@ function EmailCampaignCard({ campaign }: { campaign: EmailCampaignProgress }) {
       )}
 
       {expanded && (
-        <div style={{ marginTop: 16, paddingTop: 14, borderTop: '1px solid rgba(28, 26, 23, 0.116)' }}>
+        <div style={{ marginTop: 16, paddingTop: 14, borderTop: '1px solid rgba(244, 241, 234, 0.116)' }}>
           {!detail ? (
             <div style={{ fontSize: 12, color: 'var(--color-apex-muted)' }}>Loading…</div>
           ) : (
@@ -332,7 +332,7 @@ export function EmailCampaignsPanel() {
             textAlign: 'center',
             color: 'var(--color-apex-muted)',
             padding: '60px 20px',
-            border: '1px dashed rgba(28, 26, 23, 0.148)',
+            border: '1px dashed rgba(244, 241, 234, 0.148)',
             borderRadius: 12,
           }}
         >

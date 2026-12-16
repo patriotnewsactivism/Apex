@@ -161,7 +161,7 @@ export function CalendarSchedulerAgenda() {
           title="Refresh schedule now"
           style={{
             display: 'flex', alignItems: 'center', gap: 6, padding: '7px 10px', borderRadius: 5,
-            border: '1px solid var(--color-apex-line)', background: 'rgba(28, 26, 23, 0.068)',
+            border: '1px solid var(--color-apex-line)', background: 'rgba(244, 241, 234, 0.068)',
             color: 'var(--color-apex-muted)', cursor: isFetching ? 'default' : 'pointer',
             fontFamily: 'var(--font-mono)', fontSize: 9,
           }}
@@ -211,7 +211,7 @@ export function CalendarSchedulerAgenda() {
           </div>
         ) : groups.map((group) => (
           <section key={group.key}>
-            <div style={{ padding: '8px 13px', background: 'rgba(28, 26, 23, 0.06)', borderBottom: '1px solid var(--color-apex-line)' }}>
+            <div style={{ padding: '8px 13px', background: 'rgba(244, 241, 234, 0.06)', borderBottom: '1px solid var(--color-apex-line)' }}>
               <span className="apex-eyebrow">{dayLabel(group.date, now)}</span>
             </div>
             {group.items.map((item) => {

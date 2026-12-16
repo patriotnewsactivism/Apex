@@ -19,9 +19,9 @@ import { api, type CrmMarketingConnection, type CrmMarketingConnector } from '..
 const wrap: CSSProperties = { overflowWrap: 'anywhere', wordBreak: 'break-word', minWidth: 0, maxWidth: '100%' };
 const row: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', minWidth: 0 };
 const label: CSSProperties = { fontSize: 12, color: 'var(--color-apex-muted)' };
-const input: CSSProperties = { flex: '1 1 160px', minWidth: 0, padding: '6px 8px', borderRadius: 6, border: '1px solid var(--color-apex-line)', background: '#ffffff', color: 'var(--color-apex-text)' };
+const input: CSSProperties = { flex: '1 1 160px', minWidth: 0, padding: '6px 8px', borderRadius: 6, border: '1px solid var(--color-apex-line)', background: 'var(--color-apex-card)', color: 'var(--color-apex-text)' };
 const button: CSSProperties = { padding: '6px 10px' };
-const card: CSSProperties = { minWidth: 0, padding: 12, borderRadius: 10, background: '#ffffff', border: '1px solid rgba(28, 26, 23, 0.18)' };
+const card: CSSProperties = { minWidth: 0, padding: 12, borderRadius: 10, background: 'var(--color-apex-card)', border: '1px solid rgba(244, 241, 234, 0.18)' };
 
 function statusTone(status: string): string {
   if (status === 'connected' || status === 'ok') return 'var(--color-apex-brass)';
@@ -83,7 +83,7 @@ function ConnectorCard({ connector, connection }: { connector: CrmMarketingConne
       {connection && (
         <div style={{ ...row, gap: 6 }}>
           {connection.fields.map((field) => (
-            <span key={field.key} style={{ ...label, padding: '2px 6px', borderRadius: 6, background: 'rgba(28, 26, 23, 0.116)' }}>
+            <span key={field.key} style={{ ...label, padding: '2px 6px', borderRadius: 6, background: 'rgba(244, 241, 234, 0.116)' }}>
               {field.label}: {field.set ? 'set' : 'missing'}
             </span>
           ))}

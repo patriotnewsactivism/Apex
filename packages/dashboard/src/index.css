@@ -10,45 +10,47 @@
 */
 
 @theme {
-  /* Light theme (Dec 15, 2026) — warm paper surfaces, dark ink type.
+  /* Editorial dark (Dec 16, 2026) — the dashboard now uses the same palette as
+     the public landing page: near-black ground, warm off-white ink, one
+     restrained brass accent, hairline rules and shallow surfaces.
      Token names are unchanged so every component that reads them follows. */
 
-  /* Surfaces — warm off-white paper, cards pure white */
-  --color-apex-bg: #f4f2ec;
-  --color-apex-surface: #fdfcf9;
-  --color-apex-card: #ffffff;
-  --color-apex-subtle: #e2dccf;
-  --color-apex-raised: #d8d0bf;
+  /* Surfaces — near-black ground, faintly lifted panels, shallow cards */
+  --color-apex-bg: #08090b;
+  --color-apex-surface: #0f1216;
+  --color-apex-card: #12151a;
+  --color-apex-subtle: rgba(244, 241, 234, 0.055);
+  --color-apex-raised: rgba(244, 241, 234, 0.09);
 
-  /* Rules */
-  --color-apex-border: rgba(84, 60, 30, 0.62);
-  --color-apex-border-hover: rgba(84, 60, 30, 0.92);
-  --color-apex-line: #9c8c6e;
+  /* Rules — hairlines of warm ink, not brown outlines */
+  --color-apex-border: rgba(244, 241, 234, 0.14);
+  --color-apex-border-hover: rgba(244, 241, 234, 0.28);
+  --color-apex-line: rgba(244, 241, 234, 0.12);
 
-  /* Authority — gold fill kept (dark text on it passes AA); brass-ink is the
-     darker gold used wherever brass is text or an icon on a light surface */
-  --color-apex-brass: #b8956c;
-  --color-apex-brass-ink: #5a3f1c;
-  --color-apex-brass-dim: rgba(90, 63, 28, 0.85);
-  --color-apex-brass-soft: rgba(184, 149, 108, 0.18);
+  /* Authority — brass is the accent for text, marks and rules; the solid fill
+     keeps near-black type on it (passes AA) */
+  --color-apex-brass: #c9a26a;
+  --color-apex-brass-ink: #c9a26a;
+  --color-apex-brass-dim: rgba(201, 162, 106, 0.72);
+  --color-apex-brass-soft: rgba(201, 162, 106, 0.13);
 
-  /* Live signal — darkened teal so it reads on white (replaces neon cyan; keep -cyan alias) */
-  --color-apex-cyan: #1d5264;
-  --color-apex-cyan-dim: rgba(47, 111, 127, 0.7);
-  --color-apex-signal: #1d5264;
+  /* Live signal — lifted steel blue that reads on near-black (keep -cyan alias) */
+  --color-apex-cyan: #8fb6c6;
+  --color-apex-cyan-dim: rgba(143, 182, 198, 0.7);
+  --color-apex-signal: #8fb6c6;
 
-  /* Role / state — darkened for AA text contrast on white */
-  --color-apex-purple: #42337e;
-  --color-apex-green: #27573a;
-  --color-apex-orange: #6e3f0e;
-  --color-apex-red: #82202f;
-  --color-apex-yellow: #5c470c;
+  /* Role / state — lifted for AA text contrast on near-black */
+  --color-apex-purple: #b0a1e0;
+  --color-apex-green: #86c9a3;
+  --color-apex-orange: #dda86f;
+  --color-apex-red: #e8909a;
+  --color-apex-yellow: #d8c483;
 
   /* Type */
-  --color-apex-text: #0f0d0a;
-  --color-apex-muted: #39404c;
+  --color-apex-text: #f4f1ea;
+  --color-apex-muted: #a6a29b;
 
-  --font-display: 'Syne', system-ui, sans-serif;
+  --font-display: 'IBM Plex Serif', ui-serif, Georgia, 'Times New Roman', serif;
   --font-sans: 'IBM Plex Sans', system-ui, sans-serif;
   --font-mono: 'IBM Plex Mono', 'JetBrains Mono', ui-monospace, monospace;
 }
@@ -75,52 +77,65 @@ body {
   color: var(--color-apex-text);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  color-scheme: light;
-  font-weight: 500;
+  color-scheme: dark;
+  font-weight: 400;
   line-height: 1.55;
 }
 
-/* Headings and emphasis stand out hard against the light ground */
+/* The desk ground: the landing page's two faint washes (brass top-left, cool
+   steel top-right) over near-black, so the operator and public surfaces read
+   as one product. */
+.apex-app-ground {
+  background:
+    radial-gradient(900px 460px at 6% -10%, rgba(201, 162, 106, 0.1), transparent 62%),
+    radial-gradient(820px 620px at 102% 6%, rgba(126, 152, 176, 0.05), transparent 60%),
+    linear-gradient(180deg, #0c0e11 0%, var(--color-apex-bg) 46%, #060709 100%);
+  background-attachment: fixed;
+}
+
+/* Headings carry the serif display voice of the landing page */
 h1, h2, h3, h4 {
   color: var(--color-apex-text);
-  font-weight: 800;
-  letter-spacing: 0.01em;
+  font-family: var(--font-display);
+  font-weight: 500;
+  letter-spacing: -0.01em;
 }
-strong, b { font-weight: 750; color: var(--color-apex-text); }
-hr { border: none; border-top: 2px solid var(--color-apex-line); }
+strong, b { font-weight: 600; color: var(--color-apex-text); }
+hr { border: none; border-top: 1px solid var(--color-apex-line); }
 
-/* Light theme: form controls that carry no styling of their own (e.g. the
-   four-digit send-code modal) would otherwise be invisible on white. Zero
-   specificity (:where) so every styled input, class or inline, is unchanged. */
+/* Form controls that carry no styling of their own (e.g. the four-digit
+   send-code modal) would otherwise fall back to the browser's white field.
+   Zero specificity (:where) so every styled input, class or inline, is
+   unchanged. */
 :where(input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):not([type='color']), textarea, select) {
-  background-color: #ffffff;
+  background-color: #0f1216;
   color: var(--color-apex-text);
   border: 1px solid var(--color-apex-line);
   border-radius: 6px;
 }
 :where(input, textarea)::placeholder { color: var(--color-apex-muted); opacity: 1; }
 
-/* Focus ring — visible, not neon */
+/* Focus ring — brass, like the public page */
 :focus-visible {
-  outline: 3px solid var(--color-apex-brass-ink);
-  outline-offset: 2px;
+  outline: 2px solid var(--color-apex-brass);
+  outline-offset: 3px;
 }
 
 /* Scrollbar */
 ::-webkit-scrollbar { width: 6px; height: 6px; }
-::-webkit-scrollbar-track { background: var(--color-apex-surface); }
+::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb {
-  background: rgba(84, 60, 30, 0.55);
+  background: rgba(244, 241, 234, 0.16);
   border-radius: 2px;
 }
-::-webkit-scrollbar-thumb:hover { background: var(--color-apex-brass); }
+::-webkit-scrollbar-thumb:hover { background: var(--color-apex-brass-dim); }
 
-/* Solid panel — disciplined, no heavy glass */
+/* Panel — a shallow lifted surface with a hairline, no heavy glass */
 .glass-card {
   background: var(--color-apex-card);
-  border: 1.5px solid var(--color-apex-border);
-  border-radius: 8px;
-  box-shadow: 0 1px 3px rgba(43, 33, 18, 0.16);
+  border: 1px solid var(--color-apex-border);
+  border-radius: 10px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
   transition: border-color 0.2s ease;
 }
 
@@ -202,11 +217,11 @@ hr { border: none; border-top: 2px solid var(--color-apex-line); }
 .log-thinking { color: var(--color-apex-signal); }
 .log-acting { color: var(--color-apex-purple); }
 
-/* Display wordmark / titles */
+/* Display wordmark / titles — serif, the landing page's display voice */
 .apex-display {
   font-family: var(--font-display);
-  font-weight: 800;
-  letter-spacing: 0.02em;
+  font-weight: 500;
+  letter-spacing: -0.01em;
   color: var(--color-apex-text);
 }
 
@@ -217,40 +232,41 @@ hr { border: none; border-top: 2px solid var(--color-apex-line); }
 }
 
 /* Buttons */
+/* Primary is the public page's off-white call to action: warm ink on near-black */
 .btn-primary {
-  background: var(--color-apex-brass);
-  color: #14120f;
-  font-weight: 750;
-  border: none;
-  border-radius: 6px;
+  background: var(--color-apex-text);
+  color: #08090b;
+  font-weight: 600;
+  border: 1px solid transparent;
+  border-radius: 5px;
   padding: 10px 20px;
   cursor: pointer;
   transition: background 0.15s ease, transform 0.15s ease;
   font-family: var(--font-sans);
 }
 .btn-primary:hover {
-  background: #c4a27a;
+  background: #ffffff;
 }
 .btn-primary:active { transform: translateY(1px); }
 .btn-primary:disabled {
-  opacity: 0.5;
+  opacity: 0.45;
   cursor: not-allowed;
 }
 
 .btn-secondary {
   background: transparent;
-  color: var(--color-apex-brass-ink);
-  font-weight: 700;
-  border: 1.5px solid var(--color-apex-border);
-  border-radius: 6px;
+  color: var(--color-apex-text);
+  font-weight: 600;
+  border: 1px solid var(--color-apex-border-hover);
+  border-radius: 5px;
   padding: 9px 19px;
   cursor: pointer;
   transition: all 0.15s ease;
   font-family: var(--font-sans);
 }
 .btn-secondary:hover {
-  border-color: var(--color-apex-brass);
-  background: var(--color-apex-brass-soft);
+  border-color: var(--color-apex-brass-dim);
+  background: rgba(255, 255, 255, 0.035);
 }
 
 .btn-danger {
@@ -270,11 +286,11 @@ hr { border: none; border-top: 2px solid var(--color-apex-line); }
 
 /* Inputs */
 .apex-input {
-  background: #ffffff;
-  border: 1.5px solid var(--color-apex-line);
-  border-radius: 6px;
+  background: #0f1216;
+  border: 1px solid var(--color-apex-border);
+  border-radius: 5px;
   color: var(--color-apex-text);
-  font-weight: 550;
+  font-weight: 400;
   padding: 10px 14px;
   font-family: var(--font-sans);
   font-size: 14px;
@@ -283,8 +299,8 @@ hr { border: none; border-top: 2px solid var(--color-apex-line); }
   transition: border-color 0.15s, box-shadow 0.15s;
 }
 .apex-input:focus {
-  border-color: var(--color-apex-brass-ink);
-  box-shadow: 0 0 0 3px rgba(90, 63, 28, 0.28);
+  border-color: var(--color-apex-brass-dim);
+  box-shadow: 0 0 0 3px rgba(201, 162, 106, 0.16);
 }
 .apex-input::placeholder { color: var(--color-apex-muted); }
 
@@ -293,14 +309,15 @@ hr { border: none; border-top: 2px solid var(--color-apex-line); }
   min-height: 100px;
 }
 
-/* Section eyebrow — encodes hierarchy, not decoration */
+/* Section eyebrow — encodes hierarchy, not decoration. Matches the public
+   page's wide-tracked brass label. */
 .apex-eyebrow {
   font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 750;
-  letter-spacing: 0.12em;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.24em;
   text-transform: uppercase;
-  color: var(--color-apex-brass-ink);
+  color: var(--color-apex-brass);
 }
 
 /* Tavus hosted deployment stays contained inside the webinar stage. The
@@ -340,7 +357,7 @@ hr { border: none; border-top: 2px solid var(--color-apex-line); }
   }
 
   .glass-card {
-    border-radius: 8px;
+    border-radius: 10px;
   }
 
   ::-webkit-scrollbar {

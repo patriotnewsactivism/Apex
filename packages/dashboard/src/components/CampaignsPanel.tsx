@@ -24,10 +24,10 @@ const STATUS_COLOR: Record<string, string> = {
 const SEGMENT_COLOR: Record<string, string> = {
   done: '#3d7550',
   in_progress: '#7d6218',
-  pending: 'rgba(28, 26, 23, 0.132)',
+  pending: 'rgba(244, 241, 234, 0.132)',
   exhausted: 'rgba(196,92,102,0.28)',
   failed: '#a23b4a',
-  cancelled: 'rgba(28, 26, 23, 0.084)',
+  cancelled: 'rgba(244, 241, 234, 0.084)',
 };
 
 const STATUS_LABEL: Record<string, string> = {
@@ -52,7 +52,7 @@ function formatEta(ms: number | null): string {
 
 function Bar({ value, color, height = 6 }: { value: number; color: string; height?: number }) {
   return (
-    <div style={{ background: 'rgba(28, 26, 23, 0.116)', borderRadius: 4, height, overflow: 'hidden' }}>
+    <div style={{ background: 'rgba(244, 241, 234, 0.116)', borderRadius: 4, height, overflow: 'hidden' }}>
       <motion.div
         initial={false}
         animate={{ width: `${Math.min(100, Math.max(0, value * 100))}%` }}
@@ -103,8 +103,8 @@ function SegmentGrid({ segments }: { segments: CampaignSegment[] }) {
                   width: 26,
                   height: 15,
                   borderRadius: 2,
-                  background: SEGMENT_COLOR[cell.status] ?? 'rgba(28, 26, 23, 0.132)',
-                  border: cell.status === 'pending' ? '1px solid rgba(28, 26, 23, 0.18)' : '1px solid transparent',
+                  background: SEGMENT_COLOR[cell.status] ?? 'rgba(244, 241, 234, 0.132)',
+                  border: cell.status === 'pending' ? '1px solid rgba(244, 241, 234, 0.18)' : '1px solid transparent',
                   cursor: 'help',
                 }}
               />
@@ -131,7 +131,7 @@ function SegmentGrid({ segments }: { segments: CampaignSegment[] }) {
                 height: 9,
                 borderRadius: 2,
                 background: SEGMENT_COLOR[k],
-                border: k === 'pending' ? '1px solid rgba(28, 26, 23, 0.18)' : '1px solid transparent',
+                border: k === 'pending' ? '1px solid rgba(244, 241, 234, 0.18)' : '1px solid transparent',
               }}
             />
             {label(k)}
@@ -274,7 +274,7 @@ function CampaignCard({ campaign }: { campaign: CampaignProgress }) {
               {isLive && ` · ETA ${formatEta(campaign.etaMs)}`}
             </span>
           </div>
-          <Bar value={campaign.coverage} color="rgba(28, 26, 23, 0.22)" />
+          <Bar value={campaign.coverage} color="rgba(244, 241, 234, 0.22)" />
         </div>
       </div>
 
@@ -317,7 +317,7 @@ function CampaignCard({ campaign }: { campaign: CampaignProgress }) {
       )}
 
       {expanded && (
-        <div style={{ marginTop: 16, paddingTop: 14, borderTop: '1px solid rgba(28, 26, 23, 0.116)' }}>
+        <div style={{ marginTop: 16, paddingTop: 14, borderTop: '1px solid rgba(244, 241, 234, 0.116)' }}>
           {detail ? (
             <SegmentGrid segments={detail.segments} />
           ) : (
@@ -453,7 +453,7 @@ function NewCampaignForm({ onDone }: { onDone: () => void }) {
               maxHeight: 160,
               overflowY: 'auto',
               padding: 8,
-              border: '1px solid rgba(28, 26, 23, 0.148)',
+              border: '1px solid rgba(244, 241, 234, 0.148)',
               borderRadius: 6,
             }}
           >
@@ -470,7 +470,7 @@ function NewCampaignForm({ onDone }: { onDone: () => void }) {
                     fontFamily: 'var(--font-mono)',
                     padding: '3px 7px',
                     borderRadius: 4,
-                    border: `1px solid ${on ? 'var(--color-apex-accent, #2f6f7f)' : 'rgba(28, 26, 23, 0.212)'}`,
+                    border: `1px solid ${on ? 'var(--color-apex-accent, #2f6f7f)' : 'rgba(244, 241, 234, 0.212)'}`,
                     background: on ? 'rgba(90,158,174,0.18)' : 'transparent',
                     color: on ? 'var(--color-apex-text)' : 'var(--color-apex-muted)',
                     cursor: 'pointer',
@@ -574,7 +574,7 @@ export function LeadCampaignsSection() {
             textAlign: 'center',
             color: 'var(--color-apex-muted)',
             padding: '60px 20px',
-            border: '1px dashed rgba(28, 26, 23, 0.148)',
+            border: '1px dashed rgba(244, 241, 234, 0.148)',
             borderRadius: 12,
           }}
         >

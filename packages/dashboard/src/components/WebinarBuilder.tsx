@@ -89,7 +89,7 @@ function Bubble({ turn, presenterName }: { turn: WebinarChatTurn; presenterName:
   return (
     <div data-role={turn.role} style={{ display: 'flex', justifyContent: mine ? 'flex-end' : 'flex-start' }}>
       <div style={{ maxWidth: '88%', padding: '8px 11px', borderRadius: 10, fontSize: 13, lineHeight: 1.5, whiteSpace: 'pre-wrap',
-        background: mine ? 'rgba(201,166,107,0.16)' : 'rgba(28,26,23,0.05)', border: '1px solid var(--color-apex-line)' }}>
+        background: mine ? 'rgba(201,166,107,0.16)' : 'rgba(244, 241, 234,0.05)', border: '1px solid var(--color-apex-line)' }}>
         <div style={{ fontSize: 10, letterSpacing: '0.06em', textTransform: 'uppercase', color: 'var(--color-apex-muted)', marginBottom: 3 }}>{who}</div>
         {turn.text}
       </div>

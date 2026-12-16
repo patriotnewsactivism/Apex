@@ -81,7 +81,7 @@ export function CalendarNavigationBridge() {
         padding: '8px 11px',
         borderRadius: 7,
         border: '1px solid var(--color-apex-brass)',
-        background: 'rgba(255, 255, 255, 0.96)',
+        background: 'rgba(8, 9, 11, 0.92)',
         color: 'var(--color-apex-brass-ink)',
         fontFamily: 'var(--font-sans)',
         fontSize: 11,

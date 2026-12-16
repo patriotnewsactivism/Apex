@@ -161,7 +161,7 @@ export function TerritoryAvailabilityPanel() {
               </thead>
               <tbody>
                 {territories.map((territory) => (
-                  <tr key={territory.id} style={{ borderBottom: '1px solid rgba(28, 26, 23, 0.084)' }}>
+                  <tr key={territory.id} style={{ borderBottom: '1px solid rgba(244, 241, 234, 0.084)' }}>
                     <td style={{ padding: '10px 12px', color: 'var(--color-apex-text)', fontWeight: 650 }}>{territory.name}</td>
                     <td style={{ padding: '10px 12px', color: 'var(--color-apex-muted)' }}>
                       {territory.exclusivityType === 'industry' ? territory.industry : 'Full territory'}
@@ -225,7 +225,7 @@ const fieldStyle: CSSProperties = {
   padding: '8px 10px',
   borderRadius: 6,
   border: '1px solid var(--color-apex-line)',
-  background: '#ffffff',
+  background: 'var(--color-apex-card)',
   color: 'var(--color-apex-text)',
   fontSize: 12,
 };

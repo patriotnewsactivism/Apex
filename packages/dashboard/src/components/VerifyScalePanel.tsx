@@ -189,7 +189,7 @@ export function VerifyScalePanel() {
           padding: isMobile ? 16 : 22,
           minWidth: 0,
           background:
-            'linear-gradient(135deg, rgba(90,158,174,0.12), rgba(255, 255, 255, 0.96) 56%, rgba(184,149,108,0.09))',
+            'linear-gradient(135deg, rgba(143,182,198,0.1), rgba(18, 21, 26, 0.96) 56%, rgba(201,162,106,0.09))',
         }}
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 16, flexWrap: 'wrap' }}>
@@ -347,7 +347,7 @@ export function VerifyScalePanel() {
               fontSize: isMobile ? 16 : 13,
               borderRadius: 6,
               border: '1px solid var(--color-apex-line)',
-              background: '#ffffff',
+              background: 'var(--color-apex-card)',
               color: 'var(--color-apex-text)',
             }}
           />
@@ -444,7 +444,7 @@ export function VerifyScalePanel() {
                   padding: 13,
                   border: '1px solid var(--color-apex-line)',
                   borderRadius: 6,
-                  background: '#ffffff',
+                  background: 'var(--color-apex-card)',
                   maxHeight: 380,
                   overflowY: 'auto',
                   whiteSpace: 'pre-wrap',

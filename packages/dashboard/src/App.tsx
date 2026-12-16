@@ -241,7 +241,7 @@ function HierarchySpine({
         marginTop: 14,
         padding: '10px 12px',
         borderRadius: 6,
-        background: '#ffffff',
+        background: 'var(--color-apex-card)',
         border: '1px solid var(--color-apex-line)',
       }}
     >
@@ -434,30 +434,36 @@ function Sidebar({
         >
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <div
+              {/* Brand mark — the public page's brass diamond */}
+              <span
+                aria-hidden="true"
                 style={{
-                  width: 32,
-                  height: 32,
-                  borderRadius: 6,
-                  background: 'var(--color-apex-brass)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  fontFamily: 'var(--font-display)',
-                  fontWeight: 800,
-                  fontSize: 13,
-                  color: '#14120f',
-                  letterSpacing: '0.02em',
+                  width: 10,
+                  height: 10,
+                  border: '1px solid var(--color-apex-brass)',
+                  transform: 'rotate(45deg)',
+                  position: 'relative',
+                  flex: 'none',
+                  marginLeft: 4,
                 }}
               >
-                A
-              </div>
-              <div>
-                <div
-                  className="apex-display"
+                <span
                   style={{
-                    fontSize: 16,
+                    position: 'absolute',
+                    inset: 2,
+                    display: 'block',
+                    background: 'var(--color-apex-brass)',
+                  }}
+                />
+              </span>
+              <div style={{ minWidth: 0 }}>
+                <div
+                  style={{
+                    fontSize: 13,
                     color: 'var(--color-apex-text)',
+                    fontFamily: 'var(--font-sans)',
+                    fontWeight: 600,
+                    letterSpacing: '0.3em',
                     lineHeight: 1.1,
                   }}
                 >
@@ -576,7 +582,7 @@ function Sidebar({
                       }}
                       onMouseEnter={(e) => {
                         if (!isActive) {
-                          e.currentTarget.style.background = 'rgba(28, 26, 23, 0.068)';
+                          e.currentTarget.style.background = 'rgba(244, 241, 234, 0.068)';
                           e.currentTarget.style.color = 'var(--color-apex-text)';
                         }
                       }}
@@ -718,9 +724,10 @@ function MobileBottomBar({
         bottom: 0,
         left: 0,
         right: 0,
-        background: 'rgba(255, 255, 255, 0.96)',
-        backdropFilter: 'blur(12px)',
+        background: 'rgba(8, 9, 11, 0.9)',
+        backdropFilter: 'blur(16px)',
         borderTop: '1px solid var(--color-apex-line)',
+        boxShadow: 'inset 0 1px 0 rgba(201, 162, 106, 0.32)',
         display: 'flex',
         justifyContent: 'space-around',
         padding: '6px 0 max(6px, env(safe-area-inset-bottom))',
@@ -1018,10 +1025,10 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
 
   return (
     <div
+      className="apex-app-ground"
       style={{
         display: 'flex',
         minHeight: '100vh',
-        background: 'var(--color-apex-bg)',
       }}
     >
       <AnimatePresence>
@@ -1057,9 +1064,10 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
             top: 0,
             zIndex: 10,
             padding: isMobile ? '12px 16px' : '14px 28px',
-            background: 'rgba(255, 255, 255, 0.96)',
-            backdropFilter: 'blur(10px)',
+            background: 'rgba(8, 9, 11, 0.82)',
+            backdropFilter: 'blur(16px) saturate(1.1)',
             borderBottom: '1px solid var(--color-apex-line)',
+            boxShadow: 'inset 0 1px 0 rgba(201, 162, 106, 0.5)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
@@ -1095,13 +1103,12 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
               className="apex-display"
               style={{
                 margin: 0,
-                fontSize: isMobile ? 16 : 20,
+                fontSize: isMobile ? 18 : 22,
                 color: 'var(--color-apex-text)',
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
                 whiteSpace: 'nowrap',
-                fontWeight: 700,
-                letterSpacing: '0.02em',
+                fontWeight: 500,
               }}
             >
               {meta.title}

@@ -271,7 +271,7 @@ export function MissionControl() {
               padding: isMobile ? '40px 16px' : '60px 20px',
               border: '1px dashed var(--color-apex-line)',
               borderRadius: 8,
-              background: '#ffffff',
+              background: 'var(--color-apex-card)',
             }}
           >
             <div style={{ fontWeight: 600, fontSize: 14, color: 'var(--color-apex-text)' }}>No goals yet</div>

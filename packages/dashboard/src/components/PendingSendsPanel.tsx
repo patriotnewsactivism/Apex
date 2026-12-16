@@ -77,7 +77,7 @@ export function PendingSendsPanel() {
                 textAlign: 'left',
                 width: '100%',
                 minWidth: 0,
-                background: selected?.id === job.id ? 'rgba(28, 26, 23, 0.116)' : 'transparent',
+                background: selected?.id === job.id ? 'rgba(244, 241, 234, 0.116)' : 'transparent',
                 border: '1px solid var(--color-apex-line)',
                 borderRadius: 8,
                 padding: 10,

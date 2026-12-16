@@ -131,10 +131,10 @@ export function FloatingChat({
           width: 54,
           height: 54,
           borderRadius: '50%',
-          border: '1px solid rgba(90,158,174,0.3)',
-          background: 'linear-gradient(135deg, rgba(90,158,174,0.25), rgba(139,126,200,0.18))',
+          border: '1px solid var(--color-apex-brass-dim)',
+          background: 'rgba(18, 21, 26, 0.94)',
           backdropFilter: 'blur(10px)',
-          color: 'var(--color-apex-text)',
+          color: 'var(--color-apex-brass)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
@@ -154,7 +154,7 @@ export function FloatingChat({
               width: 10,
               height: 10,
               borderRadius: '50%',
-              background: '#3d7550',
+              background: 'var(--color-apex-green)',
               boxShadow: '0 0 8px #3d7550',
             }}
           />

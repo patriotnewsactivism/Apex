@@ -142,8 +142,8 @@ function AlertCard({ alert, onAcknowledge }: { alert: HealthAlert; onAcknowledge
           style={{
             padding: '4px 10px',
             borderRadius: 6,
-            background: 'rgba(28, 26, 23, 0.148)',
-            border: '1px solid rgba(28, 26, 23, 0.22)',
+            background: 'rgba(244, 241, 234, 0.148)',
+            border: '1px solid rgba(244, 241, 234, 0.22)',
             color: 'var(--color-apex-text)',
             fontSize: 11,
             cursor: 'pointer',
@@ -247,8 +247,8 @@ export function HealthPanel() {
             marginLeft: 'auto',
             padding: '8px 16px',
             borderRadius: 8,
-            background: 'rgba(28, 26, 23, 0.116)',
-            border: '1px solid rgba(28, 26, 23, 0.212)',
+            background: 'rgba(244, 241, 234, 0.116)',
+            border: '1px solid rgba(244, 241, 234, 0.212)',
             color: 'var(--color-apex-text)',
             fontSize: 13,
             cursor: 'pointer',
@@ -300,9 +300,9 @@ export function HealthPanel() {
           textAlign: 'center',
           color: 'var(--color-apex-muted)',
           fontSize: 13,
-          background: 'rgba(28, 26, 23, 0.052)',
+          background: 'rgba(244, 241, 234, 0.052)',
           borderRadius: 12,
-          border: '1px solid rgba(28, 26, 23, 0.116)',
+          border: '1px solid rgba(244, 241, 234, 0.116)',
         }}>
           <CheckCircle2 size={20} style={{ marginBottom: 8, display: 'block', margin: '0 auto 8px' }} />
           No active alerts — all systems nominal
