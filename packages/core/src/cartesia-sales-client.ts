@@ -6,7 +6,7 @@ export const CARTESIA_SALES_VOICE_NAME = 'Don Matthews';
 export const APEX_CARTESIA_CALLER_NUMBER = '+18323071234';
 
 /** The voice used when no owned voice name resolves. Renaming is config, not source. */
-export const CARTESIA_SALES_DEFAULT_SPOKEN_NAME = 'Daniel';
+export const CARTESIA_SALES_DEFAULT_SPOKEN_NAME = 'Don';
 
 /**
  * The name the sales agent speaks on a call.

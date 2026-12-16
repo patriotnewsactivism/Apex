@@ -2,6 +2,7 @@ import {
   APEX_CARTESIA_CALLER_NUMBER,
   CARTESIA_API_VERSION,
   CARTESIA_SALES_AGENT_NAME,
+  CARTESIA_SALES_DEFAULT_SPOKEN_NAME,
   cartesiaSalesSpokenName,
   clearCartesiaSalesResolutionCache,
   resolveCartesiaSalesVoiceId,
@@ -243,8 +244,8 @@ function desiredTools(toolSecret: string) {
 /**
  * The name this agent speaks as. One name per agent; the protocol is shared.
  *
- * Daniel is the Cartesia outbound agent's name until further notice (the
- * operator calls him Dan). A switch to another voice — Vapi, say — is a name
+ * Don is the Cartesia outbound agent's name: it speaks as Don Matthews, the
+ * owner of BuildMyBot.app. A switch to another voice — Vapi, say — is a name
  * change here or in the environment, not a new constitution.
  *
  * Read per call rather than at module load so a process that sets the variable
@@ -254,7 +255,7 @@ function salesAgentSpokenName(): string {
   return (
     process.env.CARTESIA_SALES_SPOKEN_NAME?.trim() ||
     process.env.SALES_AGENT_NAME?.trim() ||
-    'Daniel'
+    CARTESIA_SALES_DEFAULT_SPOKEN_NAME
   );
 }
 
