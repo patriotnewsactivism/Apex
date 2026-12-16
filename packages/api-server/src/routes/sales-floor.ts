@@ -13,8 +13,6 @@ import {
 } from '@workspace/db';
 import {
   buildSalesSuggestions,
-  SendBlockedError,
-  assertContactSendable,
   commitCallOutcome,
   createQueuedEmailSend,
   deliverQueuedEmailSend,
@@ -510,15 +508,13 @@ async function finishRehearsal(
     };
   }
 
-  try {
-    await assertContactSendable({ channel: 'phone', destination: rehearsalPhone });
-  } catch (error) {
-    if (error instanceof SendBlockedError) {
-      return { status: 409, body: { email, error: error.message, doNotContact: true } };
-    }
-    throw error;
-  }
-
+  // No CRM contact do-not-contact gate here: this path only ever dials the
+  // operator's own saved rehearsal line, never the practice lead's number. A
+  // contact-level do-not-contact on that line is not a prospect opt-out (it is
+  // an artifact of an earlier practice call or an import), and stopping here
+  // returned "Email sent." with no call at all. The send safeguard still
+  // applies its own suppression and kill-switch rules, with the audited
+  // operator rehearsal bypass, to the number that actually gets dialed.
   const call = await startCartesiaSalesCall({
     toNumber: rehearsalPhone,
     customerName: policy.personaName ?? target.buyerName,
@@ -577,7 +573,9 @@ async function finishRehearsal(
   });
 
   const awaiting = !call.success && (emailHeld || callHeld);
-  const status = call.success ? 201 : awaiting ? 202 : email.success ? 201 : 502;
+  // A practice pitch that never dialed is not a success, even when the email
+  // went out. Reporting 201 hid the call failure behind a delivered email.
+  const status = call.success ? 201 : awaiting ? 202 : 502;
   return {
     status,
     body: {
