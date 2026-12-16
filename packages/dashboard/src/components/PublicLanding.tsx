@@ -240,7 +240,9 @@ export function PublicLanding({ onOperatorLogin }: PublicLandingProps) {
         <section className="pl-container pl-hero">
           <div className="pl-hero-copy">
             <p className="pl-eyebrow">Managed pipeline · Autonomous AI workforce</p>
-            <h1>From target account to qualified meeting.</h1>
+            <h1>
+              From target account to <span className="pl-h1-accent">qualified meeting.</span>
+            </h1>
             <p className="pl-lede">
               Apex researches your market, qualifies prospects, and manages approved outreach
               and follow-up. Your team takes the meetings.
