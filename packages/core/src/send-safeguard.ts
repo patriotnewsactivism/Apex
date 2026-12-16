@@ -163,10 +163,20 @@ export function operatorRehearsalDailyCap(env: NodeJS.ProcessEnv = process.env):
   return Math.min(raw, 200);
 }
 
-/** True when the destination is allowlisted for the rehearsal bypass. */
+/** True when the destination may use the operator rehearsal bypass.
+ *
+ *  The bypass is only ever reachable from the operator dashboard, only for the
+ *  destination saved in the outbound policy (changing it needs an operator
+ *  session), and only with an audit row plus the daily cap. The env allowlist
+ *  narrows that further; it is not a precondition. While it was required, an
+ *  unset APEX_OPERATOR_REHEARSAL_DESTINATIONS made the whole bypass inert, so a
+ *  single stale do-not-contact on the operator's own saved rehearsal line
+ *  blocked every practice call while the practice email still went out. */
 export function operatorRehearsalDestinationAllowlisted(channel: SendChannel, destination: string, env: NodeJS.ProcessEnv = process.env): boolean {
   if (channel !== 'phone' && channel !== 'email') return false;
-  return operatorRehearsalAllowlist(env).has(normalizeDestination(channel, destination));
+  const allowed = operatorRehearsalAllowlist(env);
+  if (allowed.size === 0) return true;
+  return allowed.has(normalizeDestination(channel, destination));
 }
 
 export function maskRehearsalDestination(channel: SendChannel, destination: string): string {
@@ -244,7 +254,19 @@ export class SendSafeguardError extends Error {
   }
 }
 
-const callerStore = new AsyncLocalStorage<SendCaller>();
+// One caller context for the whole process. The API loads this module through
+// the @workspace/core entrypoint and again through the relative dynamic import
+// in getSendSafeguard(), which under the tsx loader produces a second module
+// instance. A module-local AsyncLocalStorage then hid the operator's caller
+// context from the engine that actually checked the send: rehearsalQualifies()
+// always saw "not_operator", so the operator rehearsal bypass never engaged and
+// a stale do-not-contact on the operator's own saved rehearsal line blocked
+// every practice call while the practice email still went out. A process-wide
+// store keeps every copy of this module in agreement.
+const CALLER_STORE_KEY = Symbol.for('apex.send-safeguard.caller-store');
+const callerStoreSlot = globalThis as unknown as Record<symbol, AsyncLocalStorage<SendCaller> | undefined>;
+const callerStore: AsyncLocalStorage<SendCaller> = callerStoreSlot[CALLER_STORE_KEY] ?? new AsyncLocalStorage<SendCaller>();
+callerStoreSlot[CALLER_STORE_KEY] = callerStore;
 
 export function runWithSendCaller<T>(caller: SendCaller, fn: () => T): T {
   return callerStore.run(caller, fn);
