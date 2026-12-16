@@ -72,11 +72,12 @@ export type BridgeLegRole = 'operator' | 'customer' | 'ai' | 'monitor' | 'whispe
 const BRIDGE_ROLES = new Set<BridgeLegRole>(['operator', 'customer', 'ai', 'monitor', 'whisper', 'barge']);
 export const APPROVED_APEX_OUTBOUND_NUMBER = '+18323071234';
 // 832-307-1234 is APEX's own number (Matthew, 2026-12-16): canonical APEX
-// outbound caller ID and the Apex Front Desk inbound line. Barbara's 0065
-// line stays approved for explicit per-call selection and AI routing, but a
-// legacy APEX_FRONT_DESK_NUMBER=0065 resolves to the canonical outbound line
-// (see configuredApexOutboundNumber), so existing deployments keep dialing
-// until the operator updates Railway / integrationSettings.
+// outbound caller ID and the Apex Front Desk inbound line. The other numbers
+// belong to other products and must never become APEX's caller ID: 0065 is
+// the We the People News line (Barbara answers inbound) and 7665 is the
+// buildmybot.app main line. Both stay approved so explicit per-call selection
+// and AI routing keep working, but a stale APEX_FRONT_DESK_NUMBER of either
+// resolves to APEX's canonical line (see configuredApexOutboundNumber).
 // Hank's newsroom line (CNAM 'ON YOUR SIDE'): approved so bridge legs show the
 // newsroom caller ID and the bring-in-ai leg reaches Hank directly.
 export const NEWSROOM_BRIDGE_NUMBER = '+13466461352';
@@ -195,13 +196,20 @@ function assistantDynamicVariablesForSession(session: typeof callBridgeSessions.
   };
 }
 
+/** Numbers that are NOT APEX's own, but may still sit in a stale
+ *  APEX_FRONT_DESK_NUMBER setting: 0065 is We the People News's line and 7665
+ *  is the buildmybot.app main line. APEX resolves either to its own number
+ *  instead of putting another product's line on an APEX call. */
+const LEGACY_OTHER_PRODUCT_LINES: readonly string[] = ['+13466460065', '+18329757665'];
+
 export function configuredApexOutboundNumber(): string | null {
   const normalized = normalizeE164(process.env.APEX_FRONT_DESK_NUMBER);
   if (!normalized || !APPROVED_APEX_OUTBOUND_NUMBERS.includes(normalized)) return null;
-  // Migrate a legacy Barbara-line (0065) configuration to the canonical
-  // APEX 832-307-1234 caller ID without altering inbound/AI line routing or
-  // explicit per-call caller-ID overrides.
-  return normalized === '+13466460065' ? APPROVED_APEX_OUTBOUND_NUMBER : normalized;
+  // Migrate a legacy other-product setting to the canonical APEX 832-307-1234
+  // caller ID without altering inbound/AI line routing or explicit per-call
+  // caller-ID overrides. 0065 is We the People News's line and 7665 is the
+  // buildmybot.app main line, so APEX never originates from either one.
+  return LEGACY_OTHER_PRODUCT_LINES.includes(normalized) ? APPROVED_APEX_OUTBOUND_NUMBER : normalized;
 }
 
 /** The lines a bridge leg may be dialed FROM. APEX only ever dials the
@@ -781,7 +789,9 @@ export function assistantArmVariablesForBridge(
     const p = resolveDialerParticipant(dialer.meta.participant);
     return {
       desk_name: p?.displayName ?? dialer.meta.participant,
-      callback_number: '(346) 646-0065',
+      // The callback the AI gives out is APEX's own line. 0065 is We the
+      // People News's number and must never be offered as APEX's callback.
+      callback_number: '(832) 307-1234',
       office: campaign?.dynamicVariables['office'] ?? '',
       contact_name_or_role: campaign?.dynamicVariables['contact_name_or_role'] ?? 'Matthew',
       question_list: campaign?.dynamicVariables['question_list'] ?? '',
