@@ -42,6 +42,12 @@ const PLATFORM_AUTHORITATIVE_KEYS = new Set([
   'APEX_REQUEST_RATE_PER_MIN',
   'APEX_REQUEST_PACING_BURST',
   'APEX_AUTONOMOUS_OPEN_TASK_CAP',
+  // Telephony credential. The Cartesia API key decides WHICH Cartesia account
+  // APEX dials from, so a dashboard row saved for a different account shadowed
+  // the platform key at boot: the approved caller ID resolved to nothing and
+  // every operator test call failed with "caller ID … is not connected to
+  // Cartesia" while the platform key was correct all along.
+  'CARTESIA_API_KEY',
 ]);
 
 export async function loadSettingsIntoEnv(): Promise<void> {
