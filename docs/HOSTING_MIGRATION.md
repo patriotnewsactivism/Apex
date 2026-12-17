@@ -1,8 +1,8 @@
-# APEX hosting migration plan
+# Historical hosting migration: Cloud Run to Railway
 
-## Current status — CUTOVER COMPLETE (2026-09-15)
+**Archive only.** The status and commands below describe the 2026 Cloud Run → Railway migration. Railway does not host APEX now. For the current Contabo deployment, see [Production Operations](PRODUCTION_OPERATIONS.md).
 
-**Railway is production.** Project `APEX`, service `apex-backend`, region `ams`, one replica, built from the repository `Dockerfile` per `railway.toml`, health-checked on `/health`, deploying itself from `main`. The custom domain `apex.donmatthews.live` resolves to it.
+At the time of that cutover, Railway hosted the `APEX` project’s `apex-backend` service.
 
 The plan below was written as preparation and was executed under pressure rather than in phases: Google Cloud Run stopped serving on 2026-09-14 when billing was disabled on project `apex-503709` — every route returned 503, and the image push was denied with "This API method requires billing to be enabled", so redeploying it was not an option either. Phases 2 and 3 (parallel rehearsal, then a planned freeze-and-switch) did not happen; the cutover was forced.
 

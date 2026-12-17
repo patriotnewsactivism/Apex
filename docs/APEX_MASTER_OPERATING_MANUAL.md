@@ -2,7 +2,7 @@
 
 **Version:** 2026-09-24  
 **Repository:** `patriotnewsactivism/apex`  
-**Production:** Railway — project `APEX`, service `apex-backend`  
+**Production:** Docker Compose on Contabo  
 **Canonical production URL:** `https://apex.donmatthews.live`  
 **Purpose:** One current, engineering-grade source that tells a human engineer or coding copilot what APEX is, what it controls, how the pieces fit together, what is verified, what is partial, what remains broken or unverified, and how to finish the system without reintroducing retired architecture.
 
@@ -57,18 +57,18 @@ Do not treat old Cloud Run, AWS Lightsail, Vapi-only, Convex-authoritative, or o
 
 ### 3.1 Hosting
 
-APEX production runs on Railway, not Cloud Run and not Vercel serverless.
+APEX production runs in Docker Compose on Contabo. Railway and Cloud Run are former hosts; Vercel is not the control plane.
 
-- Railway project: `APEX`
-- Railway service: `apex-backend`
+- Confirm the existing Contabo Compose project and service from the approved operator records.
+- Use the [production operations runbook](PRODUCTION_OPERATIONS.md) for deployment, verification and rollback.
 - source: `main`
 - build artifact: repository `Dockerfile`
 - health endpoint: `/health`
 - public origin: `https://apex.donmatthews.live`
-- durable artifact directory on Railway: `/data/artifacts` when configured through `APEX_ARTIFACT_DIR`
-- executor on Railway: in-process; `APEX_EXECUTOR_JOB` should remain unset unless architecture deliberately changes.
+- Use the existing durable mount configured through `APEX_ARTIFACT_DIR` or the configured artifact bucket.
+- Preserve the existing executor configuration; do not enable an external executor without separate approval.
 
-The Vercel project is a dashboard/static-build integration and GitHub status. It is not the APEX backend and must not become a production gate for Railway.
+The Vercel project is a dashboard/static-build integration, not production backend release evidence.
 
 Cloud Run is a retired/rollback path only. GCP billing on the historical project was disabled. Do not restore or redirect production there without explicit operator direction.
 
@@ -78,7 +78,7 @@ A deployment is not “done” because a commit merged or a build succeeded. Pro
 
 1. green production CI;
 2. exact intended commit identified;
-3. Railway deployment completed;
+3. approved Contabo rollout verified against the running image;
 4. `/health` returns healthy;
 5. `/health.build.sha` matches the intended commit;
 6. task queue and worker/autonomy health are acceptable;
@@ -103,7 +103,7 @@ Never create or substitute a new production database because a management creden
 | `packages/api-server/` | REST/WebSocket control plane, auth, health, campaign/telephony/webhook routes |
 | `packages/dashboard/` | operator UI |
 | `packages/background-jobs/` | scheduler, recurring jobs, campaign runner |
-| `packages/executor/` | heavy task execution; in-process on Railway |
+| `packages/executor/` | heavy task execution; supports the in-process worker |
 | `packages/health-monitor/` | component health checks and alerts |
 | `packages/learning-system/` | task outcomes, insights, strategy recommendations |
 | `packages/predictive/` | forecasting/predictive functions |
@@ -452,7 +452,7 @@ Currently exposed by `packages/core/src/buildmybot-connector.ts`:
 - trigger BuildMyBot workers;
 - dispatch engineering work with BuildMyBot repository context;
 - perform health checks;
-- run the approval-gated Railway redeploy/recovery path;
+- use the approval-gated Contabo recovery path;
 - push researched leads and read recent leads through `POST`/`GET /api/integrations/apex/leads`.
 
 Lead push defaults to `dryRun: true`. A live push is approval-gated. Both lead tools return a not-configured result when `BUILDMYBOT_LEAD_INGEST_TOKEN` is unset. The base URL is `BUILDMYBOT_API_BASE_URL` (empty defaults to `https://www.buildmybot.app`). The token must match BuildMyBot's `APEX_LEAD_INGEST_TOKEN`.
@@ -521,7 +521,7 @@ Memory requirements:
 - privacy-safe storage;
 - durable context tied to appropriate work.
 
-The Railway image was moved from Alpine to Debian slim to match the glibc dependency required by ONNX runtime. Production logs should remain free of the old local-embedding loader failure.
+During the Railway era the image moved from Alpine to Debian slim to match ONNX runtime’s glibc dependency. Check the running container for the same failure, rather than assuming the old result still applies.
 
 Learning requirements:
 
@@ -624,7 +624,7 @@ The following require deliberate cleanup or verification rather than assumption:
 6. **Bulk outbound call campaigns.** Must be reverified; older audit marked this missing even though newer call-outcome work now exists.
 7. **Email compliance completeness.** Sending/observation works; full pre-send compliance/consent policy remains a separate concern.
 8. **Multi-instance correctness.** Task/scheduler claim safety needs load verification whenever scaling replicas.
-9. **Browser/runtime Git on Railway.** Historical cutover notes marked these unverified; current production must be tested.
+9. **Browser/runtime Git.** Historical cutover notes marked these unverified; check the current Contabo runtime.
 10. **Model documentation drift.** Model order has changed repeatedly; source must remain the single runtime truth and docs/UI/tests must match it.
 11. **Agent “activity” UX.** UI must not label a healthy waiting role as broken merely because it is not currently consuming an LLM request.
 12. **Contact-field integrity.** Lead enrichment must populate structured email/phone/contact fields, not free-text only.
@@ -785,10 +785,10 @@ Use this as the current “finish APEX” checklist:
 - [ ] Free/BYOK/paid DeepSeek split routing matches current source and UI.
 - [ ] Independent OpenRouter account detection is correct.
 - [ ] Provider cooldown/backpressure works without deadlocking workforce.
-- [ ] Vector memory works in Railway runtime; no ONNX/libc fallback errors.
+- [ ] Vector memory works in the current runtime; no ONNX/libc fallback errors.
 - [ ] Durable artifacts/workspaces persist across restart.
-- [ ] Browser/Chromium QA works on Railway.
-- [ ] Runtime Git workspace operations work on Railway.
+- [ ] Browser/Chromium QA works on Contabo.
+- [ ] Runtime Git workspace operations work on Contabo.
 - [ ] Lead sourcing produces records at expected pace without request waste.
 - [ ] Geocode/research caching prevents repeated paid/metered lookups.
 - [ ] Structured email/phone/decision-maker fields persist.
@@ -844,4 +844,4 @@ APEX already contains substantial autonomous-workforce infrastructure: durable g
 
 The remaining job is not to keep expanding the feature list blindly. The priority is to make every existing capability agree across source, database, API, dashboard, provider configuration, and live production; eliminate stale duplicate paths; close the remaining sales-channel and compliance gaps; and prove the entire system with repeatable end-to-end tests.
 
-This document should be handed directly to Copilot or another engineering agent as the baseline. Its first assignment is **verification and bug elimination against current `main` and live Railway production**, not speculative redesign.
+Use this manual as a baseline for verification and bug fixes against current `main` and live Contabo production, not for speculative redesign.

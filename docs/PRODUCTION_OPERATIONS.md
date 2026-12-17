@@ -2,36 +2,24 @@
 
 This runbook governs ordinary APEX production releases, verification, rollback, and first-response incident handling.
 
-APEX production is **Railway** — project `APEX`, service `apex-backend` — behind:
-
-`https://apex.donmatthews.live`
-
-Railway builds `Dockerfile` per `railway.toml` and deploys from `main`. Google Cloud Run is retired (billing disabled); the old GitHub deploy workflow is removed, while the Cloud Run deployer/build file remain only as a gated migration-back path. See `docs/HOSTING_MIGRATION.md` and ADR-015. Zero-cost OpenRouter policy is documented in `docs/FREE_ONLY_MODEL_POLICY.md`.
+APEX production runs in Docker Compose on **Contabo**, behind `https://apex.donmatthews.live`. Railway, Google Cloud Run, and AWS Lightsail/CodeBuild are historical only. The Vercel check covers a dashboard build, not the production backend.
 
 ## Operating principles
 
-1. Never guess the Railway project/service, secret values, live SHA, or database target.
-2. Never invent a substitute host because the Railway service cannot be found or accessed.
-3. A push to `main` is a production deploy. Confirm GitHub status `APEX - apex-backend` is Success.
-4. A build is not a deployment, a Railway Success status is not enough without public `/health.build.sha`, and an agent statement is not operational evidence.
-5. Production is considered released only when the public health endpoint reports the intended `build.sha` and the changed behavior has been smoke-tested.
-6. Railway Wait for CI is **off** (`checkSuites=false`, read from the live service config on 2026-10-12), so a red CI run does not stop a deploy. Read the CI result for the exact commit, every job, before calling a release good; a red run after a live SHA is an incident. The GitHub `Vercel` status is the dashboard static build (`vercel.json` → `@workspace/dashboard` only) and is not a Railway gate.
-
-The Cloud Run configuration block below is **rollback-only**. Do not use it while GCP billing is off.
+1. Confirm the existing Contabo Compose target, reviewed SHA, and database target from current approved operator records. Do not guess or substitute another host.
+2. Require explicit deployment/rollback approval and green CI for the exact reviewed commit. A GitHub merge alone does not prove a rollout.
+3. Verify the running image, public `/health.build.sha`, authenticated queue health, and the changed behavior before reporting success.
+4. Never print secrets or restart the stack merely to diagnose a read-only issue.
 
 ## Autonomous tool and capacity recovery
 
 For `Runtime provenance gate blocked`, inspect the exact rejection reasons
 before changing configuration. Health and the gate resolve a known
-`APEX_BUILD_SHA`, then Railway's injected `RAILWAY_GIT_COMMIT_SHA`, ignoring
-empty/whitespace/`unknown` placeholders. Never set a fabricated SHA to clear
-the check. The image pins the canonical and agent workspace roots to `/app`;
+`APEX_BUILD_SHA`; the older Railway commit fallback is legacy compatibility only.
+Never fabricate a SHA to clear the check. The image pins the canonical and agent workspace roots to `/app`;
 source edits belong in `packages/*/src` or `lib/db/src`, not `node_modules`.
 
-The gate also requires `DATABASE_URL`, durable artifacts through
-`APEX_ARTIFACT_DIR` (a mounted volume) or `APEX_ARTIFACT_BUCKET`, and a durable
-audit write. Verify those on the existing `apex-backend` service and repair
-the reported precondition. See [deploy provenance](deploy-provenance.md).
+The gate also requires `DATABASE_URL`, a durable artifact destination (`APEX_ARTIFACT_DIR` on a mounted path or `APEX_ARTIFACT_BUCKET`), and a durable audit write. Verify those on the existing Contabo service. See [deploy provenance](deploy-provenance.md).
 
 `health_check` and the API health monitor label key presence as `configured`.
 They report degraded when the local routing capacity check finds no usable
@@ -43,27 +31,9 @@ provider has remaining quota.
 
 ## Required release configuration
 
-The deploy process requires:
+Confirm the approved Contabo host and existing Compose project and service, container/image identity, durable mounts and rollback image. Keep proxy, secrets, database, and environment settings unchanged unless separately approved. Pass the reviewed commit as `APEX_BUILD_SHA` at image build time.
 
-```text
-APEX_DEPLOY_ENABLED=production
-APEX_GCP_PROJECT_ID=<existing APEX project>
-APEX_CLOUD_RUN_REGION=<existing APEX service region>
-APEX_CLOUD_RUN_SERVICE=<existing APEX service name>
-```
-
-Optional:
-
-```text
-APEX_CLOUD_BUILD_REGION=<regional Cloud Build location if applicable>
-APEX_DEPLOY_HEALTH_URL=https://apex.donmatthews.live
-APEX_DEPLOY_SOURCE_DIR=<clean checkout path>
-```
-
-Authentication must come from an authorized `gcloud` identity or Google Workload Identity. Do not commit service-account JSON keys.
-
-The exact project/region/service identifiers are deployment configuration, not values to invent in documentation.
-
+The [Contabo search rollout runbook](../deploy/contabo/searxng/RUNBOOK.md) records the Compose conventions for that feature. Its search-specific steps are not a generic release script.
 ## Preflight
 
 Before a production release:
@@ -83,52 +53,17 @@ Confirm:
 - `HEAD` is the intended reviewed release SHA;
 - CI for the release state is green;
 - no unresolved high-severity production issue makes rollout unsafe;
-- the authenticated Google identity can read the exact configured Cloud Run service;
+- the authorized operator can identify the existing Contabo Compose service, its running image and last known-good image;
 - required deployment environment variables are present by name;
 - any required new runtime secret has already been configured through the approved secret-management path.
 
 Do not dump environment variables or secret values to prove configuration.
 
-## Confirm the existing Cloud Run target
-
-Before changing anything, establish that the intended service exists:
-
-```bash
-gcloud run services describe "$APEX_CLOUD_RUN_SERVICE" \
-  --project "$APEX_GCP_PROJECT_ID" \
-  --region "$APEX_CLOUD_RUN_REGION"
-```
-
-If this fails because the service is absent, the project/region is wrong, or the identity lacks access, stop. Do not substitute a different service.
-
 ## Production deploy
 
-From the clean reviewed checkout:
+After approval, use the existing Contabo Compose deployment process and build the repository `Dockerfile` from the exact reviewed commit. Record the previous image as a rollback target before replacing it. Change only the intended APEX service. Do not run historical Railway or Cloud Run deploy commands as a fallback.
 
-```bash
-export APEX_DEPLOY_ENABLED=production
-export APEX_GCP_PROJECT_ID=...
-export APEX_CLOUD_RUN_REGION=...
-export APEX_CLOUD_RUN_SERVICE=...
-./scripts/deploy-from-shell.sh
-```
-
-The wrapper obtains the exact Git SHA and calls the TypeScript deployment path in `packages/cicd-automation`.
-
-The intended sequence is:
-
-1. validate explicit deployment authorization;
-2. validate clean Git state and expected SHA;
-3. describe the existing Cloud Run service;
-4. derive/reuse the existing image repository;
-5. invoke Google Cloud Build with `cloudbuild.apex.yaml`;
-6. build and push an immutable image tagged with the exact commit;
-7. update only the existing service image with `gcloud run services update`;
-8. wait for the new revision to become Ready;
-9. verify the public health endpoint;
-10. fail if the live `build.sha` does not equal the requested SHA.
-
-Do not use `gcloud run deploy` as an ordinary APEX release fallback.
+Check Compose service state and targeted startup logs, then perform the verification below. If the target or rollback image is uncertain, stop rather than substituting a host or restarting unrelated services.
 
 ## Production verification
 
@@ -141,8 +76,8 @@ curl -fsS -H "Authorization: Bearer $APEX_ADMIN_TOKEN" \
 ```
 
 Public `GET /health` returns only `status` and `build` (sha/version, start, uptime)
-and HTTP 503 when the task queue is provably broken. Railway healthchecks that
-path. Account ids, env names, balances, spend, caps, and worker ids are only
+and HTTP 503 when the task queue is provably broken. Account IDs, environment names,
+balances, spend, caps, and worker IDs are only
 on `GET /api/health/detail`.
 
 Required release evidence includes:
@@ -400,8 +335,7 @@ Optional management keys (`OPENROUTER_MGMT_KEY`, `_2`, `_3`, `_4`) are created a
 https://openrouter.ai/settings/management-keys — one per independent OpenRouter
 account. They cannot run completions. APEX uses them only to list that account's
 inference keys. They never auto-create, disable, or rotate a production key.
-Bind them as GitHub secrets of those names; the Cloud Run update will pick them
-up. Do not paste management keys into chat.
+Configure them through the approved runtime secret-management path. Do not paste management keys into chat.
 
 | `status` | Meaning |
 |---|---|
@@ -442,13 +376,13 @@ Record any part that could not be verified.
 
 ## Rollback
 
-Rollback should route production traffic to the previous known-good Cloud Run revision and then verify the public health endpoint.
+With operator approval, restore the previous known-good image on the same Contabo Compose service, keeping the existing settings and mounts, then verify the public endpoint.
 
 Do not rebuild an old mutable `latest` tag as a substitute for revision rollback.
 
 A rollback is successful only when:
 
-- traffic is serving the intended prior revision;
+- the existing service is serving the intended prior image;
 - `/health` returns successfully;
 - the live `build.sha` is understood;
 - the incident symptom is rechecked.
@@ -460,7 +394,7 @@ If rollback fails, preserve evidence and escalate rather than repeatedly changin
 If a new revision does not become healthy:
 
 1. stop additional feature work;
-2. record intended SHA, current live SHA, Cloud Build result, and revision status;
+2. record the intended SHA, live SHA, running image and Compose service state;
 3. inspect startup/runtime logs without printing secrets;
 4. determine whether failure is image/runtime, configuration, database, provider capacity, or external dependency related;
 5. prefer rollback when the previous revision is known-good and the new release is causing production impact;
@@ -482,7 +416,7 @@ LLM capacity state
 Most recent release/change window
 Database reachability
 Relevant external-provider status/error class
-Available rollback revision
+Available rollback image
 ```
 
 Avoid speculative broad rewrites while these facts are unknown.
@@ -491,80 +425,15 @@ Provider capacity errors should not automatically be treated as application cras
 
 ## Secrets and configuration changes
 
-Image-only releases should preserve existing Cloud Run service configuration.
+Image-only releases should preserve the existing Compose service configuration.
 
 If the release intentionally changes environment variables, Secret Manager references, runtime service account, scaling, ingress, resources, domain mapping, or other service settings, treat that as a separate reviewed infrastructure change. Capture the previous state before modifying it and define the rollback path.
 
 Never expose secret values in command output, commits, issues, PRs, screenshots, or agent reports.
 
-## Restoring a service with no Ready revision
+## Historical Cloud Run recovery
 
-Symptom, as observed on 2026-08-30: `https://apex.donmatthews.live` answers
-**503** from Google Frontend, and the deploy workflow's preflight reports
-
-```text
-Current ready revision: none — recovery rollout required
-Latest created revision: <service>-00002-9vg
-Current service URL:
-Missing required APEX runtime configuration: DATABASE_URL
-```
-
-An empty `status.url` is the tell: Cloud Run does not assign one until a
-revision has gone Ready, so the service has never served, and the custom
-domain mapping in front of it has nothing healthy to route to.
-
-`APEX_ADMIN_TOKEN` and `APEX_ADMIN_PASSWORD` were already attached from Secret
-Manager. Only `DATABASE_URL` was absent — both from the service spec and from
-the GitHub `DATABASE_URL` production secret, which is empty. The preflight
-refuses to roll out without it, so every recovery attempt since 2026-08-29
-stopped at the same place.
-
-**The database itself is not the problem.** The APEX Supabase project is
-`ACTIVE_HEALTHY` and holds live production state — the agent roster, the
-researched-lead pipeline, and the full task and memory history. Losing it
-would be unrecoverable.
-
-So the rule for this failure is narrow:
-
-> Restore the connection string. **Never provision a new database.**
-> A fresh, empty Postgres makes the deploy go green while silently orphaning
-> production data — the failure mode this runbook exists to prevent.
-
-The deploy workflow resolves the credential from, in order:
-
-1. the GitHub `DATABASE_URL` production secret;
-2. a Google Secret Manager secret named `apex-database-url`, `apex-db-url`,
-   `apex-supabase-database-url`, `apex-postgres-url`, `database-url`, or
-   `DATABASE_URL`.
-
-A Secret Manager match is preferred and attached with `--update-secrets`, so
-the DSN stays off the revision spec. When nothing matches, the run lists the
-secret **names** that do exist in the project (never values) and writes the
-exact recovery commands to the job summary.
-
-To restore, store the existing Supabase DSN — do not mint a new database —
-and grant the runtime service account read access:
-
-```bash
-printf '%s' "$APEX_DSN" | gcloud secrets create apex-database-url \
-  --project "$APEX_GCP_PROJECT_ID" --replication-policy=automatic --data-file=-
-
-gcloud secrets add-iam-policy-binding apex-database-url \
-  --project "$APEX_GCP_PROJECT_ID" \
-  --member "serviceAccount:$APEX_RUNTIME_SERVICE_ACCOUNT" \
-  --role roles/secretmanager.secretAccessor
-```
-
-Then re-run *Deploy to Cloud Run*. Verification is unchanged: the public
-health endpoint must report the intended `build.sha`, and anonymous
-`/api/tasks` must still return 401.
-
-Note that APEX's startup path tolerates an unreachable database — `migrate()`,
-`loadSettingsIntoEnv()`, `initializeTokenLedgerPersistence()` and
-`recoverStaleLeasedTasks()` each swallow their own failures so the HTTP
-listener still binds. A revision can therefore go Ready while the agents have
-no durable state at all. Treat "the service is up" and "APEX has its brain"
-as two separate checks.
+The old missing-revision example described Google Cloud Run, not Contabo. Do not use it to recover the current service. See [hosting history](HOSTING_MIGRATION.md).
 
 ## Database changes
 
@@ -589,26 +458,12 @@ The autonomous-execution scheduler adds three operator-configured GCP-scoped res
 - `APEX_ARTIFACT_BUCKET` — GCS bucket in the existing project/region, created once:
   `gcloud storage buckets create gs://<name> --location=<region>`.
   Artifact/workspace tools fail closed when unset. Give the runtime service account `roles/storage.objectUser` on the bucket (Workload Identity on Cloud Run authenticates the control plane; the executor job uses the same image and can use its own job service account with the same role).
-- `APEX_EXECUTOR_JOB` — optional Cloud Run Jobs resource name (e.g. `apex-executor`) for the legacy external-executor mode. On current Railway production the documented default is `APEX_EXECUTOR_MODE=inprocess`, so unset `APEX_EXECUTOR_JOB` is expected. If the external GCP executor is intentionally reactivated, configure its project/region/image explicitly; it is never the APEX control-plane host and does not change ADR-015's Railway release path.
+- `APEX_EXECUTOR_JOB` is an optional legacy Cloud Run Jobs resource. Use the existing executor configuration; enabling the external executor requires separate approval and does not change the control-plane host.
 - `GITHUB_TOKEN_4` (existing) needs `repo` create scope for `create_github_repo`; `APEX_GITHUB_ORG` defaults to `patriotnewsactivism`.
 
-### Railway filesystem durability (separate operator action)
+### Filesystem durability (separate operator action)
 
-`writeFile` writes into the canonical checkout and now reports `durable: false`
-unless the resolved path is under `APEX_ARTIFACT_DIR`. A successful write to the
-container filesystem is visible to other agents in that runtime, but does not
-survive a Railway redeploy.
-
-Durability requires a separate, approval-gated operator action that is not part
-of a code release: attach a Railway volume to the existing `apex-backend`
-service (for example at `/data`) and set
-`APEX_ARTIFACT_DIR=/data/artifacts`. Optionally point agent deliverable
-directories at a volume mounted inside the canonical workspace. When the
-artifact directory is outside that workspace (such as `/data/artifacts`), use
-the artifact-store tools; ordinary `writeFile` remains workspace-contained and
-correctly reports those checkout writes as ephemeral. Do not create, attach,
-resize, or remount a volume, and do not change this environment variable,
-without Matthew's explicit approval.
+Work on the container filesystem may not survive replacement. Use the existing durable mount configured by `APEX_ARTIFACT_DIR` or the configured `APEX_ARTIFACT_BUCKET` for deliverables. Do not create, attach, resize, or remount volumes, or change their runtime variables, without separate operator approval.
 
 Autonomy mode: a project (`projects`) with `autonomyLevel` in the autonomy modes and a non-empty `autoapproveTools` list may auto-approve only the bounded eligible set (push/PR, `create_github_repo`, `deploy_via_hook`, `create_workstream`, `run_executor_job`, `publish_artifact`). Hard-gated tools are never auto-approvable regardless of the list.
 
@@ -625,11 +480,11 @@ For material production releases, retain a concise record containing:
 ```text
 Release SHA:
 CI production-checks result:
-Railway apex-backend deployment result:
+Contabo Compose service and image:
 Live /health SHA:
 Task queue verdict:
 Smoke test performed:
-Railway rollback target (if needed):
+Previous known-good image / rollback result:
 Known follow-ups / unverified items:
 ```
 
@@ -637,13 +492,7 @@ Do not include secret values.
 
 ## Source of truth
 
-Implementation:
-
-- `packages/cicd-automation/src/cloud-run-deployer.ts`
-- `packages/cicd-automation/src/deployment-manager.ts`
-- `packages/cicd-automation/scripts/deploy.mts`
-- `scripts/deploy-from-shell.sh`
-- `cloudbuild.apex.yaml`
+Current operations: [Contabo search rollout runbook](../deploy/contabo/searxng/RUNBOOK.md) for its feature-specific example. The Cloud Run scripts are historical migration artifacts, not the current release procedure.
 
 Policy and provenance:
 

@@ -17,7 +17,7 @@ AWS Lightsail/CodeBuild remains a retired APEX hosting path. Vercel, Render, and
 
 - Do not restore AWS Lightsail or CodeBuild as an APEX production fallback.
 - Do not move APEX to another host as an incidental fix for a deployment issue.
-- Historical documentation from this ADR era may describe Google Cloud Run, but current deployment and production documentation must describe Railway per ADR-015.
+- This is historical Cloud Run context. Use [Production Operations](PRODUCTION_OPERATIONS.md) for current Contabo hosting.
 - Historical references may remain only when clearly labeled historical.
 
 ## ADR-002 — Production releases update the existing Cloud Run service only
@@ -25,7 +25,7 @@ AWS Lightsail/CodeBuild remains a retired APEX hosting path. Vercel, Render, and
 **Status:** Superseded 2026-09-15 by ADR-015  
 **Last confirmed:** 2026-08-28 (historical)
 
-This records the former Cloud Run release rule. Ordinary APEX releases now go through Railway per ADR-015. If the retired Cloud Run migration-back path is explicitly reactivated, it must update the exact existing Cloud Run service via `gcloud run services update --image ...` after first describing the configured service.
+This records the former Cloud Run release rule. Do not use it for a routine Contabo rollout or rollback.
 
 It intentionally does not use `gcloud run deploy` as a fallback.
 
@@ -51,7 +51,7 @@ If the exact configured service cannot be found or accessed, deployment stops. A
 **Status:** Accepted
 **Last confirmed:** 2026-08-28
 
-Commit-SHA provenance remains the release invariant. On current Railway production, `packages/core/src/runtime-health.ts` reports a known explicit `APEX_BUILD_SHA` first and Railway's injected `RAILWAY_GIT_COMMIT_SHA` as the production fallback. Empty/whitespace/`unknown` image placeholders do not mask the platform commit. The autonomous mutation gate shares this resolver and still requires durable artifact/database/audit evidence. The retired Cloud Run migration-back path still uses `cloudbuild.apex.yaml` to bake `APEX_BUILD_SHA` into an immutable image.
+Commit-SHA provenance remains the release invariant. Contabo Docker images use an explicit `APEX_BUILD_SHA`; the Railway fallback remains for legacy compatibility. The autonomous mutation gate shares the resolver and still requires durable artifact, database, and audit evidence.
 
 Production is considered released only when the public health endpoint reports the expected SHA.
 
@@ -332,7 +332,7 @@ Autonomy-mode approval policy (`projects.autoapproveTools`) allows a bounded cla
 - Heavy work executes with minutes-scale budgets and real isolation without touching the control-plane service or its approval paths.
 - Cron growth is governed by ceilings/floors with deterministic guards in CI; the governor only pauses, never creates.
 - New GCP resources require real operator configuration (bucket name, job name); unset means fail-closed tool errors / no-op dispatch, never invented values.
-- Deploy hooks are registrable webhooks (Vercel-style) for hosted client deliverables; hook URLs are secret-ref style (`env:VAR_NAME`) and never logged. The original Cloud Run-only hosting consequence was superseded by ADR-015; APEX's control plane now runs on Railway.
+- Deploy hooks are registrable webhooks (Vercel-style) for hosted client deliverables; hook URLs are secret-ref style (`env:VAR_NAME`) and never logged. The original Cloud Run-only hosting consequence was superseded by ADR-015; the control plane later moved to Contabo.
 
 ## ADR-014 — Task execution is checkpointed and resumable; approval waits yield instead of blocking
 
@@ -476,7 +476,9 @@ useful work while the operator is offline for hours, not minutes.
   still unused. Treat checkpoint/resume as deployed-but-unexercised until a
   production task actually soft-yields.
 
-## ADR-015 — APEX production host is Railway
+## ADR-015 — Historical Railway cutover (superseded for hosting)
+
+> **Historical only.** APEX now runs in Docker Compose on Contabo. The Railway service and release path recorded below are not current. See [Production Operations](PRODUCTION_OPERATIONS.md).
 
 **Status:** Accepted  
 **Last confirmed:** 2026-09-18

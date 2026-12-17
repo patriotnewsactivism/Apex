@@ -4,19 +4,13 @@ APEX is a persistent, hierarchical multi-agent operating system for running engi
 
 This repository is the source for the APEX control plane and dashboard.
 
-## Production: Railway
+## Production: Contabo
 
-**APEX itself runs on Railway** — project `APEX`, service `apex-backend`.
+APEX runs in Docker Compose on a **Contabo VPS** behind `https://apex.donmatthews.live`.
 
-Production URL: `https://apex.donmatthews.live`
+Railway, Google Cloud Run, and AWS Lightsail/CodeBuild are former hosting paths, not release or rollback targets. The Vercel status is a dashboard-only build, not proof of an APEX deployment. A merge to `main` alone is not a production release.
 
-Railway builds the repository `Dockerfile` (see `railway.toml`), health-checks `/health`, restarts on failure, and deploys itself from `main`. There is no deploy workflow in front of it, so **a push to `main` reaches production directly**.
-
-Google Cloud Run is a retired APEX hosting path: billing is disabled on project `apex-503709`, so it serves nothing. AWS Lightsail/CodeBuild is retired and must not be restored. The React dashboard also has a Vercel project (`don-matthews/apex`) that posts the GitHub `Vercel` status from a Vite-only `vercel.json` build (`pnpm --filter @workspace/dashboard run build`). Vercel, Render, and other platforms may appear in connectors or client-project tooling because APEX can manage software deployed elsewhere. None of them hosts the APEX control plane, and the Vercel GitHub status is not a Railway deploy gate.
-
-Do not redirect APEX production to another platform without an explicit operator instruction. The old Cloud Run GitHub deploy workflow has been removed. `cloudbuild.apex.yaml` and the Cloud Run deployer remain only as an explicitly gated migration-back path behind `APEX_DEPLOY_ENABLED`; reactivating that path while GCP billing is disabled cannot deploy anything.
-
-A release is not complete until `https://apex.donmatthews.live/health` reports the exact expected `build.sha` and authenticated `GET /api/health/detail` reports a healthy task queue.
+Use the [production operations runbook](docs/PRODUCTION_OPERATIONS.md). Do not deploy, roll back, or change production configuration without explicit operator approval.
 
 See:
 
@@ -85,9 +79,9 @@ Do not remove safety controls merely to increase throughput.
 
 APEX can execute and ship deliverables durably even though the container filesystem is ephemeral:
 
-- finished work goes to `APEX_ARTIFACT_BUCKET` (GCS) or `APEX_ARTIFACT_DIR` (Railway volume); tools fail closed if both are unset;
+- finished work goes to `APEX_ARTIFACT_BUCKET` (GCS) or `APEX_ARTIFACT_DIR` (durable mounted path); tools fail closed if both are unset;
 - durable project workspaces (`init_workspace` / `sync_workspace` / `push_workspace`) sync trees to `projects/<projectId>/workspace/<worktree>/` with checksum manifests;
-- heavy tasks dispatch to Cloud Run Jobs when `APEX_EXECUTOR_JOB` is set; on Railway they default to `APEX_EXECUTOR_MODE=inprocess` so the worker loop runs them;
+- heavy tasks dispatch to Cloud Run Jobs when `APEX_EXECUTOR_JOB` is set; the in-process alternative uses `APEX_EXECUTOR_MODE=inprocess` so the worker loop runs them;
 - code deliverables ship to new GitHub repos per workstream; hosted deliverables deploy through registered deploy hooks (`deploy_via_hook`);
 - a managed `work_generation` cron plans deduplicated batches of work from goals, accepted opportunities, and workstreams; `cron_governor` keeps dynamic crons within ceilings and the 15-minute floor;
 - a long task checkpoints and resumes across execution slices instead of losing progress at the 10-minute hard timeout, and a gated approval yields the execution cleanly (no live in-process wait) rather than blocking a concurrency slot while a human decides — see `docs/ARCHITECTURE_DECISIONS.md` (ADR-014);
@@ -104,7 +98,7 @@ packages/agents/           production workforce definitions
 packages/api-server/       REST/WebSocket control plane and health endpoint
 packages/dashboard/        operator dashboard
 packages/background-jobs/  scheduling and recurring work
-packages/executor/         heavy-task executor (Cloud Run Jobs or in-process on Railway)
+packages/executor/         heavy-task executor (Cloud Run Jobs or in-process)
 packages/health-monitor/   component health and alerting
 packages/learning-system/  outcomes, insights, and strategy optimization
 packages/cicd-automation/  build/release/rollback automation
@@ -141,8 +135,7 @@ Production CI also runs deterministic guards for provider routing/backpressure, 
 
 If autonomous writes are blocked, follow the exact provenance rejection and
 [provenance recovery instructions](docs/deploy-provenance.md#diagnosing-blocked-autonomous-tools).
-Health and the mutation gate share the known build-SHA/Railway-commit resolver;
-the Docker `unknown` placeholder does not override Railway's deployed commit.
+Health and the mutation gate share the build-SHA resolver. Contabo releases must supply the reviewed SHA as `APEX_BUILD_SHA` when building the image.
 LLM health combines configured keys with local routing capacity, including
 budget, pacing and cooldown state, without making a live inference call.
 
@@ -153,13 +146,13 @@ Before production deployment:
 1. Start from current `main` with a clean tree.
 2. Require green production CI.
 3. Confirm the exact commit intended for release.
-4. Push/merge that exact reviewed commit to `main`; Railway is the production deployment authority and its GitHub trigger is configured to wait for CI.
-5. Confirm Railway service `apex-backend` reports a successful deployment for that commit (GitHub status `APEX - apex-backend`).
-6. Verify public `GET /health` reports the released commit in `build.sha`, then verify authenticated `GET /api/health/detail` reports a healthy `taskQueue.verdict`.
-7. Smoke-test the changed production path.
+4. Obtain explicit approval and use the existing Contabo deployment target. Do not use Railway or Cloud Run.
+5. Record the container image and rollback target.
+6. Verify `https://apex.donmatthews.live/health` reports the expected `build.sha` and authenticated `/api/health/detail` reports a healthy queue.
+7. Smoke-test the changed path.
 8. Record anything that remains unverified.
 
-A successful build or merge is not a successful deployment. Production is released only when Railway reports success and the live health endpoint is serving the intended SHA.
+A successful build or merge is not a successful deployment. Production verification requires evidence from the running Contabo service and public endpoint.
 
 ## Secrets and database management
 
