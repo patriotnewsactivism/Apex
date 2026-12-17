@@ -665,6 +665,7 @@ export function createCartesiaSalesRouter(): Router {
       if (err instanceof CalendarNotConnectedError) {
         return res.status(503).json({ error: 'Live calendar is not connected; offer a callback instead' });
       }
+      console.error('[cartesia-sales] check-calendar-availability failed:', err instanceof Error ? err.message : err);
       return res.status(503).json({ error: 'Calendar unavailable; do not promise a time' });
     }
   });
@@ -715,6 +716,7 @@ export function createCartesiaSalesRouter(): Router {
       if (err instanceof DoNotContactError) return res.status(409).json({ error: 'Contact opted out' });
       if (err instanceof SlotUnavailableError) return res.status(409).json({ error: 'That time is not available; do not claim it is booked' });
       if (err instanceof CalendarNotConnectedError) return res.status(503).json({ error: 'Live calendar is not connected; offer a callback instead' });
+      console.error('[cartesia-sales] book-consultation failed:', err instanceof Error ? err.message : err);
       return res.status(503).json({ error: 'Booking failed; do not claim it is booked' });
     }
   });
