@@ -14,12 +14,15 @@
  */
 import { useState, type CSSProperties, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Activity, CircleDollarSign, Filter, Gauge, LineChart, Target, Users } from 'lucide-react';
+import { Activity, CircleDollarSign, Filter, Gauge, LineChart, PhoneCall, Target, Users } from 'lucide-react';
 import {
   api,
   type CrmActivityReport,
   type CrmContactGrowthReport,
   type CrmPipelineFunnelReport,
+  type CrmProductionGranularity,
+  type CrmProductionGroupBy,
+  type CrmProductionReport,
   type CrmReportingOverview,
   type CrmReportingRange,
   type CrmRevenueForecastReport,
@@ -248,6 +251,112 @@ function ContactsTab({ range }: { range: CrmReportingRange }) {
   );
 }
 
+function dispositionSummary(dispositions: Record<string, number>): string {
+  const entries = Object.entries(dispositions).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  return entries.length === 0 ? '—' : entries.map(([name, count]) => `${name} ${count}`).join(' · ');
+}
+
+/**
+ * Production: calls by Chicago day/week (Monday)/month from call_outcomes.
+ * The date window above still applies; granularity and grouping are local to
+ * this tab. Contacts reached = distinct contacts spoken to (connected calls).
+ */
+function ProductionTab({ range }: { range: CrmReportingRange }) {
+  const [granularity, setGranularity] = useState<CrmProductionGranularity>('day');
+  const [groupBy, setGroupBy] = useState<CrmProductionGroupBy>('agent');
+  const [callKind, setCallKind] = useState('all');
+  const [excludeInternal, setExcludeInternal] = useState(false);
+  const params = { ...range, granularity, groupBy, callKind, excludeInternal };
+  const query = useQuery({
+    queryKey: ['crm-report-production', params],
+    queryFn: () => api.crm.reporting.production(params),
+  });
+  const data: CrmProductionReport | undefined = query.data;
+  const select: CSSProperties = { ...input, flex: '0 1 170px' };
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <div style={row}>
+        <label style={label}>
+          Granularity{' '}
+          <select aria-label="Production granularity" value={granularity} onChange={(e) => setGranularity(e.target.value as CrmProductionGranularity)} style={select}>
+            <option value="day">Day</option>
+            <option value="week">Week (Mon)</option>
+            <option value="month">Month</option>
+          </select>
+        </label>
+        <label style={label}>
+          Group by{' '}
+          <select aria-label="Production group by" value={groupBy} onChange={(e) => setGroupBy(e.target.value as CrmProductionGroupBy)} style={select}>
+            <option value="agent">Agent</option>
+            <option value="contact">Contact</option>
+            <option value="industry">Industry</option>
+            <option value="category">Category</option>
+            <option value="none">None</option>
+          </select>
+        </label>
+        <label style={label}>
+          Call kind{' '}
+          <select aria-label="Production call kind" value={callKind} onChange={(e) => setCallKind(e.target.value)} style={select}>
+            <option value="all">All</option>
+            <option value="sales">Sales</option>
+            <option value="fundraising">Fundraising</option>
+          </select>
+        </label>
+        <label style={{ ...label, display: 'flex', alignItems: 'center', gap: 6 }}>
+          <input type="checkbox" checked={excludeInternal} onChange={(e) => setExcludeInternal(e.target.checked)} />
+          Exclude internal rehearsal
+        </label>
+        <span style={label}>America/Chicago periods</span>
+      </div>
+      {query.isLoading && <span style={label}>Loading production…</span>}
+      {query.isError && <span style={wrap}>Could not load production reporting.</span>}
+      {data && (
+        <>
+          <div style={row}>
+            <Stat title="Calls" value={data.totals.calls.toLocaleString('en-US')} />
+            <Stat title="Contacts reached" value={data.totals.contactsReached.toLocaleString('en-US')} hint="distinct, connected" />
+            <Stat title="Connected" value={data.totals.connected.toLocaleString('en-US')} />
+            <Stat title="Demos booked" value={data.totals.demos.toLocaleString('en-US')} />
+            <Stat title="Callbacks" value={data.totals.callbacks.toLocaleString('en-US')} />
+          </div>
+          <div style={{ overflowX: 'auto', maxWidth: '100%' }}>
+            <table style={{ borderCollapse: 'collapse', width: '100%', fontSize: 13 }}>
+              <thead>
+                <tr>
+                  {['Period', 'Group', 'Calls', 'Reached', 'Connected', 'Demos', 'Callbacks', 'Dispositions'].map((heading) => (
+                    <th key={heading} style={{ textAlign: heading === 'Period' || heading === 'Group' || heading === 'Dispositions' ? 'left' : 'right', padding: '6px 8px', borderBottom: '1px solid var(--color-apex-line)', color: 'var(--color-apex-muted)', whiteSpace: 'nowrap' }}>
+                      {heading}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {data.rows.map((r) => (
+                  <tr key={`${r.period}|${r.groupKey}`}>
+                    <td style={{ padding: '6px 8px', whiteSpace: 'nowrap' }}>{r.period}</td>
+                    <td style={{ ...wrap, padding: '6px 8px', fontWeight: 600 }}>{r.groupLabel}</td>
+                    <td style={{ padding: '6px 8px', textAlign: 'right' }}>{r.calls}</td>
+                    <td style={{ padding: '6px 8px', textAlign: 'right' }}>{r.contactsReached}</td>
+                    <td style={{ padding: '6px 8px', textAlign: 'right' }}>{r.connected}</td>
+                    <td style={{ padding: '6px 8px', textAlign: 'right' }}>{r.demos}</td>
+                    <td style={{ padding: '6px 8px', textAlign: 'right' }}>{r.callbacks}</td>
+                    <td style={{ ...wrap, padding: '6px 8px', color: 'var(--color-apex-muted)' }}>{dispositionSummary(r.dispositions)}</td>
+                  </tr>
+                ))}
+                {data.rows.length === 0 && (
+                  <tr>
+                    <td colSpan={8} style={{ padding: '6px 8px', color: 'var(--color-apex-muted)' }}>No calls in this window.</td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
 function OverviewTab({ range }: { range: CrmReportingRange }) {
   const query = useQuery({ queryKey: ['crm-report-overview', range], queryFn: () => api.crm.reporting.overview(range) });
   const data: CrmReportingOverview | undefined = query.data;
@@ -280,9 +389,10 @@ function OverviewTab({ range }: { range: CrmReportingRange }) {
   );
 }
 
-type ReportTab = 'overview' | 'funnel' | 'win-loss' | 'forecast' | 'sources' | 'activity' | 'contacts';
+type ReportTab = 'production' | 'overview' | 'funnel' | 'win-loss' | 'forecast' | 'sources' | 'activity' | 'contacts';
 
 const TABS: Array<{ id: ReportTab; label: string; icon: ReactNode }> = [
+  { id: 'production', label: 'Production', icon: <PhoneCall size={14} /> },
   { id: 'overview', label: 'Overview', icon: <Gauge size={14} /> },
   { id: 'funnel', label: 'Funnel', icon: <Filter size={14} /> },
   { id: 'win-loss', label: 'Win / Loss', icon: <Target size={14} /> },
@@ -293,7 +403,7 @@ const TABS: Array<{ id: ReportTab; label: string; icon: ReactNode }> = [
 ];
 
 export function CrmReportingPanel() {
-  const [tab, setTab] = useState<ReportTab>('overview');
+  const [tab, setTab] = useState<ReportTab>('production');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const range: CrmReportingRange = { from: from || null, to: to || null };
@@ -344,6 +454,7 @@ export function CrmReportingPanel() {
       </div>
 
       <div className="glass-card" style={{ padding: 16, minWidth: 0, maxWidth: '100%' }}>
+        {tab === 'production' && <ProductionTab range={range} />}
         {tab === 'overview' && <OverviewTab range={range} />}
         {tab === 'funnel' && <FunnelTab range={range} />}
         {tab === 'win-loss' && <WinLossTab range={range} />}

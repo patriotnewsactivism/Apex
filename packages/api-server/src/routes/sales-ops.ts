@@ -41,7 +41,7 @@ import {
   callOutcomes,
 } from '@workspace/db';
 import { and, asc, desc, eq, gte, sql } from 'drizzle-orm';
-import { CARTESIA_SALES_AGENT_NAME, SendBlockedError, assertOutboundAllowed, assertContactSendable, commitCallOutcome, commitSmsMessage, getSpendLedgerSnapshot, startCartesiaSalesCall } from '@workspace/core';
+import { CARTESIA_SALES_AGENT_NAME, CRM_DISPLAY_TIMEZONE, SendBlockedError, assertOutboundAllowed, assertContactSendable, commitCallOutcome, commitSmsMessage, getSpendLedgerSnapshot, startCartesiaSalesCall, zonedTimeToUtc } from '@workspace/core';
 import type { ApexCEO } from '@workspace/agents';
 
 const SALES_AGENT_ID = 'apex-sales-001';
@@ -53,22 +53,6 @@ const AUTONOMY_PRESETS: Record<string, { cron: string; label: string }> = {
   balanced: { cron: '*/15 * * * *', label: 'Balanced — goal review every 15 min (default)' },
   aggressive: { cron: '*/10 * * * *', label: 'Aggressive — goal review every 10 min, max throughput' },
 };
-
-/** The paid-cost portion of an outbound call is only ever reported inside the
- *  Vapi end-of-call log line ("Cost: $0.1234"). Pull it out with a bound regex
- *  parameter rather than string-building the pattern into the SQL.
- *
- *  The capture group allows AT MOST one decimal point on purpose. The pattern
- *  is unanchored, and vapi.ts appends the LLM-generated call summary to the
- *  same log line right after the cost — if that free-form text ever contains
- *  its own "Cost: $<digits/dots>"-shaped substring (a price or version number
- *  the model happened to mention), the old `[0-9.]+` would happily swallow a
- *  second '.' (e.g. "4.12.34") and hand Postgres a value ::float8 rejects.
- *  Postgres has no per-row fallback for a failed cast, so one such row 500'd
- *  this entire endpoint — not just the cost figure, but leads/emails/
- *  campaigns/autonomy too, since they all ride in the same Promise.all. This
- *  shape can only ever match a well-formed number or fail to match at all. */
-export const CALL_COST_PATTERN = 'Cost: \\$([0-9]+(?:\\.[0-9]+)?)';
 
 /** Drizzle's postgres-js dialect wraps every driver error in a generic
  *  "Failed query: <sql>\nparams: <params>" message and puts the actual
@@ -98,11 +82,22 @@ export function normalizeE164(raw: unknown): string | null {
   return normalized.startsWith('+') ? normalized : `+${normalized}`;
 }
 
-/** Return the start of the UTC day containing the supplied timestamp. */
-function startOfUtcDay(at = new Date()): Date {
-  const d = new Date(at);
-  d.setUTCHours(0, 0, 0, 0);
-  return d;
+/** Start/end of the Chicago calendar day containing `at`, as UTC instants.
+ *  "Today" on this console is the operator's Chicago day, matching CRM
+ *  production reporting; DST days are 23h/25h via zonedTimeToUtc. */
+function chicagoDayBounds(at = new Date()): { start: Date; end: Date } {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: CRM_DISPLAY_TIMEZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(at);
+  const read = (type: string) => Number(parts.find((part) => part.type === type)?.value ?? 0);
+  const [year, month, day] = [read('year'), read('month'), read('day')];
+  return {
+    start: zonedTimeToUtc(year, month, day, 0, 0, CRM_DISPLAY_TIMEZONE),
+    end: zonedTimeToUtc(year, month, day + 1, 0, 0, CRM_DISPLAY_TIMEZONE),
+  };
 }
 
 /** Persist an autonomy preset and reschedule the CEO goal-review cadence. */
@@ -174,12 +169,13 @@ export function createSalesOpsRouter(ceo: ApexCEO): Router {
   // ── GET /overview ─────────────────────────────────────────────────────────
   router.get('/overview', async (_req, res) => {
     try {
-      const dayStart = startOfUtcDay();
-      // Typed Drizzle predicates (gte(column, Date)) know how to encode a Date.
-      // Raw sql`` parameters do not carry that column encoder, and postgres-js
-      // can therefore receive the Date object where it expects a string/Buffer.
-      // Use one explicit ISO timestamptz parameter for the aggregate FILTERs.
+      const { start: dayStart, end: dayEnd } = chicagoDayBounds();
+      // Raw sql`` parameters do not carry a column encoder, and postgres-js
+      // can therefore receive a Date where it expects a string/Buffer. Use
+      // explicit ISO timestamptz parameters for the aggregate FILTERs.
       const dayStartIso = dayStart.toISOString();
+      const dayEndIso = dayEnd.toISOString();
+      const todayCall = sql`${callOutcomes.createdAt} >= CAST(${dayStartIso} AS timestamptz) AND ${callOutcomes.createdAt} < CAST(${dayEndIso} AS timestamptz)`;
 
       const emptyCallMetrics = {
         completedTotal: 0,
@@ -194,20 +190,38 @@ export function createSalesOpsRouter(ceo: ApexCEO): Router {
       // A broken call-metrics aggregate must never blank the entire Sales Ops
       // console. Isolate it from the rest of the overview so leads, email,
       // campaigns, autonomy, and LLM spend continue rendering.
+      //
+      // Call metrics read call_outcomes, the canonical one-row-per-call
+      // record every call flow writes, over the Chicago calendar day. They
+      // used to regex free-text Vapi log lines ("Outbound call ringing/
+      // ended", "Cost: $..."), which missed every Cartesia call and broke
+      // whenever a summary contained a cost-shaped substring. Mapping:
+      // placed = every outcome row (a call was requested), completed = rows
+      // that actually dialed (disposition <> 'failed_to_dial'), spend =
+      // sum(cost_usd) where the provider reported one. Checkout links are
+      // not a call metric and have no structured table, so that one count
+      // still reads logs.
       const callMetricsPromise = (async () => {
         try {
-          return await db
-            .select({
-              completedTotal: sql<number>`count(*) filter (where ${logs.message} like '%Outbound call ended%')::int`,
-              completedToday: sql<number>`count(*) filter (where ${logs.message} like '%Outbound call ended%' and ${logs.timestamp} >= CAST(${dayStartIso} AS timestamptz))::int`,
-              placedTotal: sql<number>`count(*) filter (where ${logs.message} like '%Outbound call ringing%')::int`,
-              placedToday: sql<number>`count(*) filter (where ${logs.message} like '%Outbound call ringing%' and ${logs.timestamp} >= CAST(${dayStartIso} AS timestamptz))::int`,
-              checkoutLinksTotal: sql<number>`count(*) filter (where ${logs.message} like '%Checkout link created%')::int`,
-              callSpendTotalUsd: sql<number>`coalesce(sum((substring(${logs.message} from ${CALL_COST_PATTERN}))::float8) filter (where ${logs.message} like '%Outbound call ended%'), 0)::float8`,
-              callSpendTodayUsd: sql<number>`coalesce(sum((substring(${logs.message} from ${CALL_COST_PATTERN}))::float8) filter (where ${logs.message} like '%Outbound call ended%' and ${logs.timestamp} >= CAST(${dayStartIso} AS timestamptz)), 0)::float8`,
-            })
-            .from(logs)
-            .where(eq(logs.agentId, SALES_AGENT_ID));
+          const [callRows, checkoutRows] = await Promise.all([
+            db
+              .select({
+                completedTotal: sql<number>`count(DISTINCT ${callOutcomes.callId}) FILTER (WHERE ${callOutcomes.disposition} <> 'failed_to_dial')::int`,
+                completedToday: sql<number>`count(DISTINCT ${callOutcomes.callId}) FILTER (WHERE ${callOutcomes.disposition} <> 'failed_to_dial' AND ${todayCall})::int`,
+                placedTotal: sql<number>`count(DISTINCT ${callOutcomes.callId})::int`,
+                placedToday: sql<number>`count(DISTINCT ${callOutcomes.callId}) FILTER (WHERE ${todayCall})::int`,
+                callSpendTotalUsd: sql<number>`coalesce(sum(${callOutcomes.costUsd}), 0)::float8`,
+                callSpendTodayUsd: sql<number>`coalesce(sum(${callOutcomes.costUsd}) FILTER (WHERE ${todayCall}), 0)::float8`,
+              })
+              .from(callOutcomes),
+            db
+              .select({
+                checkoutLinksTotal: sql<number>`count(*) FILTER (WHERE ${logs.message} LIKE '%Checkout link created%')::int`,
+              })
+              .from(logs)
+              .where(eq(logs.agentId, SALES_AGENT_ID)),
+          ]);
+          return [{ ...emptyCallMetrics, ...callRows[0], ...checkoutRows[0] }];
         } catch (err) {
           console.error('[sales-ops] call metrics unavailable:', errorMessage(err));
           return [emptyCallMetrics];
@@ -234,7 +248,7 @@ export function createSalesOpsRouter(ceo: ApexCEO): Router {
         db
           .select({ n: sql<number>`count(*)::int` })
           .from(emailSends)
-          .where(gte(emailSends.createdAt, dayStart)),
+          .where(and(gte(emailSends.createdAt, dayStart), sql`${emailSends.createdAt} < CAST(${dayEndIso} AS timestamptz)`)),
         callMetricsPromise,
         db
           .select({ status: leadCampaigns.status, n: sql<number>`count(*)::int` })
@@ -288,7 +302,7 @@ export function createSalesOpsRouter(ceo: ApexCEO): Router {
         // Live LLM dollar spend telemetry. spend.enforced=false means the
         // legacy budget fields are informational and do not gate FlashX.
         spend,
-        // Outbound calls, read from the durable Vapi call log lines.
+        // Outbound calls, read from call_outcomes over the Chicago day.
         calls: {
           placedToday: call.placedToday ?? 0,
           placedTotal: call.placedTotal ?? 0,
@@ -313,7 +327,7 @@ export function createSalesOpsRouter(ceo: ApexCEO): Router {
         },
         // The single number the operator asked for: today's combined running
         // cost. LLM spend is authoritative to the micro-dollar; call spend is
-        // summed from the per-call Vapi cost lines. Email is effectively free
+        // summed from call_outcomes.cost_usd. Email is effectively free
         // per message and reported as a count, not a dollar figure.
         runningCost: {
           todayUsd: runningCostTodayUsd,
@@ -523,9 +537,8 @@ export function createSalesOpsRouter(ceo: ApexCEO): Router {
 
   // ── GET /call-outcomes — structured disposition/appointment records ─────────
   //
-  // Everything an outbound call actually produced, as real rows rather than
-  // the free-text lines the call-metrics aggregate above has to regex out of
-  // `logs`. ?upcoming=true narrows to booked appointments not yet in the past,
+  // Everything an outbound call actually produced, as real rows — the same
+  // call_outcomes table the overview aggregate above counts. ?upcoming=true narrows to booked appointments not yet in the past,
   // soonest first — the "what do I need to show up for" view.
   router.get('/call-outcomes', async (req, res) => {
     try {

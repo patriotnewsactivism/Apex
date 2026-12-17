@@ -846,6 +846,52 @@ export interface CrmContactGrowthReport {
   byMonth: Array<{ month: string; count: number }>;
 }
 
+export type CrmProductionGranularity = 'day' | 'week' | 'month';
+export type CrmProductionGroupBy = 'none' | 'agent' | 'contact' | 'industry' | 'category';
+
+export interface CrmProductionParams extends CrmReportingRange {
+  granularity?: CrmProductionGranularity;
+  groupBy?: CrmProductionGroupBy;
+  /** 'sales' | 'fundraising' | 'all' (default). */
+  callKind?: string;
+  /** Drop the owner rehearsal number from the counts. */
+  excludeInternal?: boolean;
+}
+
+export interface CrmProductionMetrics {
+  calls: number;
+  /** Distinct matched contacts (else numbers) among connected calls. */
+  contactsReached: number;
+  demos: number;
+  callbacks: number;
+  connected: number;
+  dispositions: Record<string, number>;
+}
+
+export interface CrmProductionRow extends CrmProductionMetrics {
+  /** Chicago period start, YYYY-MM-DD (Monday for week, 1st for month). */
+  period: string;
+  periodStart: string;
+  groupKey: string;
+  groupLabel: string;
+  agentId: string | null;
+  callKind: string | null;
+  contactId: string | null;
+  phone: string | null;
+}
+
+export interface CrmProductionReport {
+  timezone: string;
+  granularity: CrmProductionGranularity;
+  groupBy: CrmProductionGroupBy;
+  callKind: string | null;
+  excludeInternal: boolean;
+  range: { from: string | null; to: string | null };
+  rows: CrmProductionRow[];
+  totals: CrmProductionMetrics;
+  asOf: string;
+}
+
 export interface CrmReportingOverview {
   timezone: string;
   range: { from: string | null; to: string | null };
@@ -2036,6 +2082,17 @@ export const api = {
       sources: (range?: CrmReportingRange) =>
         apiFetch<{ timezone: string; sources: CrmSourceRow[] }>(`/crm/reporting/sources${crmRangeQuery(range)}`),
       activity: (range?: CrmReportingRange) => apiFetch<CrmActivityReport>(`/crm/reporting/activity${crmRangeQuery(range)}`),
+      production: (params?: CrmProductionParams) => {
+        const qs = new URLSearchParams();
+        if (params?.from) qs.set('from', params.from);
+        if (params?.to) qs.set('to', params.to);
+        if (params?.granularity) qs.set('granularity', params.granularity);
+        if (params?.groupBy) qs.set('groupBy', params.groupBy);
+        if (params?.callKind) qs.set('callKind', params.callKind);
+        if (params?.excludeInternal) qs.set('excludeInternal', 'true');
+        const query = qs.toString();
+        return apiFetch<CrmProductionReport>(`/crm/reporting/production${query ? `?${query}` : ''}`);
+      },
       contacts: (range?: CrmReportingRange) => apiFetch<CrmContactGrowthReport>(`/crm/reporting/contacts${crmRangeQuery(range)}`),
       crossModule: (range?: CrmReportingRange) =>
         apiFetch<CrossModuleOverview>(`/reporting-integrations/overview${crmRangeQuery(range)}`),

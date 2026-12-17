@@ -18,7 +18,7 @@
  * a database; DB readers only fetch rows.
  */
 import crypto from 'node:crypto';
-import { and, desc, eq, gte, inArray, lte, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, lt, sql } from 'drizzle-orm';
 import {
   agentRunOutputs,
   contactTimeline,
@@ -771,16 +771,16 @@ export async function crossModuleOverview(range: ReportingRange = {}): Promise<C
   const resolved = resolveRange(range);
   const leadClauses = [];
   if (resolved.from) leadClauses.push(gte(researchedLeads.createdAt, resolved.from));
-  if (resolved.to) leadClauses.push(lte(researchedLeads.createdAt, resolved.to));
+  if (resolved.to) leadClauses.push(lt(researchedLeads.createdAt, resolved.to));
   const dealClauses = [eq(salesOpportunities.organizationId, CRM_ORGANIZATION_ID)];
   if (resolved.from) dealClauses.push(gte(salesOpportunities.createdAt, resolved.from));
-  if (resolved.to) dealClauses.push(lte(salesOpportunities.createdAt, resolved.to));
+  if (resolved.to) dealClauses.push(lt(salesOpportunities.createdAt, resolved.to));
   const msgClauses = [];
   if (resolved.from) msgClauses.push(gte(newsroomMessages.createdAt, resolved.from));
-  if (resolved.to) msgClauses.push(lte(newsroomMessages.createdAt, resolved.to));
+  if (resolved.to) msgClauses.push(lt(newsroomMessages.createdAt, resolved.to));
   const tlClauses = [eq(contactTimeline.organizationId, CRM_ORGANIZATION_ID)];
   if (resolved.from) tlClauses.push(gte(contactTimeline.occurredAt, resolved.from));
-  if (resolved.to) tlClauses.push(lte(contactTimeline.occurredAt, resolved.to));
+  if (resolved.to) tlClauses.push(lt(contactTimeline.occurredAt, resolved.to));
 
   const [leadRows, dealRows, messageRows, timelineRows, enrollmentRows, outputRows, usageRows] =
     await Promise.all([

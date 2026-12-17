@@ -12,7 +12,7 @@
  * take plain rows and return the report, so a guard can prove the arithmetic
  * without a database, and the `*Report` functions only fetch the rows.
  */
-import { and, asc, eq, gte, lte, lt, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, lt, sql } from 'drizzle-orm';
 import {
   callOutcomes,
   contactTimeline,
@@ -23,12 +23,18 @@ import {
   pipelineStages,
   salesOpportunities,
 } from '@workspace/db';
-import { CRM_ORGANIZATION_ID } from './pure.js';
+import { zonedTimeToUtc } from '../calendar/time.js';
+import { CRM_DISPLAY_TIMEZONE, CRM_ORGANIZATION_ID } from './pure.js';
 
 // ─── Range ──────────────────────────────────────────────────────────────────
 // A report is always over a window. `from`/`to` are ISO strings (or null for an
-// open end); the window is inclusive of both bounds. A missing window is "all
-// time", which is what the dashboard shows before anyone picks a date.
+// open end); the window is half-open [from, to) in America/Chicago. A bare
+// `YYYY-MM-DD` means Chicago midnight at the start of that day, and as a `to`
+// bound it is advanced one Chicago day so picking "to Dec 17" includes all of
+// Dec 17 (the old UTC-midnight inclusive bound silently dropped most of the
+// last day). A full ISO datetime is taken as the exact instant, end-exclusive.
+// A missing window is "all time", which is what the dashboard shows before
+// anyone picks a date.
 
 export interface ReportingRange {
   from?: string | null;
@@ -40,13 +46,29 @@ export interface ResolvedRange {
   to: Date | null;
 }
 
+const DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/;
+
 export function resolveRange(range: ReportingRange = {}): ResolvedRange {
-  const parse = (value: string | null | undefined): Date | null => {
+  const parse = (value: string | null | undefined, endExclusive: boolean): Date | null => {
     if (!value) return null;
+    const bare = DATE_ONLY.exec(value.trim());
+    if (bare) {
+      const [, year, month, day] = bare;
+      // zonedTimeToUtc normalizes day overflow, so day+1 crosses month/year
+      // and DST boundaries as wall-clock Chicago midnights (23h/25h days).
+      return zonedTimeToUtc(
+        Number(year),
+        Number(month),
+        Number(day) + (endExclusive ? 1 : 0),
+        0,
+        0,
+        CRM_DISPLAY_TIMEZONE,
+      );
+    }
     const date = new Date(value);
     return Number.isNaN(date.getTime()) ? null : date;
   };
-  return { from: parse(range.from), to: parse(range.to) };
+  return { from: parse(range.from, false), to: parse(range.to, true) };
 }
 
 /** `YYYY-MM` for a date, in UTC. The unit every trend line is bucketed by. */
@@ -374,7 +396,24 @@ export interface ActivityFacts {
   timelineDirections: Array<{ direction: string; count: number }>;
 }
 
-const CONNECTED_DISPOSITIONS = new Set(['appointment_booked', 'callback_requested', 'not_interested', 'no_decision']);
+/**
+ * A call "connected" when a person actually spoke with the agent, whatever
+ * they decided: booked, callback, qualified, not interested, no decision, a
+ * donation pledge/made, or a do-not-call demand. Voicemail, no_answer and
+ * failed_to_dial never reached a person and are not connected. Shared by the
+ * activity report and production reporting so the two never disagree.
+ */
+export const CONNECTED_DISPOSITIONS = [
+  'appointment_booked',
+  'callback_requested',
+  'qualified',
+  'not_interested',
+  'no_decision',
+  'donation_pledged',
+  'donation_made',
+  'dnc',
+] as const;
+const CONNECTED_DISPOSITION_SET = new Set<string>(CONNECTED_DISPOSITIONS);
 
 /**
  * Engagement rates. `sent` is every accepted send; open/click/bounce are read
@@ -392,7 +431,7 @@ export function buildActivity(facts: ActivityFacts): ActivityReport {
 
   const dispositions = [...facts.callDispositions].sort((a, b) => b.count - a.count || a.disposition.localeCompare(b.disposition));
   const callsTotal = dispositions.reduce((sum, row) => sum + row.count, 0);
-  const connected = dispositions.filter((row) => CONNECTED_DISPOSITIONS.has(row.disposition)).reduce((sum, row) => sum + row.count, 0);
+  const connected = dispositions.filter((row) => CONNECTED_DISPOSITION_SET.has(row.disposition)).reduce((sum, row) => sum + row.count, 0);
 
   const taskStatus = (name: string) => facts.taskStatuses.find((row) => row.status === name)?.count ?? 0;
   const completed = taskStatus('done');
@@ -500,7 +539,7 @@ function amountToNumber(value: string | null | undefined): number {
 async function loadDeals(range: ResolvedRange): Promise<DealFact[]> {
   const clauses = [eq(salesOpportunities.organizationId, CRM_ORGANIZATION_ID)];
   if (range.from) clauses.push(gte(salesOpportunities.createdAt, range.from));
-  if (range.to) clauses.push(lte(salesOpportunities.createdAt, range.to));
+  if (range.to) clauses.push(lt(salesOpportunities.createdAt, range.to));
   const rows = await db
     .select({
       id: salesOpportunities.id,
@@ -571,13 +610,13 @@ async function loadActivityFacts(range: ResolvedRange): Promise<ActivityFacts> {
   // crm_tasks and contact_timeline are scoped to the CRM organization.
   const emailClauses = [];
   if (range.from) emailClauses.push(gte(emailSends.createdAt, range.from));
-  if (range.to) emailClauses.push(lte(emailSends.createdAt, range.to));
+  if (range.to) emailClauses.push(lt(emailSends.createdAt, range.to));
   const callClauses = [];
   if (range.from) callClauses.push(gte(callOutcomes.createdAt, range.from));
-  if (range.to) callClauses.push(lte(callOutcomes.createdAt, range.to));
+  if (range.to) callClauses.push(lt(callOutcomes.createdAt, range.to));
   const timelineClauses = [eq(contactTimeline.organizationId, CRM_ORGANIZATION_ID)];
   if (range.from) timelineClauses.push(gte(contactTimeline.occurredAt, range.from));
-  if (range.to) timelineClauses.push(lte(contactTimeline.occurredAt, range.to));
+  if (range.to) timelineClauses.push(lt(contactTimeline.occurredAt, range.to));
 
   const [emailRows, callRows, taskRows, overdueRows, timelineRows] = await Promise.all([
     db
@@ -627,7 +666,7 @@ async function loadContactGrowthFacts(range: ResolvedRange): Promise<ContactGrow
       ? db
           .select({ count: sql<number>`count(*)::int` })
           .from(contacts)
-          .where(and(org, range.from ? gte(contacts.createdAt, range.from) : undefined, range.to ? lte(contacts.createdAt, range.to) : undefined))
+          .where(and(org, range.from ? gte(contacts.createdAt, range.from) : undefined, range.to ? lt(contacts.createdAt, range.to) : undefined))
       : Promise.resolve([{ count: 0 }]),
     db
       .select({ stage: contacts.lifecycleStage, count: sql<number>`count(*)::int` })
@@ -645,7 +684,7 @@ async function loadContactGrowthFacts(range: ResolvedRange): Promise<ContactGrow
         count: sql<number>`count(*)::int`,
       })
       .from(contacts)
-      .where(and(org, range.from ? gte(contacts.createdAt, range.from) : undefined, range.to ? lte(contacts.createdAt, range.to) : undefined))
+      .where(and(org, range.from ? gte(contacts.createdAt, range.from) : undefined, range.to ? lt(contacts.createdAt, range.to) : undefined))
       .groupBy(sql`date_trunc('month', ${contacts.createdAt})`),
   ]);
   return {
@@ -684,5 +723,352 @@ export async function reportingOverview(range: ReportingRange = {}): Promise<Rep
     activity,
     contacts: contactsReport,
     asOf: asOf.toISOString(),
+  };
+}
+
+// ─── Production (call outcomes by period) ───────────────────────────────────
+//
+// The daily/weekly/monthly production picture: how many calls each agent
+// made, how many distinct contacts they actually reached, and what came of
+// it (demos booked, callbacks, connected conversations, full disposition
+// breakdown). Canonical source is call_outcomes — the one row every call
+// flow writes (see briefing.ts) — bucketed by Chicago wall-clock period:
+// date_trunc('week', ...) in Postgres starts on Monday, which is the sales
+// week. `from`/`to` follow resolveRange: Chicago, end-exclusive.
+//
+// Definitions, so the dashboard and any agent reading this agree:
+//   calls           distinct call_id in the bucket (every disposition,
+//                   including failed_to_dial, so dispositions sum to calls)
+//   contactsReached distinct matched contact (else phone number) among
+//                   CONNECTED calls — people actually spoken to, not dials
+//   demos           disposition = appointment_booked
+//   callbacks       disposition = callback_requested
+//   connected       disposition in CONNECTED_DISPOSITIONS (incl. qualified)
+//
+// Grouping dimensions:
+//   agent     created_by_agent_id + call_kind (sales vs fundraising never mix)
+//   contact   matched CRM contact (by phone, else the researched-lead legacy
+//             link), falling back to the dialed number when unmatched
+//   industry  coalesce(researched_leads.industry, 'Unknown') via lead_id
+//   category  campaign segment subcategory, else the contact's first tag,
+//             else 'Uncategorized'
+//   none      one row per period (summary cards)
+//
+// The owner's rehearsal line is a real call_outcomes row like any other, so
+// it is counted by default and only dropped when excludeInternal is true.
+
+export const PRODUCTION_GRANULARITIES = ['day', 'week', 'month'] as const;
+export type ProductionGranularity = (typeof PRODUCTION_GRANULARITIES)[number];
+
+export const PRODUCTION_GROUP_BYS = ['none', 'agent', 'contact', 'industry', 'category'] as const;
+export type ProductionGroupBy = (typeof PRODUCTION_GROUP_BYS)[number];
+
+/** Owner rehearsal destination; excluded only when excludeInternal is true. */
+export const PRODUCTION_INTERNAL_NUMBER = '+18328804970';
+
+export interface ProductionReportParams extends ReportingRange {
+  granularity?: string | null;
+  groupBy?: string | null;
+  /** e.g. 'sales' | 'fundraising'; null/'all' means every call kind. */
+  callKind?: string | null;
+  excludeInternal?: boolean | string | null;
+}
+
+export interface NormalizedProductionParams {
+  granularity: ProductionGranularity;
+  groupBy: ProductionGroupBy;
+  callKind: string | null;
+  excludeInternal: boolean;
+  range: ResolvedRange;
+}
+
+/** Validate/normalize production params. Throws RangeError on a bad value so
+ *  the route can answer 400 instead of silently reporting the wrong slice. */
+export function normalizeProductionParams(params: ProductionReportParams = {}): NormalizedProductionParams {
+  const granularity = (params.granularity ?? 'day').toLowerCase();
+  if (!(PRODUCTION_GRANULARITIES as readonly string[]).includes(granularity)) {
+    throw new RangeError(`granularity must be one of ${PRODUCTION_GRANULARITIES.join(', ')}`);
+  }
+  const groupBy = (params.groupBy ?? 'agent').toLowerCase();
+  if (!(PRODUCTION_GROUP_BYS as readonly string[]).includes(groupBy)) {
+    throw new RangeError(`groupBy must be one of ${PRODUCTION_GROUP_BYS.join(', ')}`);
+  }
+  const rawKind = params.callKind?.trim().toLowerCase() || null;
+  const callKind = rawKind === 'all' ? null : rawKind;
+  if (callKind !== null && !/^[a-z][a-z0-9_]*$/.test(callKind)) {
+    throw new RangeError('callKind must be a call kind such as sales or fundraising');
+  }
+  const excludeInternal =
+    params.excludeInternal === true || params.excludeInternal === 'true' || params.excludeInternal === '1';
+  return {
+    granularity: granularity as ProductionGranularity,
+    groupBy: groupBy as ProductionGroupBy,
+    callKind,
+    excludeInternal,
+    range: resolveRange(params),
+  };
+}
+
+export interface ProductionMetrics {
+  calls: number;
+  contactsReached: number;
+  demos: number;
+  callbacks: number;
+  connected: number;
+  dispositions: Record<string, number>;
+}
+
+export interface ProductionRow extends ProductionMetrics {
+  /** Chicago period start date, YYYY-MM-DD (Monday for week, 1st for month). */
+  period: string;
+  /** The same period start as a UTC instant (Chicago midnight). */
+  periodStart: string;
+  groupKey: string;
+  groupLabel: string;
+  agentId: string | null;
+  callKind: string | null;
+  contactId: string | null;
+  phone: string | null;
+}
+
+export interface ProductionReport {
+  timezone: string;
+  granularity: ProductionGranularity;
+  groupBy: ProductionGroupBy;
+  callKind: string | null;
+  excludeInternal: boolean;
+  range: { from: string | null; to: string | null };
+  rows: ProductionRow[];
+  /** Whole-range totals; contactsReached is distinct across the range, so it
+   *  is not the sum of the per-period rows. */
+  totals: ProductionMetrics;
+  asOf: string;
+}
+
+interface ProductionDbRow {
+  period: string | null;
+  group_key: string;
+  group_label: string;
+  agent_id: string | null;
+  call_kind: string | null;
+  contact_id: string | null;
+  phone: string | null;
+  calls: number;
+  contacts_reached: number;
+  demos: number;
+  callbacks: number;
+  connected: number;
+  dispositions: Record<string, number> | null;
+}
+
+function productionGroupExpressions(groupBy: ProductionGroupBy) {
+  switch (groupBy) {
+    case 'agent':
+      return {
+        key: sql`coalesce(nullif(btrim(co.created_by_agent_id), ''), '(unknown agent)') || '|' || co.call_kind`,
+        label: sql`coalesce(nullif(btrim(co.created_by_agent_id), ''), '(unknown agent)') || ' · ' || co.call_kind`,
+        agentId: sql`coalesce(nullif(btrim(co.created_by_agent_id), ''), '(unknown agent)')`,
+        callKind: sql`co.call_kind`,
+        contactId: sql`null::uuid`,
+        phone: sql`null::text`,
+      };
+    case 'contact':
+      return {
+        key: sql`coalesce(contact.id::text, co.customer_number)`,
+        label: sql`coalesce(contact.name, contact.organization_name, nullif(btrim(co.customer_name), ''), co.customer_number)`,
+        agentId: sql`null::text`,
+        callKind: sql`null::text`,
+        contactId: sql`contact.id`,
+        phone: sql`co.customer_number`,
+      };
+    case 'industry':
+      return {
+        key: sql`coalesce(nullif(btrim(rl.industry), ''), 'Unknown')`,
+        label: sql`coalesce(nullif(btrim(rl.industry), ''), 'Unknown')`,
+        agentId: sql`null::text`,
+        callKind: sql`null::text`,
+        contactId: sql`null::uuid`,
+        phone: sql`null::text`,
+      };
+    case 'category':
+      return {
+        key: sql`coalesce(nullif(btrim(seg.subcategory), ''), contact.tag, 'Uncategorized')`,
+        label: sql`coalesce(nullif(btrim(seg.subcategory), ''), contact.tag, 'Uncategorized')`,
+        agentId: sql`null::text`,
+        callKind: sql`null::text`,
+        contactId: sql`null::uuid`,
+        phone: sql`null::text`,
+      };
+    case 'none':
+      return {
+        key: sql`'all'`,
+        label: sql`'All calls'`,
+        agentId: sql`null::text`,
+        callKind: sql`null::text`,
+        contactId: sql`null::uuid`,
+        phone: sql`null::text`,
+      };
+  }
+}
+
+function productionEnrichedCte(params: NormalizedProductionParams) {
+  const group = productionGroupExpressions(params.groupBy);
+  const filters = [sql`true`];
+  if (params.range.from) filters.push(sql`co.created_at >= ${params.range.from.toISOString()}::timestamptz`);
+  if (params.range.to) filters.push(sql`co.created_at < ${params.range.to.toISOString()}::timestamptz`);
+  if (params.callKind) filters.push(sql`co.call_kind = ${params.callKind}`);
+  if (params.excludeInternal) filters.push(sql`co.customer_number <> ${PRODUCTION_INTERNAL_NUMBER}`);
+  return sql`
+    enriched AS (
+      SELECT
+        co.call_id,
+        co.disposition,
+        co.customer_number,
+        date_trunc(${params.granularity}, co.created_at AT TIME ZONE ${CRM_DISPLAY_TIMEZONE}) AS period,
+        contact.id AS contact_id,
+        (${group.key}) AS group_key,
+        (${group.label}) AS group_label,
+        (${group.agentId}) AS agent_id,
+        (${group.callKind}) AS group_call_kind,
+        (${group.contactId}) AS group_contact_id,
+        (${group.phone}) AS group_phone
+      FROM call_outcomes co
+      LEFT JOIN researched_leads rl ON rl.id = co.lead_id
+      LEFT JOIN campaign_segments seg ON seg.id = rl.campaign_segment_id
+      LEFT JOIN LATERAL (
+        SELECT
+          c.id,
+          nullif(btrim(concat_ws(' ', c.first_name, c.last_name)), '') AS name,
+          nullif(btrim(c.organization_name), '') AS organization_name,
+          (SELECT nullif(btrim(t), '') FROM unnest(c.tags) AS t WHERE btrim(t) <> '' LIMIT 1) AS tag
+        FROM contacts c
+        WHERE c.organization_id = ${CRM_ORGANIZATION_ID}
+          AND (
+            c.phone_e164 = co.customer_number
+            OR c.id = (
+              SELECT ll.contact_id FROM crm_legacy_links ll
+              WHERE ll.source_table = 'researched_leads' AND ll.source_id = co.lead_id
+            )
+          )
+        ORDER BY (c.phone_e164 = co.customer_number) DESC
+        LIMIT 1
+      ) contact ON true
+      WHERE ${sql.join(filters, sql` AND `)}
+    )`;
+}
+
+function productionMetricsSelect() {
+  const connectedList = sql.join(
+    CONNECTED_DISPOSITIONS.map((disposition) => sql`${disposition}`),
+    sql`, `,
+  );
+  return sql`
+    count(DISTINCT call_id)::int AS calls,
+    count(DISTINCT CASE WHEN disposition IN (${connectedList})
+      THEN coalesce(contact_id::text, customer_number) END)::int AS contacts_reached,
+    count(DISTINCT call_id) FILTER (WHERE disposition = 'appointment_booked')::int AS demos,
+    count(DISTINCT call_id) FILTER (WHERE disposition = 'callback_requested')::int AS callbacks,
+    count(DISTINCT call_id) FILTER (WHERE disposition IN (${connectedList}))::int AS connected`;
+}
+
+const ZERO_METRICS: ProductionMetrics = {
+  calls: 0,
+  contactsReached: 0,
+  demos: 0,
+  callbacks: 0,
+  connected: 0,
+  dispositions: {},
+};
+
+function toMetrics(row: ProductionDbRow | undefined): ProductionMetrics {
+  if (!row) return { ...ZERO_METRICS, dispositions: {} };
+  return {
+    calls: Number(row.calls) || 0,
+    contactsReached: Number(row.contacts_reached) || 0,
+    demos: Number(row.demos) || 0,
+    callbacks: Number(row.callbacks) || 0,
+    connected: Number(row.connected) || 0,
+    dispositions: row.dispositions ?? {},
+  };
+}
+
+export async function productionReport(params: ProductionReportParams = {}): Promise<ProductionReport> {
+  const normalized = normalizeProductionParams(params);
+  const [rowResult, totalResult] = await Promise.all([
+    db.execute(sql`
+      WITH ${productionEnrichedCte(normalized)}
+      SELECT
+        to_char(period, 'YYYY-MM-DD') AS period,
+        group_key,
+        max(group_label) AS group_label,
+        max(agent_id) AS agent_id,
+        max(group_call_kind) AS call_kind,
+        max(group_contact_id::text)::uuid AS contact_id,
+        max(group_phone) AS phone,
+        ${productionMetricsSelect()},
+        (
+          SELECT coalesce(jsonb_object_agg(d.disposition, d.n), '{}'::jsonb)
+          FROM (
+            SELECT disposition, count(DISTINCT call_id)::int AS n
+            FROM enriched e2
+            WHERE e2.period = enriched.period AND e2.group_key = enriched.group_key
+            GROUP BY disposition
+          ) d
+        ) AS dispositions
+      FROM enriched
+      GROUP BY period, group_key
+      ORDER BY period ASC, calls DESC, group_label ASC
+    `),
+    db.execute(sql`
+      WITH ${productionEnrichedCte(normalized)}
+      SELECT
+        null::text AS period,
+        'all' AS group_key,
+        'All calls' AS group_label,
+        null::text AS agent_id,
+        null::text AS call_kind,
+        null::uuid AS contact_id,
+        null::text AS phone,
+        ${productionMetricsSelect()},
+        (
+          SELECT coalesce(jsonb_object_agg(d.disposition, d.n), '{}'::jsonb)
+          FROM (
+            SELECT disposition, count(DISTINCT call_id)::int AS n
+            FROM enriched
+            GROUP BY disposition
+          ) d
+        ) AS dispositions
+      FROM enriched
+    `),
+  ]);
+  const dbRows = rowResult as unknown as ProductionDbRow[];
+  const totalRows = totalResult as unknown as ProductionDbRow[];
+  return {
+    timezone: CRM_DISPLAY_TIMEZONE,
+    granularity: normalized.granularity,
+    groupBy: normalized.groupBy,
+    callKind: normalized.callKind,
+    excludeInternal: normalized.excludeInternal,
+    range: {
+      from: normalized.range.from ? normalized.range.from.toISOString() : null,
+      to: normalized.range.to ? normalized.range.to.toISOString() : null,
+    },
+    rows: dbRows.map((row) => {
+      const period = row.period ?? '';
+      const [year, month, day] = period.split('-').map(Number);
+      return {
+        period,
+        periodStart: zonedTimeToUtc(year, month, day, 0, 0, CRM_DISPLAY_TIMEZONE).toISOString(),
+        groupKey: row.group_key,
+        groupLabel: row.group_label,
+        agentId: row.agent_id,
+        callKind: row.call_kind,
+        contactId: row.contact_id,
+        phone: row.phone,
+        ...toMetrics(row),
+      };
+    }),
+    totals: toMetrics(totalRows[0]),
+    asOf: new Date().toISOString(),
   };
 }

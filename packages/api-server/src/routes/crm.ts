@@ -71,6 +71,7 @@ import {
   listMarketingSyncs,
   normalizeWebhookEvent,
   pipelineFunnelReport,
+  productionReport,
   reportingOverview,
   revenueForecastReport,
   saveMarketingConnection,
@@ -863,7 +864,8 @@ export function createCrmRouter(): Router {
   // The analytics half of the CRM. Everything here is derived from tables that
   // already exist and nothing is written, so the whole block is read-only and
   // safe for an agent to call. Every endpoint accepts an optional `from`/`to`
-  // window (ISO strings); with neither, the report covers all time.
+  // window (ISO strings, or bare YYYY-MM-DD Chicago days, end-exclusive);
+  // with neither, the report covers all time.
 
   function reportingRange(req: Request): { from: string | null; to: string | null } {
     return {
@@ -919,6 +921,30 @@ export function createCrmRouter(): Router {
       res.json({ timezone: CRM_DISPLAY_TIMEZONE, ...(await activityReport(reportingRange(req))) });
     } catch (error) {
       res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
+    }
+  });
+
+  /**
+   * Production by Chicago day/week (Monday)/month over call_outcomes.
+   * Query: granularity=day|week|month, groupBy=none|agent|contact|industry|
+   * category, callKind=sales|fundraising|all, excludeInternal=true|false,
+   * plus the shared from/to window (Chicago, end-exclusive).
+   */
+  router.get('/reporting/production', async (req, res) => {
+    try {
+      const text = (value: unknown): string | null => (typeof value === 'string' ? value : null);
+      res.json(
+        await productionReport({
+          ...reportingRange(req),
+          granularity: text(req.query.granularity),
+          groupBy: text(req.query.groupBy),
+          callKind: text(req.query.callKind),
+          excludeInternal: text(req.query.excludeInternal),
+        }),
+      );
+    } catch (error) {
+      const status = error instanceof RangeError ? 400 : 500;
+      res.status(status).json({ error: error instanceof Error ? error.message : String(error) });
     }
   });
 
