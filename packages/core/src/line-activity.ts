@@ -29,7 +29,7 @@ const DEFAULT_LINES: PhoneLine[] = [
   { number: '+18329757665', label: 'buildmybot.app main — 7665', kind: 'inbound' },
   { number: '+13466461352', label: 'Cartesia Agent A', kind: 'outbound-sales' },
   { number: '+12813065750', label: 'Cartesia Agent B', kind: 'outbound-sales' },
-  { number: '+18323071234', label: 'Apex Front Desk', kind: 'inbound' },
+  { number: '+18323071234', label: 'Apex Front Desk — primary (1234)', kind: 'outbound-sales' },
 ];
 
 export function configuredLines(): PhoneLine[] {

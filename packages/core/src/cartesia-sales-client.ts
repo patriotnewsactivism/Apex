@@ -4,6 +4,13 @@ export const CARTESIA_API_VERSION = '2026-08-14';
 export const CARTESIA_SALES_AGENT_NAME = 'We the People News — Newsroom';
 export const CARTESIA_SALES_VOICE_NAME = 'Don Matthews';
 export const APEX_CARTESIA_CALLER_NUMBER = '+18323071234';
+/**
+ * Immediate failover caller ID when the primary cannot start a call
+ * (number not connected to Cartesia, or the create-call request is
+ * rejected before a call exists). 7665 is the buildmybot.app main line;
+ * it is a backup only, never the default APEX caller ID.
+ */
+export const APEX_CARTESIA_CALLER_NUMBER_BACKUP = '+18329757665';
 
 /** The voice used when no owned voice name resolves. Renaming is config, not source. */
 export const CARTESIA_SALES_DEFAULT_SPOKEN_NAME = 'Don';
@@ -26,7 +33,7 @@ const RESOLUTION_TTL_MS = 5 * 60_000;
 
 type CachedValue = { value: string; expiresAt: number } | null;
 let agentIdCache: CachedValue = null;
-let outboundNumberIdCache: CachedValue = null;
+const outboundNumberIdCache = new Map<string, { value: string; expiresAt: number }>();
 let salesVoiceIdCache: CachedValue = null;
 
 type CartesiaAgentSummary = {
@@ -108,7 +115,7 @@ async function managementRequest<T>(path: string, init: RequestInit = {}): Promi
 
 export function clearCartesiaSalesResolutionCache(): void {
   agentIdCache = null;
-  outboundNumberIdCache = null;
+  outboundNumberIdCache.clear();
   salesVoiceIdCache = null;
 }
 
@@ -247,17 +254,20 @@ export async function resolveCartesiaSalesAgentId(): Promise<string> {
   return value;
 }
 
-export async function resolveCartesiaOutboundNumberId(): Promise<string> {
-  if (outboundNumberIdCache && outboundNumberIdCache.expiresAt > Date.now()) {
-    return outboundNumberIdCache.value;
+export async function resolveCartesiaOutboundNumberId(
+  callerNumber: string = APEX_CARTESIA_CALLER_NUMBER,
+): Promise<string> {
+  const cached = outboundNumberIdCache.get(callerNumber);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.value;
   }
 
-  const digits = APEX_CARTESIA_CALLER_NUMBER.replace(/\D/g, '');
+  const digits = callerNumber.replace(/\D/g, '');
   const page = await managementRequest<CartesiaPhoneNumberPage>(
     `/agents/phone-numbers?q=${encodeURIComponent(digits)}&limit=100`,
   );
   const matches = (page.data ?? []).filter(
-    (phone) => phone.id && normalizeE164(phone.number) === APEX_CARTESIA_CALLER_NUMBER,
+    (phone) => phone.id && normalizeE164(phone.number) === callerNumber,
   );
   if (matches.length === 0) {
     // Say WHAT the configured key can see. The old message sent operators
@@ -268,7 +278,7 @@ export async function resolveCartesiaOutboundNumberId(): Promise<string> {
       .then((all) => all.data?.length ?? 0)
       .catch(() => null);
     throw new Error(
-      `Approved APEX caller ID ${APEX_CARTESIA_CALLER_NUMBER} is not connected to Cartesia` +
+      `Approved APEX caller ID ${callerNumber} is not connected to Cartesia` +
         (visible === null
           ? '.'
           : ` (the configured CARTESIA_API_KEY sees ${visible} phone number${visible === 1 ? '' : 's'} on its account).`),
@@ -276,11 +286,11 @@ export async function resolveCartesiaOutboundNumberId(): Promise<string> {
   }
   if (matches.length > 1) {
     throw new Error(
-      `Approved APEX caller ID ${APEX_CARTESIA_CALLER_NUMBER} appears more than once in Cartesia; refusing to guess.`,
+      `Approved APEX caller ID ${callerNumber} appears more than once in Cartesia; refusing to guess.`,
     );
   }
   const value = matches[0]!.id!;
-  outboundNumberIdCache = { value, expiresAt: Date.now() + RESOLUTION_TTL_MS };
+  outboundNumberIdCache.set(callerNumber, { value, expiresAt: Date.now() + RESOLUTION_TTL_MS });
   return value;
 }
 
@@ -380,10 +390,7 @@ export async function startCartesiaSalesCall(
     throw new Error('firstMessage is required.');
   }
 
-  const [agentId, fromNumberId] = await Promise.all([
-    resolveCartesiaSalesAgentId(),
-    resolveCartesiaOutboundNumberId(),
-  ]);
+  const agentId = await resolveCartesiaSalesAgentId();
 
   const customerName = input.customerName?.trim() || 'there';
   const customerFirstName =
@@ -402,82 +409,107 @@ export async function startCartesiaSalesCall(
   if (input.playbookId) dynamicVariables.apex_playbook_id = input.playbookId;
   if (input.createdByAgentId) dynamicVariables.apex_created_by_agent_id = input.createdByAgentId;
 
-  const response = await fetch(`${CARTESIA_API}/agents/calls`, {
-    method: 'POST',
-    headers: {
-      'X-API-Key': apiKey(),
-      'Cartesia-Version': CARTESIA_API_VERSION,
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-    },
-    body: JSON.stringify({
-      // NOTE: the live APEX Cartesia account currently accepts these telephony
-      // controls at the request level. Moving them into outbound_calls[] caused
-      // the live endpoint to reject rehearsal calls with HTTP 400.
-      from_number_id: fromNumberId,
-      agent_id: agentId,
-      ringing_timeout_seconds: Math.max(5, Math.min(80, Math.round(input.ringingTimeoutSeconds ?? 30))),
-      outbound_calls: [{
-        to_number: toNumber,
-        dynamic_variables: dynamicVariables,
-      }],
-    }),
-    signal: AbortSignal.timeout(10_000),
-  });
+  // Primary caller ID first; on a pre-call failure (number not connected
+  // or create rejected, so no call exists yet) retry once from the backup.
+  // A started call is never retried, so failover cannot double-dial.
+  const attemptCall = async (attemptFromNumberId: string): Promise<string> => {
+    const response = await fetch(`${CARTESIA_API}/agents/calls`, {
+      method: 'POST',
+      headers: {
+        'X-API-Key': apiKey(),
+        'Cartesia-Version': CARTESIA_API_VERSION,
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({
+        // NOTE: the live APEX Cartesia account currently accepts these telephony
+        // controls at the request level. Moving them into outbound_calls[] caused
+        // the live endpoint to reject rehearsal calls with HTTP 400.
+        from_number_id: attemptFromNumberId,
+        agent_id: agentId,
+        ringing_timeout_seconds: Math.max(5, Math.min(80, Math.round(input.ringingTimeoutSeconds ?? 30))),
+        outbound_calls: [{
+          to_number: toNumber,
+          dynamic_variables: dynamicVariables,
+        }],
+      }),
+      signal: AbortSignal.timeout(10_000),
+    });
 
-  const rawBody = await response.text();
-  let body: {
-    calls?: Array<{ number?: string; agent_call_id?: string; error?: unknown }>;
-    message?: string;
-    detail?: unknown;
-    error?: unknown;
-    errors?: unknown;
-  } = {};
+    const rawBody = await response.text();
+    let body: {
+      calls?: Array<{ number?: string; agent_call_id?: string; error?: unknown }>;
+      message?: string;
+      detail?: unknown;
+      error?: unknown;
+      errors?: unknown;
+    } = {};
+    try {
+      body = rawBody ? JSON.parse(rawBody) as typeof body : {};
+    } catch {
+      body = {};
+    }
+
+    if (!response.ok) {
+      const providerDetail =
+        body.message ??
+        (typeof body.detail === 'string' ? body.detail : undefined) ??
+        (typeof body.error === 'string' ? body.error : undefined) ??
+        (body.detail ? JSON.stringify(body.detail) : undefined) ??
+        (body.error ? JSON.stringify(body.error) : undefined) ??
+        (body.errors ? JSON.stringify(body.errors) : undefined) ??
+        (rawBody ? rawBody.slice(0, 1000) : undefined) ??
+        `HTTP ${response.status}`;
+      throw new Error(`Cartesia outbound call request failed (HTTP ${response.status}): ${providerDetail}`);
+    }
+    const call = body.calls?.[0];
+    if (!call?.agent_call_id || call.error) {
+      const detail = typeof call?.error === 'string' ? call.error : 'Cartesia did not issue a call ID.';
+      throw new Error(`Cartesia outbound call could not start: ${detail}`);
+    }
+    return call.agent_call_id;
+  };
+  let fromNumber = APEX_CARTESIA_CALLER_NUMBER;
+  let fromNumberId: string;
+  let agentCallId: string;
   try {
-    body = rawBody ? JSON.parse(rawBody) as typeof body : {};
-  } catch {
-    body = {};
-  }
-
-  if (!response.ok) {
-    const providerDetail =
-      body.message ??
-      (typeof body.detail === 'string' ? body.detail : undefined) ??
-      (typeof body.error === 'string' ? body.error : undefined) ??
-      (body.detail ? JSON.stringify(body.detail) : undefined) ??
-      (body.error ? JSON.stringify(body.error) : undefined) ??
-      (body.errors ? JSON.stringify(body.errors) : undefined) ??
-      (rawBody ? rawBody.slice(0, 1000) : undefined) ??
-      `HTTP ${response.status}`;
-    await markSafeguardFailed();
-    throw new Error(`Cartesia outbound call request failed (HTTP ${response.status}): ${providerDetail}`);
-  }
-  const call = body.calls?.[0];
-  if (!call?.agent_call_id || call.error) {
-    const detail = typeof call?.error === 'string' ? call.error : 'Cartesia did not issue a call ID.';
-    await markSafeguardFailed();
-    throw new Error(`Cartesia outbound call could not start: ${detail}`);
+    fromNumberId = await resolveCartesiaOutboundNumberId(APEX_CARTESIA_CALLER_NUMBER);
+    agentCallId = await attemptCall(fromNumberId);
+  } catch (primaryError) {
+    console.error(
+      `[cartesia] primary caller ${APEX_CARTESIA_CALLER_NUMBER} failed (${primaryError instanceof Error ? primaryError.message : String(primaryError)}); failing over to ${APEX_CARTESIA_CALLER_NUMBER_BACKUP}`,
+    );
+    try {
+      fromNumber = APEX_CARTESIA_CALLER_NUMBER_BACKUP;
+      fromNumberId = await resolveCartesiaOutboundNumberId(APEX_CARTESIA_CALLER_NUMBER_BACKUP);
+      agentCallId = await attemptCall(fromNumberId);
+    } catch (backupError) {
+      await markSafeguardFailed();
+      throw new Error(
+        `Cartesia outbound call failed from primary ${APEX_CARTESIA_CALLER_NUMBER} (${primaryError instanceof Error ? primaryError.message : String(primaryError)}) and backup ${APEX_CARTESIA_CALLER_NUMBER_BACKUP} (${backupError instanceof Error ? backupError.message : String(backupError)}).`,
+      );
+    }
   }
 
   // Light the line lamp. Keyed on the same id the webhook uses to close it.
   await markLineBusy({
-    lineNumber: APEX_CARTESIA_CALLER_NUMBER,
+    lineNumber: fromNumber,
     direction: 'outbound',
     source: 'cartesia-dial',
     remoteNumber: toNumber,
     remoteName: input.customerName ?? null,
-    callId: `cartesia:${call.agent_call_id}`,
+    callId: `cartesia:${agentCallId}`,
   });
 
   if (safeguardRecipientId) {
-    await recordOutboundSendResult(sendJobId, safeguardRecipientId, 'sent', call.agent_call_id);
+    await recordOutboundSendResult(sendJobId, safeguardRecipientId, 'sent', agentCallId);
   }
   return {
-    callId: call.agent_call_id,
+    callId: agentCallId,
     provider: 'cartesia',
     agentId,
     fromNumberId,
-    fromNumber: APEX_CARTESIA_CALLER_NUMBER,
+    fromNumber,
     toNumber,
     ...(rehearsalBypass?.length ? { rehearsalBypass } : {}),
   };

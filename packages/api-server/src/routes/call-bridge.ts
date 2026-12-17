@@ -71,6 +71,8 @@ export type BridgeLegRole = 'operator' | 'customer' | 'ai' | 'monitor' | 'whispe
 
 const BRIDGE_ROLES = new Set<BridgeLegRole>(['operator', 'customer', 'ai', 'monitor', 'whisper', 'barge']);
 export const APPROVED_APEX_OUTBOUND_NUMBER = '+18323071234';
+export const APEX_FRONT_DESK_PRIMARY = APPROVED_APEX_OUTBOUND_NUMBER;
+export const APEX_FRONT_DESK_BACKUP = '+18329757665';
 // 832-307-1234 is APEX's own number (Matthew, 2026-12-16): canonical APEX
 // outbound caller ID and the Apex Front Desk inbound line. The other numbers
 // belong to other products and must never become APEX's caller ID: 0065 is
@@ -88,7 +90,7 @@ const APPROVED_APEX_OUTBOUND_NUMBERS: readonly string[] = [
   // The former APEX sales line. Kept approved so an existing
   // APEX_FRONT_DESK_NUMBER setting and explicit per-call overrides keep
   // working; the canonical default above is 832-307-1234.
-  '+18329757665',
+  APEX_FRONT_DESK_BACKUP,
 ];
 
 interface ClientState {

@@ -316,6 +316,11 @@ async function main(): Promise<void> {
 
   // ── Approved caller ID guard ───────────────────────────────────────────────
   check('call-bridge exports the approved APEX outbound number', /APPROVED_APEX_OUTBOUND_NUMBER = '\+18323071234'/.test(route));
+  check('call-bridge exports 1234 primary and 7665 backup', /APEX_FRONT_DESK_PRIMARY = APPROVED_APEX_OUTBOUND_NUMBER/.test(route) && /APEX_FRONT_DESK_BACKUP = '\+18329757665'/.test(route));
+  const cartesiaClient = read('packages/core/src/cartesia-sales-client.ts');
+  check('cartesia primary caller is 1234 with 7665 backup failover', /APEX_CARTESIA_CALLER_NUMBER = '\+18323071234'/.test(cartesiaClient) && /APEX_CARTESIA_CALLER_NUMBER_BACKUP = '\+18329757665'/.test(cartesiaClient) && /failing over to/.test(cartesiaClient));
+  const lineActivity = read('packages/core/src/line-activity.ts');
+  check('line-activity marks 1234 outbound-sales primary', /\+18323071234.*outbound-sales/.test(lineActivity));
   check(
     'dialBridgeLeg falls back to configuredApexOutboundNumber when the operator picked no caller ID',
     /const from = params\.fromNumber \?\? configuredApexOutboundNumber\(\)/.test(route),
