@@ -39,3 +39,10 @@ export function isCalendarExclusionError(err: unknown): boolean {
   const message = err instanceof Error ? err.message : '';
   return message.includes('calendar_slot_holds_no_overlap') || message.includes('23P01');
 }
+
+/** Google Calendar API not enabled in the OAuth project (403 SERVICE_DISABLED). */
+export function isGoogleCalendarApiDisabled(err: unknown): boolean {
+  const message = err instanceof Error ? err.message : '';
+  return message.includes('calendar-json.googleapis.com')
+    || (message.includes('has not been used in project') && message.includes('disabled'));
+}
