@@ -24,25 +24,23 @@ APEX itself runs on a **Contabo VPS** behind:
 
 `https://apex.donmatthews.live`
 
-Hosting was previously migrated from Google Cloud Run (2026-09-14/15) to Railway (`apex-backend`), and is now hosted on Contabo VPS. The container exposes `/health` and serves the production control plane.
-
-Google Cloud Run is a **retired** production host. Billing is disabled on project `apex-503709`, so it serves nothing and cannot even accept an image push. The old GitHub deploy workflow has been removed; `packages/cicd-automation/src/cloud-run-deployer.ts` and `cloudbuild.apex.yaml` remain only as a deliberately gated migration-back implementation behind `APEX_DEPLOY_ENABLED`, and must not be enabled while billing is off. The former AWS Lightsail/CodeBuild deployment path is retired and must not be restored. Vercel, Render, and other platforms may still appear as deployment targets for client projects APEX manages, and the React dashboard has a Vercel project of its own (`don-matthews/apex`); none of them is the APEX control-plane host. That Vercel project posts the GitHub commit status named `Vercel`. `vercel.json` must build `@workspace/dashboard` only — never root `pnpm run build` / `typecheck:production`. Railway does not currently gate on CI (see the Wait for CI note below), and the Vercel status is never a gate.
+Historical hosting went from Google Cloud Run to Railway. Both are retired for APEX. The former AWS Lightsail/CodeBuild path is retired too. The GitHub `Vercel` status is a dashboard-only build, not a backend release gate.
 
 A production release is complete only after all of these are true:
 
 1. the intended reviewed commit is on `main`;
 2. CI `production-checks` is green for that code state;
-3. Railway service `apex-backend` reports Success for that commit (GitHub status `APEX - apex-backend`);
+3. the approved deployment to the existing Contabo Compose service uses the reviewed image;
 4. `https://apex.donmatthews.live/health` reports the expected `build.sha` (HTTP 200); authenticated `GET /api/health/detail` reports a healthy `taskQueue.verdict`;
 5. the changed feature is smoke-tested through its real production path.
 
-Railway Wait for CI is **off**: the live service config shows `checkSuites=false` on the `main` GitHub trigger (read 2026-10-12). Railway therefore deploys every push to `main` whether or not CI is green, so a red CI run is not stopped before it ships. Check the CI result for the exact commit before calling a release good, and treat a red CI run after a live SHA as an incident. Turning Wait for CI on is an operator decision in the Railway service settings (it changes how every push deploys); do not change it from an agent session without the operator's go-ahead. Not every job is part of `production-checks`: the Postgres-backed jobs (`crm-postgres`, `cooldown-postgres`, `turn-economy-postgres`, `lead-search-postgres`, `lead-status-postgres`) and `mobile-layout` run beside it, so read the whole run, not only that job. The GitHub `Vercel` status is the dashboard static build and is not a Railway gate.
+Review the entire CI run for the exact commit, including jobs outside `production-checks`. A merge by itself is not deployment evidence.
 
 The retired Cloud Run migration-back code (`packages/cicd-automation/src/cloud-run-deployer.ts` and `cloudbuild.apex.yaml`) remains in the repository, but the old GitHub deploy workflow is gone. It is gated behind `APEX_DEPLOY_ENABLED` and must not be re-enabled while billing is off on project `apex-503709`.
 
 `deploy_to_environment` and rollback remain hard-gated. See `docs/PRODUCTION_OPERATIONS.md`, `docs/HOSTING_MIGRATION.md`, and `docs/deploy-provenance.md`.
 
-Runtime health and the autonomous provenance gate use the same deployed commit resolver: a known `APEX_BUILD_SHA`, then Railway's injected `RAILWAY_GIT_COMMIT_SHA`. Empty/whitespace/`unknown` build placeholders do not mask the Railway commit. The image pins `WORKSPACE_ROOT` and `APEX_CANONICAL_REPO_ROOT` to `/app`; outside the image the gate discovers the containing pnpm workspace when no canonical root is specified. Missing commit/artifact/database/audit evidence still blocks writes; fix the reported precondition instead of bypassing provenance. `health_check` and the API health monitor use local LLM routing capacity (including budgets, pacing and cooldowns) in addition to key presence. `configured` means a key exists; capacity unavailable/unknown reports degraded without issuing an inference call.
+Runtime health and the autonomous provenance gate use the same deployed commit resolver: a known `APEX_BUILD_SHA`, with `RAILWAY_GIT_COMMIT_SHA` retained only for legacy compatibility. Contabo images must use a known `APEX_BUILD_SHA`. The image pins `WORKSPACE_ROOT` and `APEX_CANONICAL_REPO_ROOT` to `/app`; outside the image the gate discovers the containing pnpm workspace when no canonical root is specified. Missing commit/artifact/database/audit evidence still blocks writes; fix the reported precondition instead of bypassing provenance. `health_check` and the API health monitor use local LLM routing capacity (including budgets, pacing and cooldowns) in addition to key presence. `configured` means a key exists; capacity unavailable/unknown reports degraded without issuing an inference call.
 
 ## What APEX is
 
@@ -86,7 +84,7 @@ Tasks are expected to progress through real delegation, tools, verification, lea
 - Package manager: **pnpm 11.19.0** workspace. Do not introduce npm/yarn/bun lockfiles.
 - Runtime/tooling target: Node.js 22.
 - TypeScript strict mode; ESM via `tsx`. Use `import`, not CommonJS `require()` in production TypeScript.
-- Container runtime: Docker on Railway (`railway.toml` + repository `Dockerfile`). Google Cloud Run is the retired rollback host.
+- Container runtime: Docker Compose on Contabo, built from the repository `Dockerfile`.
 - Database access: Postgres through Drizzle ORM and `DATABASE_URL`; deployments may use Supabase-hosted Postgres, but runtime database access is not blanket management-plane authorization.
 - Schema bootstrap/migration logic must remain idempotent and reviewable.
 - The old SQLite runtime and retired Railway Postgres are not production stores and must not be revived.
@@ -270,13 +268,13 @@ Token capacity is not the same as a spending allowance. OpenRouter account billi
 
 APEX production deployment is **existing-service-only**.
 
-Railway is the ordinary APEX production deployment authority. A reviewed commit reaches service `apex-backend` from `main` only after the configured Wait-for-CI gate; release verification must then prove that the live `/health.build.sha` matches the intended commit.
+Contabo is the ordinary production deployment target. An approved rollout must prove the live `/health.build.sha` matches the intended reviewed commit.
 
 The old Cloud Run files (`cloudbuild.apex.yaml` and the Cloud Run deployer) are migration-back artifacts only; the former GitHub deploy workflow has been removed. They must remain gated behind `APEX_DEPLOY_ENABLED` and must not be treated as the ordinary release procedure while GCP billing is disabled.
 
 Never:
 
-- create or substitute a different production service because access to the intended Railway service is missing;
+- create or substitute a different production service because access to the intended Contabo service is missing;
 - replace all service environment variables during a deployment;
 - expose secret values in logs;
 - fake `APEX_BUILD_SHA` as a runtime override merely to make health verification pass;
@@ -284,11 +282,11 @@ Never:
 - revive the removed AWS Lightsail/CodeBuild production path;
 - claim a deploy occurred when only a build or commit occurred.
 
-Normal rollback uses Railway's existing service/revision history and must be followed by `/health` verification. The Cloud Run path is an emergency migration-back route only after its documented preconditions (including GCP billing and `APEX_DEPLOY_ENABLED`) are intentionally restored.
+Normal rollback restores the previous known-good image on the existing Contabo service and is followed by `/health` verification. Do not pivot to a retired host.
 
 ## Approval and security rules
 
-- Operator `/api/*` routes remain behind `requireAdminAuth`; external provider webhooks (Vapi, Telnyx, Resend, and optional Cartesia) are mounted before that middleware and verify provider-specific secrets or signatures. Public `GET /health` is unauthenticated and minimal so Railway can healthcheck it. `GET /api/health/detail` is behind `requireAdminAuth`.
+- Operator `/api/*` routes remain behind `requireAdminAuth`; external provider webhooks (Vapi, Telnyx, Resend, and optional Cartesia) are mounted before that middleware and verify provider-specific secrets or signatures. Public `GET /health` is unauthenticated and minimal for production health checks. `GET /api/health/detail` is behind `requireAdminAuth`.
 - `APEX_ADMIN_PASSWORD` and `APEX_ADMIN_TOKEN` are deployment secrets; there is no source-code fallback.
 - `POST /api/auth/login` compares that password with SHA-256 digests and `crypto.timingSafeEqual`, and applies an in-memory per-IP limit, a global limit, and a failure lockout with backoff (`packages/api-server/src/login-guard.ts`). Limits are per process. Optional `APEX_LOGIN_*` / `APEX_TRUST_PROXY_HOPS` overrides must keep safe defaults; `trust proxy` stays a hop count (default 1) so `X-Forwarded-For` cannot choose the client key. Log the IP and timestamp on failure, and a warn-level `login lockout triggered` line — never the password.
 - Secrets are referenced by environment-variable name only in logs, reports, commits, issues, PR descriptions, and documentation. Never log or commit secret values.
@@ -322,12 +320,12 @@ TypeScript production task queue. See `docs/APEX_CLI_OPTIMIZATIONS.md`.
 
 ## Durable work, sandbox executor, and cron governance (ADR-013)
 
-- **Durable artifacts**: the container filesystem is ephemeral. Finished deliverables belong in the store named by `APEX_ARTIFACT_BUCKET` (GCS) or `APEX_ARTIFACT_DIR` (Railway volume / local directory). Tools fail closed when both are unset.
+- **Durable artifacts**: the container filesystem is ephemeral. Finished deliverables belong in the store named by `APEX_ARTIFACT_BUCKET` (GCS) or `APEX_ARTIFACT_DIR` (durable mounted path). Tools fail closed when both are unset.
 - **Durable workspace**: `init_workspace` / `sync_workspace` / `push_workspace` sync project trees to `projects/<projectId>/workspace/<worktree>/` with a checksum manifest; the sandbox executor pulls before and pushes after every run so instance recycle never loses work.
-- **Sandbox executor**: heavy tasks (`context.runtime='job'`) dispatch to Cloud Run Jobs when `APEX_EXECUTOR_JOB` is set. On Railway the default is `APEX_EXECUTOR_MODE=inprocess`, which demotes those tasks to the ordinary worker loop instead of waiting forever for gcloud. Set `APEX_EXECUTOR_MODE=off` to keep the fail-closed no-op.
+- **Sandbox executor**: heavy tasks (`context.runtime='job'`) dispatch to Cloud Run Jobs when `APEX_EXECUTOR_JOB` is set. The in-process alternative is `APEX_EXECUTOR_MODE=inprocess`, which demotes those tasks to the ordinary worker loop instead of waiting forever for gcloud. Set `APEX_EXECUTOR_MODE=off` to keep the fail-closed no-op.
 - **Cron governance**: agent-created crons (`schedule_task`) are marked `dynamic:true`, capped at `APEX_MAX_DYNAMIC_JOBS` (default 25), per-workstream 3, floor 15 min — enforced at insert and hourly by `cron_governor` (pauses only, never creates). `work_generation` (every 10 min) plans deduplicated tasks from open goals, accepted opportunities, and due workstreams; `create_workstream` registers durable deliverable units.
 - **Autonomy mode**: `projects.autoapproveTools` (non-empty) + `autonomyLevel` of `full_autonomous` or `autonomous` lets a bounded eligible set skip human approval. The control-plane project `apex` is seeded `full_autonomous` with `create_github_repo`, `push_to_remote`, `create_pull_request`, `create_workstream`, `publish_artifact`. Hard-gated forever against the project allowlist: `deploy_to_environment`, `rollback_deployment`, `make_outbound_call`, `send_email`, `send_email_campaign_batch`, `runShell`, `register_deploy_hook`, `register_application`, `delegate_to_application`, inbound-number tools, and BuildMyBot/CaseBuddy connector sends (`scripts/verify-approval-policy.ts`). `APEX_OPERATOR_AUTO_APPROVE_ALL` is a separate standing switch for non-outbound gated tools only. Unset fails closed (false). Explicit true never auto-approves an outbound sales send. Sales email and calls still need the send safeguard plus `outbound_policies` for project `apex`: `rehearsal_only` matches the operator profile, `capped_live` requires a real lead, the daily cap, the send window, a postal address, and the kill switch off (`scripts/verify-sales-outbound.ts`, `scripts/verify-send-safeguard.ts`). `APEX_SALES_OUTBOUND_GATE=closed` is a test latch, not a production setting. Settings → Project autonomy allowlist is the operator UI. Unscoped tasks fall back to the `apex` project policy.
-- **Deploy hooks**: third-party hosting deploys for client deliverables go through registrable webhooks only (`register_deploy_hook` / `deploy_via_hook`); hook URLs are stored as `env:VAR_NAME` secret references, never logged. They do not change APEX's own hosting (ADR-015 — Railway; Cloud Run is rollback-only).
+- **Deploy hooks**: third-party hosting deploys for client deliverables go through registrable webhooks only (`register_deploy_hook` / `deploy_via_hook`); hook URLs are stored as `env:VAR_NAME` secret references, never logged. They do not change APEX's own hosting (Contabo).
 
 ## Checkpoint/resume, approval yield, and shared worker bootstrap (ADR-014)
 
@@ -351,12 +349,12 @@ For any real code fix or feature:
 4. Run deterministic guards relevant to the change; LLM changes require routing/backpressure/model-intelligence guards, deployment changes require the provenance guard.
 5. Build the dashboard and verify real output.
 6. Require green CI before ordinary merge/release.
-7. Merge/push the exact reviewed SHA to `main`; Railway's Wait-for-CI gate must allow service `apex-backend` to deploy it.
-8. Confirm Railway reports Success for that commit and verify `https://apex.donmatthews.live/health` reports that SHA. Confirm a healthy queue on authenticated `GET /api/health/detail` (`taskQueue.verdict`).
+7. With explicit release approval, use the existing Contabo deployment target for the exact reviewed SHA.
+8. Verify public `/health.build.sha` and authenticated queue health on `/api/health/detail`.
 9. Smoke-test the actual changed feature against production.
 10. Record what was verified and what remains unverified.
 
-A successful build or merge is not a successful deployment. Production is released only when Railway reports success and the expected commit is answering the production health endpoint.
+A successful build or merge is not a successful deployment. Verify the running image and public endpoint before calling a release complete.
 
 ## CI contract
 
@@ -453,7 +451,7 @@ When documentation conflicts with current runtime evidence, state the conflict, 
 
 ## Base44 sandbox dev environment
 
-`docker-compose.base44.yml` runs the repo warm for the Base44 preview (dev only — production runs on Railway per ADR-015; the old Cloud Run path is rollback-only):
+`docker-compose.base44.yml` runs the repo warm for the Base44 preview (dev only — production runs on Contabo; Cloud Run and Railway are former hosts):
 
 - Two services: `db` (postgres:16-alpine) and `app` (node:22-slim). Only host port 3000 is public.
 - Single-origin wiring: the `app` container runs `pnpm run dev` (concurrently `tsx watch` API on :5000 + Vite dashboard on :3000). The Vite dev server proxies `/api` and `/ws` to `localhost:5000` inside the container — do not "fix" the proxy target to a service name; both processes share the container on purpose.
@@ -465,10 +463,10 @@ When documentation conflicts with current runtime evidence, state the conflict, 
 
 ## Cursor Cloud Agent
 
-Cloud Agent sessions for this repository use a local PostgreSQL 16 cluster and `pnpm run dev`. That environment is a development desk. Production remains Railway service `apex-backend`.
+Cloud Agent sessions for this repository use a local PostgreSQL 16 cluster and `pnpm run dev`. That environment is a development desk. Production remains on Contabo.
 
 - Install runs `pnpm install --frozen-lockfile` after PostgreSQL 16 is present (`pg_isready` on `PATH`).
 - On boot, Postgres listens on `127.0.0.1:5432`. The local role and database are both `apex`. `DATABASE_URL` defaults to `postgres://apex:apex_dev_password@127.0.0.1:5432/apex`, the same local password as `docker-compose.base44.yml`.
 - `pnpm run dev` serves the API on port 5000 and the Vite dashboard on port 3000. The dashboard proxies `/api` and `/ws` to the API.
-- `APEX_ADMIN_TOKEN` is required before the API module loads. When `APEX_ADMIN_TOKEN` and `APEX_ADMIN_PASSWORD` are unset, the Cloud Agent start script supplies local-only placeholders so the desk can log in. Override them with Cloud Agent secrets. Do not copy those placeholders into Railway or any shared environment.
+- `APEX_ADMIN_TOKEN` is required before the API module loads. When `APEX_ADMIN_TOKEN` and `APEX_ADMIN_PASSWORD` are unset, the Cloud Agent start script supplies local-only placeholders so the desk can log in. Override them with Cloud Agent secrets. Do not copy those placeholders into production or any shared environment.
 - Provider keys are optional here. `GET /health` and the dashboard boot without them; inference stays unconfigured.

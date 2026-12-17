@@ -4,7 +4,7 @@ _Last reset to current source/operations: 2026-09-18._
 
 Canonical production facts:
 
-- APEX production runs on **Railway** — project `APEX`, service `apex-backend` — behind `https://apex.donmatthews.live`.
+- APEX production runs in Docker Compose on **Contabo** behind `https://apex.donmatthews.live`. Railway is historical.
 - Google Cloud Run is a retired host and the tested rollback path only (`APEX_DEPLOY_ENABLED` remains off while billing is disabled).
 - AWS Lightsail/CodeBuild is retired and must not be restored.
 - Production inference routes through OpenRouter; `packages/core/src/llm-client.ts` is the model-routing source of truth.
@@ -12,7 +12,7 @@ Canonical production facts:
 
 For operating rules, read `AGENTS.md`, `docs/ARCHITECTURE_DECISIONS.md` (ADR-015), `docs/PRODUCTION_OPERATIONS.md`, `docs/HOSTING_MIGRATION.md`, and `SECURITY.md`.
 
-## Done — live on Railway (2026-09-18)
+## Historical milestones from the Railway cutover (2026-09-18)
 
 - Control plane, 13-agent workforce, dashboard, WebSocket LIVE keepalive, admin auth.
 - Railway Wait for CI (`checkSuites=true`); artifact volume `APEX_ARTIFACT_DIR=/data/artifacts`; `APEX_EXECUTOR_MODE=inprocess`.
@@ -27,12 +27,12 @@ For operating rules, read `AGENTS.md`, `docs/ARCHITECTURE_DECISIONS.md` (ADR-015
 - Confirm `/health.build.sha` tracks `main` after Wait-for-CI skips a red commit.
 - Deploy the commit that registers mission agent tools and the outbound compliance evaluator; confirm `/health.build.sha`.
 - Exercise checkpoint/resume on a real long task (`checkpointsCreated` is still 0).
-- Copy remaining lead-research keys onto Railway (`GOOGLE_PLACES_API_KEY`, `YELP_API_KEY`) — names only, values stay in the host. Brave/Firecrawl/Tavily are already set.
+- Verify required lead-research integrations on the live Contabo service; do not infer credential availability from former Railway settings.
 
 ## P1 — Reliability on this host
 
 - Add a second replica only with an explicit operator decision (tickets are proven).
-- Preview environments for APEX itself (Railway PR deploys).
+- Evaluate isolated preview environments without using the retired Railway production path.
 - Verify in-process executor demotion of `runtime=job` tasks under load.
 - Keep Cloud Run rollback path documented and gated.
 

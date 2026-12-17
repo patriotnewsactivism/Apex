@@ -40,28 +40,28 @@ If a credential is exposed, treat it as compromised: revoke/rotate it at the pro
 
 ## Authentication
 
-All `/api/*` routes except `/api/auth/login` are expected to remain behind `requireAdminAuth` unless a reviewed design explicitly changes the boundary. Public `GET /health` is unauthenticated and returns only status plus build provenance so Railway can healthcheck it. Operational health (accounts, spend, caps, workers) is `GET /api/health/detail` and stays behind `requireAdminAuth`.
+All `/api/*` routes except `/api/auth/login` are expected to remain behind `requireAdminAuth` unless a reviewed design explicitly changes the boundary. Public `GET /health` is unauthenticated and returns only status plus build provenance for production health checks. Operational health (accounts, spend, caps, workers) is `GET /api/health/detail` and stays behind `requireAdminAuth`.
 
 `APEX_ADMIN_PASSWORD` and `APEX_ADMIN_TOKEN` are deployment secrets. There is deliberately no hardcoded source fallback. Missing auth configuration must fail closed rather than activating a credential stored in the repository.
 
-`POST /api/auth/login` compares the password with SHA-256 digests and `crypto.timingSafeEqual`, so a length or prefix difference is not a timing oracle. The route also applies an in-memory per-IP limit, a global limit, and a temporary lockout with backoff after repeated failures. Those counters are per process. Failed attempts are logged with client IP and timestamp only — never the password. A lockout emits a warn-level `login lockout triggered` line. Optional `APEX_LOGIN_*` and `APEX_TRUST_PROXY_HOPS` overrides exist; invalid values keep the safe defaults. `trust proxy` must stay a small hop count (default 1, Railway's edge) so a caller cannot choose the rate-limit key through `X-Forwarded-For`.
+`POST /api/auth/login` compares the password with SHA-256 digests and `crypto.timingSafeEqual`, so a length or prefix difference is not a timing oracle. The route also applies an in-memory per-IP limit, a global limit, and a temporary lockout with backoff after repeated failures. Those counters are per process. Failed attempts are logged with client IP and timestamp only — never the password. A lockout emits a warn-level `login lockout triggered` line. Optional `APEX_LOGIN_*` and `APEX_TRUST_PROXY_HOPS` overrides exist; invalid values keep the safe defaults. `trust proxy` must stay a small hop count (default 1, the configured reverse proxy) so a caller cannot choose the rate-limit key through `X-Forwarded-For`.
 
 Authentication or authorization changes require focused tests and production smoke verification.
 
 ## Production deployment security
 
-APEX production is the existing Railway project `APEX`, service `apex-backend`, behind `https://apex.donmatthews.live`.
+APEX production runs on the existing Contabo Docker Compose service behind `https://apex.donmatthews.live`.
 
 Production releases must:
 
 - come from the exact reviewed Git SHA on `main` after green production CI;
-- use Railway's configured Wait-for-CI GitHub deployment path rather than an ad-hoc substitute host;
-- preserve the existing Railway service, environment, volumes, secrets, domains, scaling, and runtime configuration unless a separately reviewed change intentionally modifies them;
-- verify Railway reports a successful deployment for that commit;
+- use the approved existing Contabo deployment process, not an ad-hoc substitute host;
+- preserve the existing service, mounts, secrets, domains, and runtime configuration unless separately approved;
+- verify the intended image is serving on Contabo;
 - verify the live `/health.build.sha` after rollout;
 - keep deploy and rollback approval-gated.
 
-Never create or substitute another production service because the intended Railway service cannot be found or accessed. Missing access is a failed precondition, not permission to invent infrastructure.
+Never create or substitute another production service because the intended Contabo service cannot be found or accessed. Missing access is a failed precondition, not permission to invent infrastructure.
 
 Google Cloud Run is a retired migration-back/rollback path only. Its workflow remains gated behind `APEX_DEPLOY_ENABLED` and must not be reactivated while its documented preconditions (including GCP billing) are absent. The retired AWS Lightsail/CodeBuild deployment path must not be restored as a fallback.
 

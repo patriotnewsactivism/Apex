@@ -6,10 +6,9 @@
 > roster, deployment, or roadmap statement dated 2026-07-12 below is a
 > **historical snapshot**, not current operational instruction.
 >
-> **CURRENT PRODUCTION CORRECTION — 2026-09-24:** APEX production runs on **Railway**
-> (project `APEX`, service `apex-backend`) behind `https://apex.donmatthews.live`.
-> Google Cloud Run and AWS Lightsail/CodeBuild are retired hosting paths and must not
-> be treated as current production. Current inference routing is defined by
+> **CURRENT PRODUCTION:** APEX runs in Docker Compose on Contabo behind `https://apex.donmatthews.live`.
+> Railway, Google Cloud Run, and AWS Lightsail/CodeBuild are historical hosting paths, not current deployment targets.
+> Current inference routing is defined by
 > `packages/core/src/llm-client.ts` and the current architecture/operations docs.
 >
 > For current engineering and operations, follow `AGENTS.md`, `README.md`,
