@@ -259,11 +259,24 @@ export async function resolveCartesiaOutboundNumberId(): Promise<string> {
   const matches = (page.data ?? []).filter(
     (phone) => phone.id && normalizeE164(phone.number) === APEX_CARTESIA_CALLER_NUMBER,
   );
-  if (matches.length !== 1) {
+  if (matches.length === 0) {
+    // Say WHAT the configured key can see. The old message sent operators
+    // looking for a missing number in Cartesia when the real fault was a
+    // different CARTESIA_API_KEY (a dashboard-saved row shadowing the platform
+    // secret), which sees another account's numbers.
+    const visible = await managementRequest<CartesiaPhoneNumberPage>('/agents/phone-numbers?limit=100')
+      .then((all) => all.data?.length ?? 0)
+      .catch(() => null);
     throw new Error(
-      matches.length === 0
-        ? `Approved APEX caller ID ${APEX_CARTESIA_CALLER_NUMBER} is not connected to Cartesia.`
-        : `Approved APEX caller ID ${APEX_CARTESIA_CALLER_NUMBER} appears more than once in Cartesia; refusing to guess.`,
+      `Approved APEX caller ID ${APEX_CARTESIA_CALLER_NUMBER} is not connected to Cartesia` +
+        (visible === null
+          ? '.'
+          : ` (the configured CARTESIA_API_KEY sees ${visible} phone number${visible === 1 ? '' : 's'} on its account).`),
+    );
+  }
+  if (matches.length > 1) {
+    throw new Error(
+      `Approved APEX caller ID ${APEX_CARTESIA_CALLER_NUMBER} appears more than once in Cartesia; refusing to guess.`,
     );
   }
   const value = matches[0]!.id!;
