@@ -407,11 +407,14 @@ export function WebinarRoom({ slug }: { slug: string }) {
     return <div style={{ minHeight: '100vh', background: '#0d0f13', color: '#c9a66b', display: 'grid', placeItems: 'center' }}>Opening webinar room…</div>;
   }
 
+  const isVip = /^https:\/\/vip\.donmatthews\.live(?:[\/#?]|$)/i.test(snapshot.session.ctaUrl ?? '');
+  const roomBrand = isVip ? 'Don Matthews VIP × We The People News' : 'APEX × BuildMyBot.app';
+
   if (!attendeeId) {
     return (
       <div className="webinar-room-join" style={{ minHeight: '100vh', background: 'radial-gradient(circle at 25% 0%, #242017 0%, #0d0f13 44%)', color: '#f4eee4', padding: isMobile ? '20px 14px 32px' : 'clamp(20px, 5vw, 64px)', width: '100%', maxWidth: '100%' }}>
         <div style={{ maxWidth: 980, margin: '0 auto' }}>
-          <div style={{ fontSize: 12, letterSpacing: '0.18em', textTransform: 'uppercase', color: '#c9a66b', marginBottom: 18 }}>APEX × BuildMyBot.app</div>
+          <div style={{ fontSize: 12, letterSpacing: '0.18em', textTransform: 'uppercase', color: '#c9a66b', marginBottom: 18 }}>{roomBrand}</div>
           <h1 style={{ fontSize: isMobile ? 34 : 'clamp(38px, 7vw, 76px)', lineHeight: isMobile ? 1.02 : 0.98, margin: 0, maxWidth: 850, letterSpacing: '-0.045em', overflowWrap: 'anywhere' }}>{snapshot.session.title}</h1>
           <p style={{ fontSize: isMobile ? 15 : 18, lineHeight: 1.6, color: '#a9a7a2', maxWidth: 760, margin: isMobile ? '18px 0 22px' : '24px 0 34px' }}>{snapshot.session.description}</p>
           <div style={{ ...card, padding: 'clamp(20px, 4vw, 34px)', maxWidth: 680 }}>
@@ -472,7 +475,7 @@ export function WebinarRoom({ slug }: { slug: string }) {
     <div className="webinar-room-live" style={{ minHeight: '100vh', background: '#0d0f13', color: '#f4eee4', paddingBottom: isMobile ? 24 : 40, width: '100%', maxWidth: '100%', overflowX: 'hidden' }}>
       <header className="webinar-room-header" style={{ borderBottom: '1px solid rgba(255,255,255,0.08)', padding: isMobile ? '10px 12px' : '16px clamp(16px, 4vw, 52px)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: isMobile ? 8 : 16, position: 'sticky', top: 0, zIndex: 10, background: 'rgba(13,15,19,0.94)', backdropFilter: 'blur(14px)', minWidth: 0 }}>
         <div style={{ minWidth: 0, flex: 1 }}>
-          <div style={{ fontSize: isMobile ? 9 : 11, letterSpacing: '0.16em', color: '#c9a66b', textTransform: 'uppercase' }}>APEX × BuildMyBot.app</div>
+          <div style={{ fontSize: isMobile ? 9 : 11, letterSpacing: '0.16em', color: '#c9a66b', textTransform: 'uppercase' }}>{roomBrand}</div>
           <div style={{ fontSize: isMobile ? 12 : 14, marginTop: 4, color: '#d6d2ca', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{snapshot.session.title}</div>
         </div>
         <div className="webinar-room-header-actions" style={{ display: 'flex', alignItems: 'center', gap: isMobile ? 7 : 12, flexShrink: 0 }}>
@@ -638,7 +641,7 @@ export function WebinarRoom({ slug }: { slug: string }) {
               Talk directly to the video host above. Use this box when you prefer text or need a fallback.
             </div>
             <form onSubmit={ask}>
-              <textarea value={question} onChange={(e) => setQuestion(e.target.value)} placeholder="Ask about APEX, BuildMyBot, automation, voice, campaigns…" rows={5} style={{ ...inputStyle, width: '100%', resize: 'vertical', boxSizing: 'border-box' }} />
+              <textarea value={question} onChange={(e) => setQuestion(e.target.value)} placeholder={isVip ? "Ask about VIP perks, pricing, the six apps, or Don’s story…" : "Ask about APEX, BuildMyBot, automation, voice, campaigns…"} rows={5} style={{ ...inputStyle, width: '100%', resize: 'vertical', boxSizing: 'border-box' }} />
               <button disabled={answering || !question.trim()} type="submit" style={{ ...buttonStyle, marginTop: 10, width: '100%', opacity: answering ? 0.65 : 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
                 <Send size={15} /> {answering ? 'Sending…' : 'Send text question'}
               </button>
