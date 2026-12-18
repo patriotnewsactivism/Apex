@@ -13,6 +13,8 @@ export type AnamPersonaOverrides = {
   personaName?: string | null;
   /** Per-webinar presenter prompt; falls back to ANAM_SYSTEM_PROMPT. */
   systemPrompt?: string | null;
+  /** Optional per-webinar spoken greeting; the avatar speaks first. */
+  initialMessage?: string | null;
 };
 
 export async function createAnamSessionToken(
@@ -32,6 +34,7 @@ export async function createAnamSessionToken(
   if (env.ANAM_LLM_ID) personaConfig.llmId = env.ANAM_LLM_ID;
   const systemPrompt = overrides.systemPrompt || env.ANAM_SYSTEM_PROMPT;
   if (systemPrompt) personaConfig.systemPrompt = systemPrompt;
+  if (overrides.initialMessage) personaConfig.initialMessage = overrides.initialMessage;
   const response = await request(new URL('/v1/auth/session-token', env.ANAM_API_BASE || 'https://api.anam.ai'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
