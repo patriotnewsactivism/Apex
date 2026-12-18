@@ -787,14 +787,16 @@ export function createPublicWebinarRouter() {
       const draft = catalogDraft(catalog);
       const avatar = resolveWebinarAvatar(draft.hostAvatar, draft.hostName, process.env);
       const vip = isDonVipWebinar(draft);
-      if (vip && avatar.hostName === 'Don Matthews' && !avatar.anamVoiceId) {
-        // Do not present Don with Marcus's voice. Configure his dedicated Anam voice first.
-        return res.status(503).json({ error: 'Don Matthews voice is not configured for this webinar.' });
+      const sourcePersonaId = vip && avatar.hostName === 'Don Matthews' ? process.env.ANAM_PERSONA_ID_DON_MATTHEWS : null;
+      if (vip && avatar.hostName === 'Don Matthews' && !sourcePersonaId) {
+        // Do not present Don with Marcus's voice or a guessed identity.
+        return res.status(503).json({ error: 'Don Matthews persona is not configured for this webinar.' });
       }
       return res.json({
         sessionToken: await createAnamSessionToken(process.env, fetch, {
           avatarId: avatar.anamAvatarId,
           voiceId: avatar.anamVoiceId,
+          sourcePersonaId,
           personaName: avatar.hostName,
           systemPrompt: draft.slides.length > 0 ? buildWebinarPresenterSystemPrompt(draft, avatar.hostName, 'live') : null,
           initialMessage: vip ? `Welcome! I'm the AI avatar of ${avatar.hostName}. Let me show you what Don Matthews VIP includes, how it can help you, and how you can join. What interests you most: building a business, creating content, getting organized, or supporting independent journalism?` : null,
