@@ -246,6 +246,28 @@ describe('anam per-webinar overrides', () => {
   });
 });
 
+describe('saved VIP persona identity', () => {
+  it('loads the configured source and uses its exact assets with a webinar-only prompt', async () => {
+    let sent: { personaConfig: Record<string, unknown> } | null = null;
+    const fake = (async (u: string | URL | Request, init?: RequestInit) => {
+      if (String(u).endsWith('/v1/personas/exact-persona')) {
+        return new Response(JSON.stringify({ id: 'exact-persona', name: 'Don Matthews',
+          avatar: { id: 'real-avatar' }, voice: { id: 'real-voice' }, llmId: 'real-llm',
+          avatarModel: 'cara-4.1-express', directorNotes: { expressivity: 0.65 }, toolIds: ['private-tool'] }));
+      }
+      sent = JSON.parse(String(init?.body));
+      return new Response(JSON.stringify({ sessionToken: 'tok' }));
+    }) as typeof fetch;
+    await createAnamSessionToken({ ANAM_API_KEY: 'k', ANAM_AVATAR_ID: 'wrong-avatar', ANAM_VOICE_ID: 'wrong-voice' }, fake, {
+      sourcePersonaId: 'exact-persona', systemPrompt: 'VIP', initialMessage: 'Welcome!',
+    });
+    expect(sent!.personaConfig).toMatchObject({ type: 'ephemeral', personaId: 'exact-persona', avatarId: 'real-avatar',
+      voiceId: 'real-voice', llmId: 'real-llm', systemPrompt: 'VIP', skipGreeting: false, initialMessage: 'Welcome!',
+      avatarModel: 'cara-4.1-express', directorNotes: { expressivity: 0.65 } });
+    expect(sent!.personaConfig).not.toHaveProperty('toolIds');
+  });
+});
+
 describe('lead interest scoring', () => {
   const P = (text: string): LeadTurn => ({ role: 'presenter', text });
   const V = (text: string, ignored = false): LeadTurn => ({ role: 'viewer', text, ignored });
