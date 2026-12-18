@@ -206,3 +206,40 @@ describe('Cartesia CRM loop helpers', () => {
     expect(stated.createdByAgentId).toBe('apex-sales-cartesia');
   });
 });
+
+describe('slot labels, disposition inference, agent attribution (2026-12-17 fixes)', () => {
+  it('labels a 15:30Z slot as 9:30 AM Central, never 3:30 PM', async () => {
+    const { formatSalesSlotLabel } = await import('./cartesia-sales.js');
+    expect(formatSalesSlotLabel(new Date('2026-12-18T15:30:00Z'), 'America/Chicago'))
+      .toBe('Friday, December 18 at 9:30 AM Central');
+    expect(formatSalesSlotLabel(new Date('2026-12-18T21:30:00Z'), 'America/Chicago'))
+      .toBe('Friday, December 18 at 3:30 PM Central');
+  });
+
+  it('does not map a live conversation mentioning voicemail to voicemail', async () => {
+    const { inferCartesiaLifecycleDisposition } = await import('./cartesia-sales.js');
+    const live = {
+      end_reason: 'client_hangup',
+      summary: 'Dispute over limited admissions; no booking.',
+      transcript: [
+        { role: 'assistant', text: 'Missed calls turn into booked jobs instead of going to voicemail.' },
+        { role: 'user', text: 'I am not claiming slots are filling fast.' },
+        { role: 'assistant', text: 'Understood.' },
+        { role: 'user', text: 'Sell them once they are real.' },
+      ],
+    };
+    expect(inferCartesiaLifecycleDisposition('call_completed', live, 'no_decision')).toBe('no_decision');
+    expect(inferCartesiaLifecycleDisposition('call_completed',
+      { end_reason: 'voicemail', transcript: [] }, null)).toBe('voicemail');
+    expect(inferCartesiaLifecycleDisposition('call_completed',
+      { answering_machine_detection: 'machine detected', transcript: [] }, null)).toBe('voicemail');
+  });
+
+  it('attributes Daniel, Don, and Marcus by Cartesia agent id', async () => {
+    const { agentIdForEvent } = await import('./cartesia-sales.js');
+    expect(agentIdForEvent({ agent_id: 'agent_FX1xUmyETaASKEeJwUx9S2' })).toBe('apex-sales-daniel');
+    expect(agentIdForEvent({ call: { agent_id: 'agent_mUkKnm3VBPTV3QMkxVQqxa' } })).toBe('apex-sales-don');
+    expect(agentIdForEvent({ agent_id: 'agent_9GYCFqMdkQkwdeWnpCiufN' })).toBe('apex-marcus-fundraising');
+    expect(agentIdForEvent({})).toBe('apex-sales-cartesia');
+  });
+});

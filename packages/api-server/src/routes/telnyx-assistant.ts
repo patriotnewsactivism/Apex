@@ -171,9 +171,17 @@ function firstNameFrom(fullName: string): string {
   return trimmed.split(/\s+/)[0] || 'there';
 }
 
-function agentDisplayName(agentId: string | null | undefined): string {
+export function agentDisplayName(agentId: string | null | undefined): string {
   if (!agentId) return 'Don';
-  if (agentId === 'apex-sales-cartesia' || agentId === 'apex-sales-001' || agentId === 'apex-front-desk') return 'Don';
+  if (agentId === 'apex-sales-don') return 'Don';
+  if (agentId === 'apex-front-desk') return 'Barbara';
+  if (agentId === 'apex-marcus-fundraising') return 'Marcus';
+  // Daniel is the canonical APEX sales agent; legacy generic sales ids are
+  // his dispatch/tool rows. The spoken name is operator-configured
+  // (CARTESIA_SALES_SPOKEN_NAME=Daniel in production), never hardcoded Don.
+  if (agentId === 'apex-sales-daniel' || agentId === 'apex-sales-cartesia' || agentId === 'apex-sales-001') {
+    return process.env.CARTESIA_SALES_SPOKEN_NAME?.trim() || 'Daniel';
+  }
   return agentId
     .replace(/^apex-/, '')
     .replace(/-\d+$/, '')

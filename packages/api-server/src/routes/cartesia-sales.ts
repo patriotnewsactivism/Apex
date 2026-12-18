@@ -38,6 +38,29 @@ const ORG_ID = 'apex';
 // attach it to the Alex agent.
 const MARCUS_CARTESIA_AGENT_ID = 'agent_9GYCFqMdkQkwdeWnpCiufN';
 const MARCUS_AGENT_ID = 'apex-marcus-fundraising';
+// Daniel (APEX Sales — BuildMyBot) and Don (sales director) are distinct
+// Cartesia agents sharing these tools; attribute by Cartesia agent id so CRM
+// never logs Daniel's calls as Don (2026-12-17).
+const DANIEL_CARTESIA_AGENT_ID = 'agent_FX1xUmyETaASKEeJwUx9S2';
+const DANIEL_AGENT_ID = 'apex-sales-daniel';
+const DON_CARTESIA_AGENT_ID = 'agent_mUkKnm3VBPTV3QMkxVQqxa';
+const DON_AGENT_ID = 'apex-sales-don';
+const GENERIC_SALES_AGENT_IDS = new Set([AGENT_ID, 'apex-sales-001']);
+
+/** Spoken slot label in the prospect timezone, e.g.
+ *  "Friday, December 18 at 9:30 AM Central". Agents offer/confirm this label
+ *  verbatim; they must never derive a spoken time from the ISO/UTC instant
+ *  (2026-12-17: 15:30Z was read aloud as "3:30 PM" and booked as 9:30 AM). */
+export function formatSalesSlotLabel(start: Date, timezone: string): string {
+  const day = new Intl.DateTimeFormat('en-US', {
+    timeZone: timezone, weekday: 'long', month: 'long', day: 'numeric',
+  }).format(start);
+  const time = new Intl.DateTimeFormat('en-US', {
+    timeZone: timezone, hour: 'numeric', minute: '2-digit', hour12: true,
+  }).format(start);
+  const zone = timezone === 'America/Chicago' ? 'Central' : timezone.replace(/_/g, ' ');
+  return `${day} at ${time} ${zone}`;
+}
 const phoneSchema = z.string().transform((raw) => {
   const digits = raw.replace(/\D/g, '');
   const normalized = digits.length === 10 ? `+1${digits}` : `+${digits}`;
@@ -189,18 +212,31 @@ export function inferCartesiaLifecycleDisposition(
 ): string {
   if (currentDisposition && currentDisposition !== 'no_decision') return currentDisposition;
 
-  const transcript = Array.isArray(call.transcript)
-    ? call.transcript.map((turn: { role?: string; text?: string }) => turn.text ?? '').join(' ')
-    : '';
+  // Provider signals ONLY. Never scan the summary/transcript: a live pitch
+  // that merely mentions "voicemail" ("missed calls turn into booked jobs
+  // instead of going to voicemail") was mis-mapped to a voicemail disposition
+  // on a 12-minute live dispute (2026-12-17).
   const combined = [
     call.end_reason,
-    call.summary,
     call.status,
     call.error_message,
     call.telephony_status,
     call.answering_machine_detection,
-    transcript,
   ].filter((value) => typeof value === 'string').join(' ').toLowerCase();
+
+  // A real two-way conversation can never be voicemail/no-answer, whatever a
+  // provider flag says short of explicit machine detection.
+  const userTurns = Array.isArray(call.transcript)
+    ? call.transcript.filter((turn: { role?: string; text?: string }) =>
+        (turn.role === 'user' || turn.role === 'caller') && (turn.text ?? '').trim().length > 0).length
+    : 0;
+  const durationSec = typeof call.duration === 'number' ? call.duration
+    : typeof call.duration_seconds === 'number' ? call.duration_seconds : 0;
+  const liveConversation = userTurns >= 2 || durationSec >= 60;
+  if (liveConversation && !/answering machine|machine detected/.test(
+      String(call.answering_machine_detection ?? '').toLowerCase())) {
+    return eventType === 'call_failed' ? 'failed_to_dial' : 'no_decision';
+  }
 
   if (/voicemail|voice mail|answering machine|machine detected|left a message|after the beep/.test(combined)) {
     return 'voicemail';
@@ -731,9 +767,12 @@ async function saveOutcome(input: {
  * The mid-call fundraising tool already writes the row with the Marcus agent
  * id, so this only matters for calls where no tool ran (voicemail, no answer,
  * provider failure). */
-function agentIdForEvent(event: Record<string, any>): string {
+export function agentIdForEvent(event: Record<string, any>): string {
   const agentId = event.agent_id ?? event.call?.agent_id ?? event.call?.agentId;
-  return agentId === MARCUS_CARTESIA_AGENT_ID ? MARCUS_AGENT_ID : AGENT_ID;
+  if (agentId === MARCUS_CARTESIA_AGENT_ID) return MARCUS_AGENT_ID;
+  if (agentId === DANIEL_CARTESIA_AGENT_ID) return DANIEL_AGENT_ID;
+  if (agentId === DON_CARTESIA_AGENT_ID) return DON_AGENT_ID;
+  return AGENT_ID;
 }
 
 export function createCartesiaSalesRouter(): Router {
@@ -1004,11 +1043,27 @@ export function createCartesiaSalesRouter(): Router {
       const start = zonedTimeToUtc(startYear!, startMonth!, startDay!, 0, 0, timezone);
       const end = zonedTimeToUtc(endYear!, endMonth!, endDay! + 1, 0, 0, timezone);
       const found = await getCalendarBookingService().findSlots(calendarOrganizationId(), start, end);
-      const slots = found.map((slot) => slot.start.toISOString()).filter((value) => {
-        const hour = Number(new Intl.DateTimeFormat('en-US', { timeZone: timezone, hour: 'numeric', hourCycle: 'h23' }).format(new Date(value)));
+      const offered = found.filter((slot) => {
+        const hour = Number(new Intl.DateTimeFormat('en-US', { timeZone: timezone, hour: 'numeric', hourCycle: 'h23' }).format(slot.start)) % 24;
         return preferred_time_of_day === 'any' || (preferred_time_of_day === 'morning' ? hour < 12 : hour >= 12);
       }).slice(0, 3);
-      return res.json({ slots, timezone, invite_sent: false });
+      // The label is the ONLY spoken form of a slot. `start` is a UTC instant
+      // for the booking tool, never a time to say out loud.
+      const slots = offered.map((slot) => ({
+        start: slot.start.toISOString(),
+        end: slot.end.toISOString(),
+        label: formatSalesSlotLabel(slot.start, timezone),
+        timezone,
+      }));
+      return res.json({
+        slots,
+        slot_times: slots.map((slot) => slot.start),
+        timezone,
+        invite_sent: false,
+        message: slots.length > 0
+          ? `Available: ${slots.map((slot) => slot.label).join('; ')}. Offer these labels exactly as written. Never convert or read the ISO start values aloud. Before booking, read back the chosen day, time and zone from its label and get an explicit yes.`
+          : 'No openings in that range. Ask for different dates or offer a callback.',
+      });
     } catch (err) {
       if (err instanceof CalendarNotConnectedError) {
         return res.status(503).json({ error: 'Live calendar is not connected; offer a callback instead' });
@@ -1021,7 +1076,7 @@ export function createCartesiaSalesRouter(): Router {
   router.post('/tools/book-consultation', async (req, res) => {
     const parsed = z.object({ call_id: callIdSchema, phone_number: phoneSchema,
       prospect_name: short(160), prospect_email: z.string().email(), slot_time: z.string().datetime({ offset: true }),
-      timezone: short(80), scope_summary: optional(500) }).safeParse(req.body);
+      timezone: short(80), scope_summary: optional(500), confirmed_label: optional(160) }).safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: 'Confirmed slot, name, email, phone, timezone and call_id required' });
     if (!calendarBookingConfigured()) return res.status(503).json({ error: 'Live calendar is not connected; offer a callback instead' });
     try {
@@ -1030,6 +1085,17 @@ export function createCartesiaSalesRouter(): Router {
       if (await isSuppressed(p.phone_number)) return res.status(409).json({ error: 'Contact opted out' });
       const at = new Date(p.slot_time);
       if (at.getTime() <= Date.now()) return res.status(400).json({ error: 'Slot is in the past' });
+      const label = formatSalesSlotLabel(at, p.timezone);
+      // If the agent states the label it read back, it must match the slot
+      // being booked; a mismatch means the spoken time and the stored
+      // instant disagree, so refuse and make it re-confirm.
+      if (p.confirmed_label && p.confirmed_label.trim().toLowerCase() !== label.toLowerCase()) {
+        return res.status(409).json({
+          booked: false,
+          label,
+          error: `That slot is ${label}, not "${p.confirmed_label}". Read back "${label}" and get an explicit yes before booking.`,
+        });
+      }
       const [existing] = await db.select().from(callOutcomes).where(eq(callOutcomes.callId, outcomeId(p.call_id))).limit(1);
       if (existing?.disposition === 'appointment_booked') {
         await applyCrmOutcomeSideEffects({ callId: p.call_id, phone: p.phone_number,
@@ -1038,7 +1104,10 @@ export function createCartesiaSalesRouter(): Router {
           disposition: 'appointment_booked', appointmentAt: existing.appointmentAt ?? at,
           notes: existing.nextAction, agentId: AGENT_ID, callKind: 'sales',
           timelineSuffix: 'appointment_booked' });
-        return res.json({ booked: true, already_booked: true, invite_sent: false, start: existing.appointmentAt?.toISOString() });
+        const existingLabel = existing.appointmentAt ? formatSalesSlotLabel(existing.appointmentAt, p.timezone) : label;
+        return res.json({ booked: true, already_booked: true, invite_sent: false,
+          start: existing.appointmentAt?.toISOString(), label: existingLabel, timezone: p.timezone,
+          message: `Already booked for ${existingLabel}. Confirm only that label.` });
       }
       const service = getCalendarBookingService();
       const settings = await service.getSettings(calendarOrganizationId());
@@ -1065,7 +1134,9 @@ export function createCartesiaSalesRouter(): Router {
         recorded,
         meeting_id: result.meeting.id,
         start: result.meeting.start.toISOString(),
-        message: 'Time is held. The invite is not sent until the send safeguard clears.',
+        label,
+        timezone: p.timezone,
+        message: `Booked for ${label}. Confirm only that label. Time is held; the invite is not sent until the send safeguard clears.`,
       });
     } catch (err) {
       if (err instanceof DoNotContactError) return res.status(409).json({ error: 'Contact opted out' });
@@ -1278,7 +1349,10 @@ export function createCartesiaSalesRouter(): Router {
       const leadId = current?.leadId ?? lead?.id ?? null;
       const customerName = current?.customerName ?? lead?.decisionMakerName ?? null;
       const contactEmail = current?.contactEmail ?? lead?.contactEmail ?? null;
-      const agentId = current?.createdByAgentId ?? agentIdForEvent(event);
+      const eventAgentId = agentIdForEvent(event);
+      const agentId = current?.createdByAgentId && !GENERIC_SALES_AGENT_IDS.has(current.createdByAgentId)
+        ? current.createdByAgentId
+        : (eventAgentId !== AGENT_ID ? eventAgentId : current?.createdByAgentId ?? eventAgentId);
       const callKind = current?.callKind
         ?? (agentIdForEvent(event) === MARCUS_AGENT_ID ? 'fundraising' : 'sales');
       const direction = params.direction === 'inbound' ? 'inbound' as const : 'outbound' as const;
@@ -1298,7 +1372,7 @@ export function createCartesiaSalesRouter(): Router {
             nextAction: current?.nextAction ?? null, createdByAgentId: agentId,
             callKind,
           }).onConflictDoUpdate({ target: callOutcomes.callId,
-            set: { summary, leadId, customerName, contactEmail,
+            set: { summary, leadId, customerName, contactEmail, createdByAgentId: agentId,
               ...(phone ? { customerNumber: phone } : {}), updatedAt: new Date() } });
           if (phone) await applyCrmOutcomeSideEffects({
             callId: event.call_id, phone, name: customerName, email: contactEmail,
@@ -1348,6 +1422,7 @@ export function createCartesiaSalesRouter(): Router {
             summary,
             nextAction,
             endedReason,
+            createdByAgentId: agentId,
             updatedAt: new Date(),
           },
         });
