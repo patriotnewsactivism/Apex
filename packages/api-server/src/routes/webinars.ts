@@ -41,6 +41,7 @@ import {
   type WebinarSlide,
   buildWebinarPresenterMessages,
   buildWebinarPresenterSystemPrompt,
+  isDonVipWebinar,
   cleanPresenterSpeech,
   normalizeWebinarDraft,
   resolveWebinarAvatar,
@@ -356,9 +357,11 @@ export function buildWebinarProducerCue(
   session: WebinarSessionRow,
   attendees: Array<{ name?: string; engagement_score?: number }>,
   questions: Array<{ status?: string }>,
+  slides: ReadonlyArray<WebinarSlide> = DEFAULT_WEBINAR_SEGMENTS,
 ): WebinarProducerCue {
-  const index = Math.max(0, Math.min(DEFAULT_WEBINAR_SEGMENTS.length - 1, session.current_segment));
-  const segment = DEFAULT_WEBINAR_SEGMENTS[index]!;
+  const segments = slides.length ? slides : DEFAULT_WEBINAR_SEGMENTS;
+  const index = Math.max(0, Math.min(segments.length - 1, session.current_segment));
+  const segment = segments[index]!;
   const segmentStarted = session.segment_started_at ? new Date(session.segment_started_at).getTime() : NaN;
   const elapsedSeconds = Number.isFinite(segmentStarted)
     ? Math.max(0, Math.floor((Date.now() - segmentStarted) / 1000))
@@ -683,7 +686,8 @@ export function createPublicWebinarRouter() {
       let session = await getSessionBySlug(String(req.params.slug));
       if (!session) return res.status(404).json({ error: 'Webinar not found' });
       session = await maybeAdvance(session);
-      prewarmSegmentAudio(Math.max(0, session.current_segment));
+      // The legacy prewarm is for the built-in deck only, never a catalog-built VIP event.
+      if (!session.webinar_id) prewarmSegmentAudio(Math.max(0, session.current_segment));
       return res.json(await publicSnapshot(session));
     } catch (error) {
       console.error('[webinar] public state failed', error);
@@ -782,12 +786,18 @@ export function createPublicWebinarRouter() {
       if (!catalog) return res.json({ sessionToken: await createAnamSessionToken() });
       const draft = catalogDraft(catalog);
       const avatar = resolveWebinarAvatar(draft.hostAvatar, draft.hostName, process.env);
+      const vip = isDonVipWebinar(draft);
+      if (vip && avatar.hostName === 'Don Matthews' && !avatar.anamVoiceId) {
+        // Do not present Don with Marcus's voice. Configure his dedicated Anam voice first.
+        return res.status(503).json({ error: 'Don Matthews voice is not configured for this webinar.' });
+      }
       return res.json({
         sessionToken: await createAnamSessionToken(process.env, fetch, {
           avatarId: avatar.anamAvatarId,
           voiceId: avatar.anamVoiceId,
           personaName: avatar.hostName,
           systemPrompt: draft.slides.length > 0 ? buildWebinarPresenterSystemPrompt(draft, avatar.hostName, 'live') : null,
+          initialMessage: vip ? `Welcome! I'm the AI avatar of ${avatar.hostName}. Let me show you what Don Matthews VIP includes, how it can help you, and how you can join. What interests you most: building a business, creating content, getting organized, or supporting independent journalism?` : null,
         }),
       });
     } catch (error) {
@@ -979,7 +989,7 @@ export function createPublicWebinarRouter() {
         ? `\n\nGround your answer ONLY in these knowledge docs and cite the doc title:\n${hits.map((h) => `[${h.doc.title}] ${h.doc.body.slice(0, 2000)}`).join('\n')}`
         : '';
       const messages: LLMMessage[] = [
-        { role: 'system', content: webinarQaPrompt + grounding },
+        { role: 'system', content: (catalog && isDonVipWebinar(catalogDraft(catalog)) ? buildWebinarPresenterSystemPrompt(catalogDraft(catalog), catalog.host_name || session.host_name, 'live') : webinarQaPrompt) + grounding },
         {
           role: 'user',
           content: `Current webinar section: "${segment.title}". Audience question: ${parsed.data.question}`,
@@ -1398,7 +1408,7 @@ export function createWebinarAdminRouter(ceo: ApexCEO) {
       attendees,
       questions,
       qualifyingAnswers: rows<Record<string, unknown>>(qualifyingResult),
-      producer: buildWebinarProducerCue(session, attendees, questions),
+      producer: buildWebinarProducerCue(session, attendees, questions, await sessionSlides(session)),
     });
   });
 
