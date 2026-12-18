@@ -520,7 +520,7 @@ export function WebinarRoom({ slug }: { slug: string }) {
 
       <main className="webinar-room-main" style={{ maxWidth: 1180, width: '100%', margin: '0 auto', padding: isMobile ? '14px 12px 22px' : 'clamp(22px, 4vw, 52px) clamp(16px, 3vw, 30px)', display: 'grid', gridTemplateColumns: isMobile ? 'minmax(0, 1fr)' : 'minmax(0, 1.7fr) minmax(280px, 0.7fr)', gap: isMobile ? 12 : 24, minWidth: 0 }}>
         <div className="webinar-room-primary" style={{ display: 'grid', gap: isMobile ? 12 : 18, minWidth: 0 }}>
-          <WebinarVideoHost slug={slug} onStateChange={setTavusHostState} compact={isMobile} />
+          <WebinarVideoHost slug={slug} onStateChange={setTavusHostState} compact={isMobile} cue={isVip && live && snapshot.session.autonomous ? { key: segment.id, title: segment.title, narration: segment.narration ?? "" } : null} />
         <section className="webinar-room-stage" style={{ ...card, minHeight: isMobile ? 0 : 520, padding: isMobile ? '22px 16px 48px' : 'clamp(26px, 5vw, 58px)', position: 'relative', overflow: 'hidden', minWidth: 0 }}>
           <div style={{ position: 'absolute', inset: '0 auto auto 0', width: 180, height: 4, background: '#c9a66b' }} />
           <div style={{ fontSize: 12, textTransform: 'uppercase', letterSpacing: '0.18em', color: '#c9a66b' }}>{segment.kicker}</div>
