@@ -224,7 +224,7 @@ export function WebinarStage({ draft, presenterName, avatarId, imageUrl, session
               )}
             </>
           ) : <div style={{ color: '#9b9da4' }}>Add blocks in the builder first.</div>}
-          <div style={{ position: 'absolute', bottom: 14, right: 18, fontSize: 11, color: '#6f7279' }}>buildmybot.app</div>
+          <div style={{ position: 'absolute', bottom: 14, right: 18, fontSize: 11, color: '#6f7279' }}>{(draft.ctaUrl || 'https://buildmybot.app').replace(/^https?:\/\//, '').split(/[\/#?]/)[0]}</div>
         </section>
 
         <aside style={{ display: 'grid', gridTemplateRows: 'auto 1fr', gap: 14, minHeight: 0 }}>
