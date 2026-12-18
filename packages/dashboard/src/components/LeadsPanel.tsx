@@ -52,6 +52,7 @@ export function LeadsPanel() {
   const [importText, setImportText] = useState('');
   const [provider, setProvider] = useState('apollo');
   const [overwrite, setOverwrite] = useState(false);
+  const [exportNotice, setExportNotice] = useState<string | null>(null);
   const importPreview = useMutation({
     mutationFn: () => api.leads.importPreview({ csv: importText, provider, overwrite }),
   });
@@ -157,6 +158,8 @@ export function LeadsPanel() {
   }, []);
 
   const handleExport = async () => {
+    setExportNotice('Exporting…');
+    try {
     const blob = await api.leads.exportCsv();
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -166,6 +169,10 @@ export function LeadsPanel() {
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
+    setExportNotice('Leads export downloaded.');
+    } catch (error) {
+      setExportNotice(error instanceof Error ? `${error.message}. Nothing was downloaded.` : 'Export failed. Nothing was downloaded.');
+    }
   };
 
   const industries = leads.length > 0
@@ -316,6 +323,7 @@ export function LeadsPanel() {
           >
             <Download size={14} /> Export CSV
           </button>
+          {exportNotice && <span style={{ fontSize: 13, fontWeight: 600 }}>{exportNotice}</span>}
         </div>
       </div>
 

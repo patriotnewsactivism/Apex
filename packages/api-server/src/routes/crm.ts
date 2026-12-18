@@ -191,7 +191,9 @@ export function createCrmRouter(): Router {
         limit: Math.min(Math.max(Number(req.query.limit) || 500, 1), 5000),
       });
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-      res.send(contactsToCsv(rows));
+      res.setHeader('Content-Disposition', 'attachment; filename="apex-contacts.csv"');
+      res.setHeader('X-Export-Rows', String(rows.length));
+      res.send('\uFEFF' + contactsToCsv(rows));
     } catch (error) {
       res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
     }
@@ -942,6 +944,42 @@ export function createCrmRouter(): Router {
           excludeInternal: text(req.query.excludeInternal),
         }),
       );
+    } catch (error) {
+      const status = error instanceof RangeError ? 400 : 500;
+      res.status(status).json({ error: error instanceof Error ? error.message : String(error) });
+    }
+  });
+
+  // CSV export of the exact production view above (same filters), so the
+  // Reporting page can hand Matthew a spreadsheet instead of a screenshot.
+  router.get('/reporting/production/export', async (req, res) => {
+    try {
+      const text = (value: unknown): string | null => (typeof value === 'string' ? value : null);
+      const report = await productionReport({
+        ...reportingRange(req),
+        granularity: text(req.query.granularity),
+        groupBy: text(req.query.groupBy),
+        callKind: text(req.query.callKind),
+        excludeInternal: text(req.query.excludeInternal),
+      });
+      const esc = (v: string | number | null | undefined) => {
+        if (v == null) return '';
+        const str = String(v);
+        return /[",\n\r]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
+      };
+      const disp = (d: Record<string, number>) =>
+        Object.entries(d).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k}: ${n}`).join('; ');
+      const lines = [
+        ['period', 'group', 'phone', 'calls', 'contacts_reached', 'connected', 'demos_booked', 'callbacks', 'dispositions'].join(','),
+        ...report.rows.map((r) =>
+          [esc(r.period), esc(r.groupLabel), esc(r.phone), r.calls, r.contactsReached, r.connected, r.demos, r.callbacks, esc(disp(r.dispositions))].join(','),
+        ),
+        ['TOTAL', 'All calls', '', report.totals.calls, report.totals.contactsReached, report.totals.connected, report.totals.demos, report.totals.callbacks, esc(disp(report.totals.dispositions))].join(','),
+      ];
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="apex-production-${report.granularity}-by-${report.groupBy}.csv"`);
+      // BOM so Excel opens UTF-8 names correctly instead of mojibake.
+      res.send('\uFEFF' + lines.join('\r\n') + '\r\n');
     } catch (error) {
       const status = error instanceof RangeError ? 400 : 500;
       res.status(status).json({ error: error instanceof Error ? error.message : String(error) });

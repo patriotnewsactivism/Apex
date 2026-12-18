@@ -1936,7 +1936,12 @@ export const api = {
       const token = localStorage.getItem('apex_token');
       const headers: Record<string, string> = {};
       if (token) headers['Authorization'] = `Bearer ${token}`;
-      return fetch(`${API}/crm/contacts/export${query ? `?${query}` : ''}`, { headers }).then((r) => r.blob());
+      return fetch(`${API}/crm/contacts/export${query ? `?${query}` : ''}`, { headers }).then(async (r) => {
+        // Never save an error body as a .csv: a 401/500 used to download
+        // silently as a spreadsheet full of JSON.
+        if (!r.ok) throw new Error(`Contact export failed (HTTP ${r.status})`);
+        return r.blob();
+      });
     },
 
     // ─── Phase 1: the parts you work in every day ──────────────────────────
@@ -2092,6 +2097,22 @@ export const api = {
         if (params?.excludeInternal) qs.set('excludeInternal', 'true');
         const query = qs.toString();
         return apiFetch<CrmProductionReport>(`/crm/reporting/production${query ? `?${query}` : ''}`);
+      },
+      productionExportCsv: async (params?: CrmProductionParams) => {
+        const qs = new URLSearchParams();
+        if (params?.from) qs.set('from', params.from);
+        if (params?.to) qs.set('to', params.to);
+        if (params?.granularity) qs.set('granularity', params.granularity);
+        if (params?.groupBy) qs.set('groupBy', params.groupBy);
+        if (params?.callKind) qs.set('callKind', params.callKind);
+        if (params?.excludeInternal) qs.set('excludeInternal', 'true');
+        const query = qs.toString();
+        const token = localStorage.getItem('apex_token');
+        const headers: Record<string, string> = {};
+        if (token) headers['Authorization'] = `Bearer ${token}`;
+        const res = await fetch(`${API}/crm/reporting/production/export${query ? `?${query}` : ''}`, { headers });
+        if (!res.ok) throw new Error(`Production export failed (HTTP ${res.status})`);
+        return res.blob();
       },
       contacts: (range?: CrmReportingRange) => apiFetch<CrmContactGrowthReport>(`/crm/reporting/contacts${crmRangeQuery(range)}`),
       crossModule: (range?: CrmReportingRange) =>
