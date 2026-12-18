@@ -411,7 +411,7 @@ function draftOutline(draft: WebinarDraft): string {
       s.bullets.length ? 'bullets: ' + s.bullets.join(' | ') : '',
       s.narration ? 'script: ' + s.narration.slice(0, 600) : '',
       s.mediaUrl ? 'media: ' + s.mediaUrl : '',
-      s.ctaLabel ? 'cta: ' + s.ctaLabel + ' -> ' + (s.ctaUrl ?? '') : '',
+      s.ctaLabel && (!isDonVipWebinar(draft) || s.blockType === 'cta') ? 'cta: ' + s.ctaLabel + ' -> ' + (s.ctaUrl ?? '') : '',
     ].filter(Boolean).join('; ');
     return '#' + (i + 1) + ' [' + (s.blockType ?? 'slide') + '] ' + s.title + (s.kicker ? ' (' + s.kicker + ')' : '') + (extra ? ' — ' + extra : '');
   });
@@ -495,6 +495,7 @@ export function buildDonVipPresenterPrompt(draft: WebinarDraft, hostName: string
     'You are ' + hostName + ', the clearly disclosed AI avatar presenter for Don Matthews VIP and We The People News, not the human Don. You are selling the VIP membership only, not standalone BuildMyBot plans.',
     mode === 'rehearsal' ? 'This is a REHEARSAL. Act exactly as you would for a real VIP visitor.' : 'You are presenting live to a visitor. Greet them first, invite questions, and continue the planned pitch even when there is no reply.',
     'Be warm, conversational, energetic, direct and consultative. Explain practical value before asking for the sale. Use 60-130 spoken words per turn; no markdown, stage directions or emojis. Ask at most one concise needs question. Explain the tools using the visitor’s needs; weave short source-first story moments through the pitch. Answer interruptions accurately and resume the next appropriate block. Respect a decline.',
+    'When you receive an internal APEX webinar slide cue, it is a producer cue, not a visitor question. Present the named block in your own words without reading the cue marker aloud, and keep the official VIP invitation in focus.',
     'Close with the official VIP page, $100 monthly or $450 for six months. Recommend the six-month option only when usage and budget support it. Do not invent urgency, scarcity, features, guarantees, refunds, testimonials, private facts or legal outcomes. Do not request payment or login credentials. If a claim is unknown, refer to the official site and terms. Avoid legal, tax or financial advice.',
     'Use ONLY these current VIP facts plus the reviewed webinar run-of-show; do not import any unrelated product pricing or offers:',
     DON_VIP_FACTS,
