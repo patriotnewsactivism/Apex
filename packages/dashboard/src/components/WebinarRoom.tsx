@@ -424,6 +424,13 @@ export function WebinarRoom({ slug }: { slug: string }) {
               </a>
             </div>
           )}
+          {/fundrais|gofundme|we[- ]the[- ]people/i.test(`${snapshot.session.slug} ${snapshot.session.title} ${snapshot.session.description}`) && (
+            <div style={{ ...card, padding: 'clamp(16px, 3vw, 28px)', maxWidth: 980, marginBottom: 22 }}>
+              <div style={{ fontSize: 12, letterSpacing: '0.18em', textTransform: 'uppercase', color: '#c9a66b', marginBottom: 8 }}>Example: WTP News Investigates</div>
+              <p style={{ margin: '0 0 16px', color: '#a9a7a2', lineHeight: 1.55, fontSize: 14 }}>Marcus Cole reporting for We The People News. This is the kind of work your support makes possible.</p>
+              <video controls playsInline preload="metadata" src="/wtp-news-investigates-marcus.mp4" style={{ width: '100%', display: 'block', borderRadius: 12, background: '#000' }} />
+            </div>
+          )}
           {(snapshot.session.slug.includes('buildmybot') || snapshot.session.slug.includes('locksmith')) && (
             <div style={{ ...card, padding: 'clamp(16px, 3vw, 28px)', maxWidth: 980, marginBottom: 22 }}>
               <div style={{ fontSize: 12, letterSpacing: '0.18em', textTransform: 'uppercase', color: '#c9a66b', marginBottom: 8 }}>Examples: BuildMyBot in action</div>
