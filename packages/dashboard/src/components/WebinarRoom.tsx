@@ -414,6 +414,23 @@ export function WebinarRoom({ slug }: { slug: string }) {
           <div style={{ fontSize: 12, letterSpacing: '0.18em', textTransform: 'uppercase', color: '#c9a66b', marginBottom: 18 }}>APEX × BuildMyBot.app</div>
           <h1 style={{ fontSize: isMobile ? 34 : 'clamp(38px, 7vw, 76px)', lineHeight: isMobile ? 1.02 : 0.98, margin: 0, maxWidth: 850, letterSpacing: '-0.045em', overflowWrap: 'anywhere' }}>{snapshot.session.title}</h1>
           <p style={{ fontSize: isMobile ? 15 : 18, lineHeight: 1.6, color: '#a9a7a2', maxWidth: 760, margin: isMobile ? '18px 0 22px' : '24px 0 34px' }}>{snapshot.session.description}</p>
+          {/fundrais|gofundme|we[- ]the[- ]people/i.test(`${snapshot.session.slug} ${snapshot.session.title} ${snapshot.session.description}`) && (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, maxWidth: 680, marginBottom: 22 }}>
+              <a href="https://gofundme.com/f/a-journalist-fights-for-justice" target="_blank" rel="noopener noreferrer" style={{ ...buttonStyle, flex: '1 1 240px', padding: '16px 20px', textAlign: 'center', textDecoration: 'none', fontSize: 16 }}>
+                Donate on GoFundMe
+              </a>
+              <a href="https://vip.donmatthews.live" target="_blank" rel="noopener noreferrer" style={{ flex: '1 1 240px', padding: '16px 20px', textAlign: 'center', textDecoration: 'none', fontSize: 16, fontWeight: 700, borderRadius: 10, border: '1px solid rgba(201,166,107,0.65)', color: '#c9a66b', background: 'rgba(201,166,107,0.08)' }}>
+                Join VIP — $100/mo
+              </a>
+            </div>
+          )}
+          {(snapshot.session.slug.includes('buildmybot') || snapshot.session.slug.includes('locksmith')) && (
+            <div style={{ ...card, padding: 'clamp(16px, 3vw, 28px)', maxWidth: 680, marginBottom: 22 }}>
+              <div style={{ fontSize: 12, letterSpacing: '0.18em', textTransform: 'uppercase', color: '#c9a66b', marginBottom: 8 }}>Example: BuildMyBot locksmith demo</div>
+              <p style={{ margin: '0 0 14px', color: '#a9a7a2', lineHeight: 1.55, fontSize: 14 }}>Staged demo with example pricing and timing. Watch a lockout call get answered, quoted, and dispatched in 41 seconds.</p>
+              <video controls playsInline preload="metadata" src="/buildmybot-locksmith-demo.mp4" style={{ width: '100%', maxWidth: 360, display: 'block', margin: '0 auto', borderRadius: 12, background: '#000' }} />
+            </div>
+          )}
           <div style={{ ...card, padding: 'clamp(20px, 4vw, 34px)', maxWidth: 680 }}>
             <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 22 }}>
               <Sparkles size={18} color="#c9a66b" />
