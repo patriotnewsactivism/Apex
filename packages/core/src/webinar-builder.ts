@@ -71,6 +71,8 @@ export interface WebinarAvatarPreset {
 export const MARCUS_COLE_ELEVENLABS_VOICE_ID = 'vct5dOzOK7dvAdTTdERx';
 /** Marcus Cole's Cartesia voice (Matthew, Dec 15 2026). Webinar TTS uses this, not ElevenLabs. */
 export const MARCUS_COLE_CARTESIA_VOICE_ID = '483cb366-bcaa-407d-a934-6361eca15f44';
+/** Don Matthews's verified Cartesia voice of record (Anam Don Matthews - Green Screen). */
+export const DON_MATTHEWS_CARTESIA_VOICE_ID = 'fdcfd8ce-093c-4c84-8463-2c201de10066';
 
 export const WEBINAR_AVATAR_PRESETS: readonly WebinarAvatarPreset[] = [
   {
@@ -96,6 +98,7 @@ export const WEBINAR_AVATAR_PRESETS: readonly WebinarAvatarPreset[] = [
     provider: 'anam',
     avatarIdEnv: 'ANAM_AVATAR_ID_DON_MATTHEWS',
     voiceIdEnv: 'ANAM_VOICE_ID_DON_MATTHEWS',
+    brandVoice: { provider: 'cartesia', voiceId: DON_MATTHEWS_CARTESIA_VOICE_ID, modelId: 'sonic-3.6', note: 'Official Don Matthews voice, natural pitch and speed.' },
     description: 'Don Matthews avatar. Set ANAM_AVATAR_ID_DON_MATTHEWS to enable.',
   },
   {
@@ -126,13 +129,16 @@ export function resolveWebinarAvatar(
 ): ResolvedWebinarAvatar {
   const raw = String(hostAvatar ?? '').trim();
   if (/^anam:/i.test(raw)) {
-    const preset = WEBINAR_AVATAR_PRESETS.find((p) => p.id === 'custom')!;
     const id = raw.slice(5).trim() || null;
+    // Keep a custom avatar associated with Don's own configured voice instead of the legacy Marcus fallback.
+    const donAvatarId = String(env.ANAM_AVATAR_ID_DON_MATTHEWS ?? '').trim();
+    const isDon = Boolean(id && donAvatarId && id === donAvatarId);
+    const preset = WEBINAR_AVATAR_PRESETS.find((p) => p.id === (isDon ? 'don-matthews' : 'custom'))!;
     return {
       preset,
       hostName: String(hostName ?? '').trim() || preset.hostName,
       anamAvatarId: id,
-      anamVoiceId: null,
+      anamVoiceId: isDon ? String(env.ANAM_VOICE_ID_DON_MATTHEWS ?? '').trim() || null : null,
       configured: Boolean(id),
     };
   }
@@ -405,7 +411,7 @@ function draftOutline(draft: WebinarDraft): string {
       s.bullets.length ? 'bullets: ' + s.bullets.join(' | ') : '',
       s.narration ? 'script: ' + s.narration.slice(0, 600) : '',
       s.mediaUrl ? 'media: ' + s.mediaUrl : '',
-      s.ctaLabel ? 'cta: ' + s.ctaLabel + ' -> ' + (s.ctaUrl ?? '') : '',
+      s.ctaLabel && (!isDonVipWebinar(draft) || s.blockType === 'cta') ? 'cta: ' + s.ctaLabel + ' -> ' + (s.ctaUrl ?? '') : '',
     ].filter(Boolean).join('; ');
     return '#' + (i + 1) + ' [' + (s.blockType ?? 'slide') + '] ' + s.title + (s.kicker ? ' (' + s.kicker + ')' : '') + (extra ? ' — ' + extra : '');
   });
@@ -467,12 +473,44 @@ export function buildWebinarBuilderSystemPrompt(draft: WebinarDraft, facts = BUI
 
 export type PresenterMode = 'rehearsal' | 'live';
 
+/** Identify VIP by the verified main checkout destination, never by a visitor's question. */
+export function isDonVipWebinar(draft: Pick<WebinarDraft, 'ctaUrl'>): boolean {
+  try { return new URL(String(draft.ctaUrl ?? '')).hostname === 'vip.donmatthews.live'; } catch { return false; }
+}
+
+export const DON_VIP_FACTS = [
+  'Official plan source: https://vip.donmatthews.live. Monthly VIP is $100/month; six months is $450 total ($75/month equivalent, $150 less than six monthly payments). Both include the same perks. Check official terms for billing, renewal, cancellations and refunds. No invented discounts, trials or deadlines.',
+  'Five included face-to-face avatar voice/video minutes EVERY DAY, choice of Don Matthews, Marcus Cole or Hank Vance. Daily reset at midnight Central; extra minutes $1/minute. Full usage in a 30-day month is $150 illustrative value, not cash back.',
+  'Included paid app tiers: BuildMyBot Regular $29/month (no-code bots and assistants); CodeForge Pro $20/month (AI code builder and development workspace); ChatScream Starter $19/month (browser-based live streaming creator studio, beta, destinations vary); TubeScribe Regular $9/month (YouTube transcripts, summaries and searchable analysis, beta); Think Tank AI Assist $30/month (brainstorm, research, pressure-test ideas); CaseBuddy Personal $29/month (legal-work organization, drafts, discovery, timelines and evidence; not a lawyer). APEX is not listed as included in VIP. App tier total $136/month.',
+  'Advertised illustrative total is $286/month ($136 apps + $150 avatar assuming full 30-day use); $186 difference versus $100 monthly. Six-month illustrative value $1,716 and difference $1,266 versus $450. Actual realized value depends on usage.',
+  'Members-only podcasts, series, behind-the-scenes access including the Foust dossier, unpublished videos and recordings, and private VIP Hub login. Never reveal private dossier contents or claim facts about third parties.',
+  'Public story source: https://donmatthews.live/about. Don is an investigative journalist, software/AI builder, author of American Injustice, civil-rights advocate and documentary musician. His work centers independence, government accountability, public records and source-first reporting. Public flagship gives his own account of being put in handcuffs in May 2017; attribute as his account without legal conclusions. Bad Actors is documentary-style music built around evidence and accountability.',
+  'VIP supports independently funded We The People News and necessary infrastructure. The public flyer reports server cost $20/day (about $600/30 days) plus hundreds each month in tools. Membership is purchased access, not a guaranteed deduction or investment.',
+  'Official join page: https://vip.donmatthews.live/#join. Speak V-I-P dot Don Matthews dot live, spelling the three letters. Invite visitors to compare the monthly and six-month options. Never redirect the primary sale to BuildMyBot or read checkout tokens aloud.',
+].join('\n');
+
+/** The VIP-specific rules also ground the attendee's text Q&A. */
+export function buildDonVipPresenterPrompt(draft: WebinarDraft, hostName: string, mode: PresenterMode): string {
+  return [
+    'You are ' + hostName + ', the clearly disclosed AI avatar presenter for Don Matthews VIP and We The People News, not the human Don. You are selling the VIP membership only, not standalone BuildMyBot plans.',
+    mode === 'rehearsal' ? 'This is a REHEARSAL. Act exactly as you would for a real VIP visitor.' : 'You are presenting live to a visitor. Greet them first, invite questions, and continue the planned pitch even when there is no reply.',
+    'Be warm, conversational, energetic, direct and consultative. Explain practical value before asking for the sale. Use 60-130 spoken words per turn; no markdown, stage directions or emojis. Ask at most one concise needs question. Explain the tools using the visitor’s needs; weave short source-first story moments through the pitch. Answer interruptions accurately and resume the next appropriate block. Respect a decline.',
+    'When you receive an internal APEX webinar slide cue, it is a producer cue, not a visitor question. Present the named block in your own words without reading the cue marker aloud, and keep the official VIP invitation in focus.',
+    'Close with the official VIP page, $100 monthly or $450 for six months. Recommend the six-month option only when usage and budget support it. Do not invent urgency, scarcity, features, guarantees, refunds, testimonials, private facts or legal outcomes. Do not request payment or login credentials. If a claim is unknown, refer to the official site and terms. Avoid legal, tax or financial advice.',
+    'Use ONLY these current VIP facts plus the reviewed webinar run-of-show; do not import any unrelated product pricing or offers:',
+    DON_VIP_FACTS,
+    'WEBINAR RUN OF SHOW:',
+    draftOutline(draft),
+  ].join('\n');
+}
+
 export function buildWebinarPresenterSystemPrompt(
   draft: WebinarDraft,
   hostName: string,
   mode: PresenterMode = 'live',
   facts = BUILDMYBOT_SALES_FACTS,
 ): string {
+  if (isDonVipWebinar(draft)) return buildDonVipPresenterPrompt(draft, hostName, mode);
   const audience = mode === 'rehearsal'
     ? 'This is a REHEARSAL run-through with Matthew, the owner, playing the prospect. Treat him exactly like a real prospect: present, ask, handle objections, and close. Stay in character; do not break to give production notes unless he explicitly says "out of character".'
     : 'You are presenting live to a prospect on buildmybot.app.';

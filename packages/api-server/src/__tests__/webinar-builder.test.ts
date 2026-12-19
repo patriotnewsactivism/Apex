@@ -14,6 +14,7 @@ import {
   resolveWebinarAvatar,
   MARCUS_COLE_CARTESIA_VOICE_ID,
   BUILDMYBOT_SALES_FACTS,
+  isDonVipWebinar,
   scoreLeadInterest,
   buildLeadSummary,
   type LeadTurn,
@@ -123,6 +124,27 @@ describe('sales presenter prompt', () => {
     expect(prompt).toMatch(/NO FREE TRIAL/);
     expect(prompt).toMatch(/do NOT push checkout/);
   });
+  it('uses the VIP offer instead of unrelated BuildMyBot plans for live or rehearsal', () => {
+    const vip = normalizeWebinarDraft({...base(), title: 'Don VIP', ctaUrl: 'https://vip.donmatthews.live/#join'});
+    expect(isDonVipWebinar(vip)).toBe(true);
+    expect(isDonVipWebinar(normalizeWebinarDraft({...base(), ctaUrl:'https://vip.donmatthews.live.example.org/'}))).toBe(false);
+    for (const mode of ['live', 'rehearsal'] as const) {
+      const p = buildWebinarPresenterSystemPrompt(vip, 'Don Matthews', mode);
+      expect(p).toContain('$450');
+      expect(p).toContain('$286');
+      expect(p).toContain('CaseBuddy Personal');
+      expect(p).toContain('We The People News');
+      expect(p).not.toContain('14-day money-back');
+      expect(p).not.toContain('Executive: $199');
+      expect(p).not.toContain('standalone BuildMyBot plans:');
+    }
+  });
+  it('resolves a matching custom Don avatar to the configured Don voice', () => {
+    const avatar = resolveWebinarAvatar('anam:don-avatar','Don Matthews',{ANAM_AVATAR_ID_DON_MATTHEWS:'don-avatar',ANAM_VOICE_ID_DON_MATTHEWS:'don-voice',ANAM_VOICE_ID:'marcus-voice'});
+    expect(avatar.anamVoiceId).toBe('don-voice');
+    expect(avatar.preset.id).toBe('don-matthews');
+    expect(resolveWebinarAvatar('anam:unrelated','Other',{ANAM_AVATAR_ID_DON_MATTHEWS:'don-avatar',ANAM_VOICE_ID_DON_MATTHEWS:'don-voice'}).anamVoiceId).toBeNull();
+  });
   it('builds present and reply turns with history', () => {
     const present = buildWebinarPresenterMessages(base(), 'Marcus Cole', 0, [], null);
     expect(present.at(-1)!.content).toMatch(/block #1 of 3/);
@@ -217,10 +239,32 @@ describe('anam per-webinar overrides', () => {
       sent = JSON.parse(String(init?.body));
       return new Response(JSON.stringify({ sessionToken: 'tok' }), { status: 200 });
     }) as typeof fetch;
-    await createAnamSessionToken({ ANAM_API_KEY: 'k', ANAM_AVATAR_ID: 'env-avatar' }, fake, { avatarId: 'picked', personaName: 'Don Matthews', systemPrompt: 'SELL' });
-    expect(sent!.personaConfig).toMatchObject({ avatarId: 'picked', name: 'Don Matthews', systemPrompt: 'SELL' });
+    await createAnamSessionToken({ ANAM_API_KEY: 'k', ANAM_AVATAR_ID: 'env-avatar' }, fake, { avatarId: 'picked', personaName: 'Don Matthews', systemPrompt: 'SELL', initialMessage: 'Welcome!' });
+    expect(sent!.personaConfig).toMatchObject({ avatarId: 'picked', name: 'Don Matthews', systemPrompt: 'SELL', initialMessage: 'Welcome!' });
     await createAnamSessionToken({ ANAM_API_KEY: 'k', ANAM_AVATAR_ID: 'env-avatar' }, fake);
     expect(sent!.personaConfig.avatarId).toBe('env-avatar');
+  });
+});
+
+describe('saved VIP persona identity', () => {
+  it('loads the configured source and uses its exact assets with a webinar-only prompt', async () => {
+    let sent: { personaConfig: Record<string, unknown> } | null = null;
+    const fake = (async (u: string | URL | Request, init?: RequestInit) => {
+      if (String(u).endsWith('/v1/personas/exact-persona')) {
+        return new Response(JSON.stringify({ id: 'exact-persona', name: 'Don Matthews',
+          avatar: { id: 'real-avatar' }, voice: { id: 'real-voice' }, llmId: 'real-llm',
+          avatarModel: 'cara-4.1-express', directorNotes: { expressivity: 0.65 }, toolIds: ['private-tool'] }));
+      }
+      sent = JSON.parse(String(init?.body));
+      return new Response(JSON.stringify({ sessionToken: 'tok' }));
+    }) as typeof fetch;
+    await createAnamSessionToken({ ANAM_API_KEY: 'k', ANAM_AVATAR_ID: 'wrong-avatar', ANAM_VOICE_ID: 'wrong-voice' }, fake, {
+      sourcePersonaId: 'exact-persona', systemPrompt: 'VIP', initialMessage: 'Welcome!',
+    });
+    expect(sent!.personaConfig).toMatchObject({ type: 'ephemeral', personaId: 'exact-persona', avatarId: 'real-avatar',
+      voiceId: 'real-voice', llmId: 'real-llm', systemPrompt: 'VIP', skipGreeting: false, initialMessage: 'Welcome!',
+      avatarModel: 'cara-4.1-express', directorNotes: { expressivity: 0.65 } });
+    expect(sent!.personaConfig).not.toHaveProperty('toolIds');
   });
 });
 
