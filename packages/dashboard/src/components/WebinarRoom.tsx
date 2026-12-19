@@ -425,10 +425,24 @@ export function WebinarRoom({ slug }: { slug: string }) {
             </div>
           )}
           {(snapshot.session.slug.includes('buildmybot') || snapshot.session.slug.includes('locksmith')) && (
-            <div style={{ ...card, padding: 'clamp(16px, 3vw, 28px)', maxWidth: 680, marginBottom: 22 }}>
-              <div style={{ fontSize: 12, letterSpacing: '0.18em', textTransform: 'uppercase', color: '#c9a66b', marginBottom: 8 }}>Example: BuildMyBot locksmith demo</div>
-              <p style={{ margin: '0 0 14px', color: '#a9a7a2', lineHeight: 1.55, fontSize: 14 }}>Staged demo with example pricing and timing. Watch a lockout call get answered, quoted, and dispatched in 41 seconds.</p>
-              <video controls playsInline preload="metadata" src="/buildmybot-locksmith-demo.mp4" style={{ width: '100%', maxWidth: 360, display: 'block', margin: '0 auto', borderRadius: 12, background: '#000' }} />
+            <div style={{ ...card, padding: 'clamp(16px, 3vw, 28px)', maxWidth: 980, marginBottom: 22 }}>
+              <div style={{ fontSize: 12, letterSpacing: '0.18em', textTransform: 'uppercase', color: '#c9a66b', marginBottom: 8 }}>Examples: BuildMyBot in action</div>
+              <p style={{ margin: '0 0 16px', color: '#a9a7a2', lineHeight: 1.55, fontSize: 14 }}>Staged demos with example pricing, rates, and timing. Watch after-hours calls get answered, triaged, quoted, and dispatched across five trades.</p>
+              <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(auto-fit, minmax(160px, 1fr))', gap: 16 }}>
+                {[
+                  { title: 'Locksmith', blurb: 'Lockout answered, quoted, dispatched in 41 seconds.', src: '/buildmybot-locksmith-demo.mp4' },
+                  { title: 'Bail Bonds', blurb: '2 AM jail call, calm intake, bondsman handoff.', src: '/buildmybot-bail-bonds-demo.mp4' },
+                  { title: 'Towing & Roadside', blurb: 'Stranded caller, exact pin, driver dispatched.', src: '/buildmybot-towing-demo.mp4' },
+                  { title: 'Plumbing & HVAC', blurb: 'Midnight burst pipe, shutoff triage, tech alerted.', src: '/buildmybot-plumbing-hvac-demo.mp4' },
+                  { title: 'Water Restoration', blurb: 'Standing water, rapid intake, crew mobilized.', src: '/buildmybot-water-restoration-demo.mp4' },
+                ].map((demo) => (
+                  <div key={demo.src}>
+                    <div style={{ fontWeight: 700, marginBottom: 4 }}>{demo.title}</div>
+                    <p style={{ margin: '0 0 10px', color: '#a9a7a2', lineHeight: 1.45, fontSize: 13 }}>{demo.blurb}</p>
+                    <video controls playsInline preload="metadata" src={demo.src} style={{ width: '100%', maxWidth: 360, display: 'block', margin: '0 auto', borderRadius: 12, background: '#000' }} />
+                  </div>
+                ))}
+              </div>
             </div>
           )}
           <div style={{ ...card, padding: 'clamp(20px, 4vw, 34px)', maxWidth: 680 }}>
