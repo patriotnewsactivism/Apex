@@ -17,15 +17,15 @@
 
   /* Surfaces — near-black ground, faintly lifted panels, shallow cards */
   --color-apex-bg: #08090b;
-  --color-apex-surface: #0f1216;
-  --color-apex-card: #12151a;
-  --color-apex-subtle: rgba(244, 241, 234, 0.055);
-  --color-apex-raised: rgba(244, 241, 234, 0.09);
+  --color-apex-surface: #14181f;
+  --color-apex-card: #191e26;
+  --color-apex-subtle: rgba(244, 241, 234, 0.09);
+  --color-apex-raised: rgba(244, 241, 234, 0.14);
 
   /* Rules — hairlines of warm ink, not brown outlines */
-  --color-apex-border: rgba(244, 241, 234, 0.14);
-  --color-apex-border-hover: rgba(244, 241, 234, 0.28);
-  --color-apex-line: rgba(244, 241, 234, 0.12);
+  --color-apex-border: rgba(244, 241, 234, 0.34);
+  --color-apex-border-hover: rgba(244, 241, 234, 0.52);
+  --color-apex-line: rgba(244, 241, 234, 0.26);
 
   /* Authority — brass is the accent for text, marks and rules; the solid fill
      keeps near-black type on it (passes AA) */
@@ -48,7 +48,7 @@
 
   /* Type */
   --color-apex-text: #f4f1ea;
-  --color-apex-muted: #a6a29b;
+  --color-apex-muted: #cdc8bd;
 
   --font-display: 'IBM Plex Serif', ui-serif, Georgia, 'Times New Roman', serif;
   --font-sans: 'IBM Plex Sans', system-ui, sans-serif;
@@ -135,7 +135,7 @@ hr { border: none; border-top: 1px solid var(--color-apex-line); }
   background: var(--color-apex-card);
   border: 1px solid var(--color-apex-border);
   border-radius: 10px;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 10px 28px rgba(0, 0, 0, 0.42);
   transition: border-color 0.2s ease;
 }
 
@@ -254,12 +254,12 @@ hr { border: none; border-top: 1px solid var(--color-apex-line); }
 }
 
 .btn-secondary {
-  background: transparent;
   color: var(--color-apex-text);
   font-weight: 600;
   border: 1px solid var(--color-apex-border-hover);
   border-radius: 5px;
   padding: 9px 19px;
+  background: var(--color-apex-raised);
   cursor: pointer;
   transition: all 0.15s ease;
   font-family: var(--font-sans);

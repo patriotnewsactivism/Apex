@@ -136,6 +136,7 @@ export function ContactsPanel({ initialContactId }: { initialContactId?: string 
   }, []);
 
   const exportCsv = async () => {
+    try {
     const blob = await api.crm.exportCsv(filters);
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement('a');
@@ -145,6 +146,10 @@ export function ContactsPanel({ initialContactId }: { initialContactId?: string 
     anchor.click();
     document.body.removeChild(anchor);
     URL.revokeObjectURL(url);
+    setNotice('Contacts export downloaded.');
+    } catch (error) {
+      setNotice(error instanceof Error ? `${error.message}. Nothing was downloaded.` : 'Export failed. Nothing was downloaded.');
+    }
   };
 
   return (
@@ -159,7 +164,7 @@ export function ContactsPanel({ initialContactId }: { initialContactId?: string 
               {contacts.length} in this view · times shown in America/Chicago
             </div>
           </div>
-          <button type="button" onClick={exportCsv} style={{ padding: '8px 12px' }}>Export CSV</button>
+          <button type="button" className="btn-primary" onClick={exportCsv} style={{ padding: '8px 14px' }}>Export CSV</button>
         </div>
         <input
           data-copilot-target="contacts-search"

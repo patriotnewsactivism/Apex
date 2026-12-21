@@ -153,7 +153,7 @@ function desiredTools(toolSecret: string) {
     webhookTool(
       toolNames[2],
       'check-calendar-availability',
-      'Check real consultation availability before offering appointment times. Use only resolved calendar dates in the prospect time zone and offer only returned slots.',
+      'Check real consultation availability before offering appointment times. Use only resolved calendar dates in the prospect time zone and offer only returned slots. Each slot has a spoken label (day, time, zone) and an ISO start instant: offer the label exactly as written and NEVER derive a spoken time from the ISO/UTC value.',
       {
         start_date: modelString('First date to check in YYYY-MM-DD format.'),
         end_date: modelString('Last date to check in YYYY-MM-DD format, at most 14 days after start_date.'),
@@ -168,13 +168,14 @@ function desiredTools(toolSecret: string) {
     webhookTool(
       toolNames[3],
       'book-consultation',
-      'Book a consultation only after the prospect explicitly agrees to a slot returned by check_calendar_availability. Say it is confirmed only when booked is true.',
+      'Book a consultation only after you read back the slot label (day, time and zone, e.g. Friday, December 18 at 3:30 PM Central) and the prospect explicitly says yes to that exact label. Pass slot_time as the returned ISO start unchanged and confirmed_label as the label you read back. Say it is confirmed only when booked is true, and confirm using the returned label only.',
       {
         call_id: dynamic('string', 'system__conversation_id'),
         phone_number: dynamic('string', 'system__called_number'),
         prospect_name: modelString('Prospect name for the appointment.'),
         prospect_email: modelString('Prospect email for the appointment.'),
-        slot_time: modelString('Exact agreed slot in ISO 8601 format with UTC offset.'),
+        slot_time: modelString('The exact ISO start value returned for the agreed slot, unchanged. Never construct or convert this yourself.'),
+        confirmed_label: modelString('The slot label exactly as you read it back and the prospect confirmed, e.g. Friday, December 18 at 3:30 PM Central.'),
         timezone: modelString('Prospect IANA time zone.'),
         scope_summary: modelString('One-sentence summary of what the prospect wants to discuss.'),
       },

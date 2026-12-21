@@ -1,9 +1,9 @@
 import { Router } from 'express';
 import crypto from 'crypto';
-import { db, researchedLeads, logs, smsMessages, callBridgeSessions, callOutcomes } from '@workspace/db';
-import { eq, or, desc } from 'drizzle-orm';
+import { db, researchedLeads, logs, smsMessages, callBridgeSessions, callOutcomes, contacts, suppressions } from '@workspace/db';
+import { and, eq, gt, isNull, or, desc } from 'drizzle-orm';
 import type { ApexCEO } from '@workspace/agents';
-import { applyDoNotContact, assertOutboundAllowed, assertContactSendable, commitSmsMessage, getWorkspaceRoot, inboundSmsAuthorized, isOptOutMessage, markLineBusy, markLineFree, verifyTelnyxWebhookSignature } from '@workspace/core';
+import { applyDoNotContact, assertOutboundAllowed, assertContactSendable, calendarBookingConfigured, calendarOrganizationId, CalendarNotConnectedError, commitSmsMessage, DoNotContactError, getCalendarBookingService, getWorkspaceRoot, inboundSmsAuthorized, isOptOutMessage, markLineBusy, markLineFree, SlotUnavailableError, verifyTelnyxWebhookSignature, zonedTimeToUtc } from '@workspace/core';
 
 // ─── Apex Front Desk — Telnyx AI Assistant tool-calling surface ─────────────
 //
@@ -37,6 +37,21 @@ import { applyDoNotContact, assertOutboundAllowed, assertContactSendable, commit
 //                                   when a caller gives a DIFFERENT callback
 //                                   number, and it also surfaces recent SMS
 //                                   history dynamic-variables never carries.
+//   POST /tools/check-calendar-availability — bookable slots from the same
+//                                   APEX calendar booking service the Cartesia
+//                                   sales tools use (org "apex" by default).
+//                                   Read-only; never promises a time the
+//                                   service did not return.
+//   POST /tools/book-appointment  — books one of those slots through the
+//                                   booking service (Google event created
+//                                   with sendUpdates="none"; the invite waits
+//                                   in Pending sends like every other APEX
+//                                   booking) and records the call outcome as
+//                                   appointment_booked. The assistant must
+//                                   only call this after the caller confirms
+//                                   a slot check-calendar-availability
+//                                   returned; the service re-checks the slot
+//                                   either way and refuses a taken time.
 //
 //   POST /events                  — Telnyx AI conversation lifecycle/insight
 //                                   webhook. Persists inbound callback history
@@ -156,9 +171,17 @@ function firstNameFrom(fullName: string): string {
   return trimmed.split(/\s+/)[0] || 'there';
 }
 
-function agentDisplayName(agentId: string | null | undefined): string {
+export function agentDisplayName(agentId: string | null | undefined): string {
   if (!agentId) return 'Don';
-  if (agentId === 'apex-sales-cartesia' || agentId === 'apex-sales-001' || agentId === 'apex-front-desk') return 'Don';
+  if (agentId === 'apex-sales-don') return 'Don';
+  if (agentId === 'apex-front-desk') return 'Barbara';
+  if (agentId === 'apex-marcus-fundraising') return 'Marcus';
+  // Daniel is the canonical APEX sales agent; legacy generic sales ids are
+  // his dispatch/tool rows. The spoken name is operator-configured
+  // (CARTESIA_SALES_SPOKEN_NAME=Daniel in production), never hardcoded Don.
+  if (agentId === 'apex-sales-daniel' || agentId === 'apex-sales-cartesia' || agentId === 'apex-sales-001') {
+    return process.env.CARTESIA_SALES_SPOKEN_NAME?.trim() || 'Daniel';
+  }
   return agentId
     .replace(/^apex-/, '')
     .replace(/-\d+$/, '')
@@ -252,6 +275,244 @@ function extractToolArgs(body: Record<string, unknown>): Record<string, unknown>
   const wrapped = body.arguments;
   if (wrapped && typeof wrapped === 'object') return wrapped as Record<string, unknown>;
   return body;
+}
+
+// ─── Calendar tool payload parsing ──────────────────────────────────────────
+//
+// Telnyx webhook tools are configured with snake_case parameter names (the
+// shapes below); camelCase aliases are accepted too because the assistant
+// model occasionally camelCases an argument name it saw elsewhere. Every
+// parser returns either a clean value or one plain sentence the assistant
+// can say out loud — never a stack trace, never a guessed time.
+
+const DEFAULT_CALENDAR_TIMEZONE = 'America/Chicago';
+const MAX_AVAILABILITY_RANGE_DAYS = 14;
+const MAX_SLOTS_OFFERED = 3;
+
+function toolString(args: Record<string, unknown>, ...keys: string[]): string {
+  for (const key of keys) {
+    const value = args[key];
+    if (typeof value === 'string' && value.trim()) return value.trim();
+  }
+  return '';
+}
+
+function isValidTimezone(timezone: string): boolean {
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: timezone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** YYYY-MM-DD in `timezone` for `date` (en-CA formats as ISO order). */
+function dateKeyInTimezone(date: Date, timezone: string): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit',
+  }).format(date);
+}
+
+function parseDateKey(value: string): { year: number; month: number; day: number } | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  // Round-trip so 2026-02-31 is rejected instead of rolling into March.
+  const probe = new Date(Date.UTC(year, month - 1, day));
+  if (probe.getUTCFullYear() !== year || probe.getUTCMonth() !== month - 1 || probe.getUTCDate() !== day) return null;
+  return { year, month, day };
+}
+
+function addDaysToDateKey(key: string, days: number): string {
+  const parsed = parseDateKey(key);
+  if (!parsed) return key;
+  const shifted = new Date(Date.UTC(parsed.year, parsed.month - 1, parsed.day + days));
+  return shifted.toISOString().slice(0, 10);
+}
+
+export type PreferredTimeOfDay = 'morning' | 'afternoon' | 'evening' | 'any';
+
+export interface AvailabilityArgs {
+  startDate: string;
+  endDate: string;
+  timezone: string;
+  preferredTimeOfDay: PreferredTimeOfDay;
+}
+
+/** Exported for direct guard testing. Defaults: today through six days out
+ *  in the caller's timezone, so "what do you have this week?" works with no
+ *  dates at all. */
+export function parseAvailabilityArgs(
+  args: Record<string, unknown>,
+  now: Date = new Date(),
+): { ok: true; value: AvailabilityArgs } | { ok: false; message: string } {
+  const timezone = toolString(args, 'timezone', 'time_zone', 'timeZone') || DEFAULT_CALENDAR_TIMEZONE;
+  if (!isValidTimezone(timezone)) {
+    return { ok: false, message: 'I need a valid timezone, like America/Chicago, before I can check the calendar.' };
+  }
+  const startDate = toolString(args, 'start_date', 'startDate') || dateKeyInTimezone(now, timezone);
+  const endDate = toolString(args, 'end_date', 'endDate') || addDaysToDateKey(startDate, 6);
+  if (!parseDateKey(startDate) || !parseDateKey(endDate)) {
+    return { ok: false, message: 'I need the dates as year-month-day, for example 2026-12-18, before I can check the calendar.' };
+  }
+  if (startDate > endDate) {
+    return { ok: false, message: 'That date range ends before it starts. Give me a start date on or before the end date.' };
+  }
+  if (Date.parse(endDate) - Date.parse(startDate) > MAX_AVAILABILITY_RANGE_DAYS * 86_400_000) {
+    return { ok: false, message: `I can check up to ${MAX_AVAILABILITY_RANGE_DAYS} days at a time. Narrow the date range and I will look again.` };
+  }
+  const preferredRaw = toolString(args, 'preferred_time_of_day', 'preferredTimeOfDay').toLowerCase();
+  const preferredTimeOfDay: PreferredTimeOfDay =
+    preferredRaw === 'morning' || preferredRaw === 'afternoon' || preferredRaw === 'evening' ? preferredRaw : 'any';
+  return { ok: true, value: { startDate, endDate, timezone, preferredTimeOfDay } };
+}
+
+/** A slot_time with an offset/Z is taken as-is; a naive wall-clock time
+ *  ("2026-12-18T14:00:00", what a voice model naturally produces after
+ *  hearing "two o'clock") is read in the caller's timezone, not UTC.
+ *  Exported for direct guard testing. */
+export function parseSlotTime(raw: string, timezone: string): Date | null {
+  const value = raw.trim();
+  if (!value) return null;
+  const naive = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?$/.exec(value);
+  if (naive) {
+    const [, y, mo, d, h, mi, s] = naive;
+    if (!parseDateKey(`${y}-${mo}-${d}`) || Number(h) > 23 || Number(mi) > 59) return null;
+    const utc = zonedTimeToUtc(Number(y), Number(mo), Number(d), Number(h), Number(mi), timezone);
+    return new Date(utc.getTime() + Number(s ?? 0) * 1000);
+  }
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+/** Spoken-friendly slot label, e.g. "Thursday, December 18 at 2:00 PM".
+ *  Exported for direct guard testing. */
+export function formatSlotLabel(start: Date, timezone: string): string {
+  const day = new Intl.DateTimeFormat('en-US', {
+    timeZone: timezone, weekday: 'long', month: 'long', day: 'numeric',
+  }).format(start);
+  const time = new Intl.DateTimeFormat('en-US', {
+    timeZone: timezone, hour: 'numeric', minute: '2-digit',
+  }).format(start);
+  return `${day} at ${time}`;
+}
+
+/** Exported for direct guard testing. */
+export function filterSlotsByTimeOfDay<T extends { start: Date }>(
+  slots: T[],
+  timezone: string,
+  preferred: PreferredTimeOfDay,
+): T[] {
+  if (preferred === 'any') return slots;
+  return slots.filter((slot) => {
+    const hour = Number(new Intl.DateTimeFormat('en-US', {
+      timeZone: timezone, hour: 'numeric', hourCycle: 'h23',
+    }).format(slot.start)) % 24;
+    if (preferred === 'morning') return hour < 12;
+    if (preferred === 'afternoon') return hour >= 12 && hour < 17;
+    return hour >= 17;
+  });
+}
+
+export interface BookingArgs {
+  callerName: string;
+  callerEmail: string;
+  callerPhone: string;
+  slotStart: Date;
+  timezone: string;
+  notes: string;
+  callId: string;
+}
+
+/** Exported for direct guard testing. All validation here is pure — it runs
+ *  before any database or calendar access, so a bad payload can never book
+ *  or write anything. */
+export function parseBookingArgs(
+  args: Record<string, unknown>,
+  fallbackPhone: string,
+  fallbackCallId: string,
+  now: Date = new Date(),
+): { ok: true; value: BookingArgs } | { ok: false; message: string } {
+  const timezone = toolString(args, 'timezone', 'time_zone', 'timeZone') || DEFAULT_CALENDAR_TIMEZONE;
+  if (!isValidTimezone(timezone)) {
+    return { ok: false, message: 'I need a valid timezone, like America/Chicago, before I can book that.' };
+  }
+  const callerName = toolString(args, 'caller_name', 'callerName', 'name', 'prospect_name');
+  if (!callerName) {
+    return { ok: false, message: 'I need the caller\'s name before I can book the appointment.' };
+  }
+  const callerEmail = toolString(args, 'caller_email', 'callerEmail', 'email', 'prospect_email').toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(callerEmail)) {
+    return { ok: false, message: 'I need a valid email address for the appointment invite before I can book that.' };
+  }
+  const callerPhoneRaw = toolString(args, 'caller_phone', 'callerPhone', 'phone_number', 'phoneNumber', 'phone') || fallbackPhone;
+  const callerPhone = memoryPhone(callerPhoneRaw);
+  if (normalizePhone(callerPhoneRaw).length < 10) {
+    return { ok: false, message: 'I need a valid callback phone number before I can book the appointment.' };
+  }
+  const slotRaw = toolString(args, 'slot_time', 'slotTime', 'start', 'start_time');
+  const slotStart = slotRaw ? parseSlotTime(slotRaw, timezone) : null;
+  if (!slotStart) {
+    return { ok: false, message: 'I need the exact slot time from check-calendar-availability before I can book it.' };
+  }
+  if (slotStart.getTime() <= now.getTime()) {
+    return { ok: false, message: 'That time has already passed. Check availability again and pick a future slot.' };
+  }
+  return {
+    ok: true,
+    value: {
+      callerName: callerName.slice(0, 160),
+      callerEmail,
+      callerPhone,
+      slotStart,
+      timezone,
+      notes: toolString(args, 'notes', 'note', 'reason', 'scope_summary').slice(0, 1000),
+      callId: toolString(args, 'call_id', 'callId', 'conversation_id') || fallbackCallId,
+    },
+  };
+}
+
+/** The call_outcomes row a booking writes to. Reusing the lifecycle
+ *  webhook's telnyx-ai: key means the post-call event updates this same row
+ *  (and preserves appointment_booked) instead of creating a second one. */
+function bookingOutcomeCallId(callId: string): string {
+  const trimmed = callId.trim();
+  if (!trimmed) return `telnyx-ai:booking-${crypto.randomUUID()}`;
+  return trimmed.startsWith('telnyx-ai:') ? trimmed : `telnyx-ai:${trimmed}`;
+}
+
+/** Existing CRM contact for this caller, if any. Read-only on purpose: the
+ *  booking service writes its hold/booking timeline rows against this id,
+ *  but creating a contact (with the consent records that implies) is not
+ *  this tool's job. A lookup miss still books. */
+async function findExistingContactId(organizationId: string, email: string, phoneE164: string): Promise<string | null> {
+  try {
+    const [byEmail] = await db.select({ id: contacts.id }).from(contacts)
+      .where(and(eq(contacts.organizationId, organizationId), eq(contacts.email, email))).limit(1);
+    if (byEmail) return byEmail.id;
+    const [byPhone] = await db.select({ id: contacts.id }).from(contacts)
+      .where(and(eq(contacts.organizationId, organizationId), eq(contacts.phoneE164, phoneE164))).limit(1);
+    return byPhone?.id ?? null;
+  } catch (err) {
+    console.warn('[Telnyx Assistant] contact lookup for booking failed:', err instanceof Error ? err.message : String(err));
+    return null;
+  }
+}
+
+/** Full do-not-contact only. A caller who opted out of texts but phones in
+ *  and asks to book is not blocked here; the booking service separately
+ *  refuses a suppressed invite email. */
+async function isFullySuppressed(organizationId: string, phoneE164: string): Promise<boolean> {
+  const rows = await db.select({ id: suppressions.id }).from(suppressions).where(and(
+    eq(suppressions.organizationId, organizationId),
+    eq(suppressions.phoneE164, phoneE164),
+    eq(suppressions.channel, 'all'),
+    or(isNull(suppressions.expiresAt), gt(suppressions.expiresAt, new Date())),
+    isNull(suppressions.liftedAt),
+  )).limit(1);
+  return rows.length > 0;
 }
 
 async function findKnownCaller(phone: string) {
@@ -963,9 +1224,8 @@ export function createTelnyxAssistantRouter(ceo: ApexCEO): Router {
     try {
       const body = (req.body ?? {}) as Record<string, unknown>;
       const args = extractToolArgs(body);
-      const phone = typeof args.phoneNumber === 'string' && args.phoneNumber.trim()
-        ? args.phoneNumber.trim()
-        : extractCallerNumber(body);
+      const phone = toolString(args, 'phone_number', 'phoneNumber', 'caller_phone', 'callerPhone', 'phone')
+        || extractCallerNumber(body);
 
       const norm = normalizePhone(phone);
       if (norm.length < 7) {
@@ -984,14 +1244,51 @@ export function createTelnyxAssistantRouter(ceo: ApexCEO): Router {
         findRecentCallHistory(phone, 5),
       ]);
 
+      // Flat last-contact fields alongside the arrays below: the assistant
+      // should not have to dig recentCalls[0] out mid-conversation to answer
+      // "when did we last talk, what was said, and what was the next step?"
+      const lastCall = recentCalls[0] ?? null;
+      const lastMessage = recentMessages[0] ?? null;
+      const lastContact = lastCall && (!lastMessage || lastCall.updatedAt >= lastMessage.createdAt)
+        ? {
+            type: 'call' as const,
+            when: lastCall.updatedAt.toISOString(),
+            disposition: lastCall.disposition,
+            summary: recentCallDiscussion(lastCall) || null,
+            nextAction: lastCall.nextAction,
+            agentName: agentDisplayName(lastCall.createdByAgentId),
+          }
+        : lastMessage
+          ? {
+              type: 'sms' as const,
+              when: lastMessage.createdAt.toISOString(),
+              disposition: null,
+              summary: `${lastMessage.direction === 'inbound' ? 'Caller texted' : 'We texted'}: ${lastMessage.body.slice(0, 300)}`,
+              nextAction: lastCall?.nextAction ?? null,
+              agentName: null,
+            }
+          : null;
+      const callerName = lead?.decisionMakerName?.trim() || lastCall?.customerName?.trim() || lead?.companyName || null;
+
       return res.json({
         result: {
           found: Boolean(lead) || recentMessages.length > 0 || recentCalls.length > 0,
           isKnownLead: Boolean(lead),
           isReturningCaller: recentCalls.length > 0,
+          callerName,
+          callerPhone: e164,
           leadCompany: lead?.companyName ?? null,
           leadContext: lead?.outreachAngle ?? null,
           leadStatus: lead?.status ?? null,
+          lastContact,
+          lastContactAt: lastContact?.when ?? null,
+          lastCallSummary: lastCall ? recentCallDiscussion(lastCall) || null : null,
+          lastCallNextAction: lastCall?.nextAction ?? null,
+          message: lastContact
+            ? `Last contact was a ${lastContact.type} on ${lastContact.when.slice(0, 10)}${lastContact.summary ? `: ${lastContact.summary.slice(0, 300)}` : ''}${lastContact.nextAction ? ` Next step: ${lastContact.nextAction}` : ''}`
+            : lead
+              ? `Known lead${lead.companyName ? ` at ${lead.companyName}` : ''}, but no prior call or text on record.`
+              : 'No prior contact on record for this number.',
           callbackContext: recentCalls[0]
             ? returningCallerContext(
                 recentCalls[0],
@@ -1017,6 +1314,223 @@ export function createTelnyxAssistantRouter(ceo: ApexCEO): Router {
     } catch (err) {
       console.error('[Telnyx Assistant] lookup-caller-history error:', err instanceof Error ? err.message : String(err));
       return res.json({ result: { found: false, message: 'Lookup failed — proceed without history.' } });
+    }
+  });
+
+  // ── POST /tools/check-calendar-availability ─────────────────────────────
+  // Same booking service and org as the Cartesia sales calendar tools
+  // (calendarOrganizationId() defaults to "apex"). Read-only.
+  router.post('/tools/check-calendar-availability', async (req, res) => {
+    if (!verifyAssistantKey(req.query as Record<string, unknown>)) {
+      return res.status(403).json({ error: 'Invalid or missing key' });
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const parsed = parseAvailabilityArgs(extractToolArgs(body));
+    if (!parsed.ok) {
+      return res.status(400).json({ result: { success: false, slots: [], message: parsed.message } });
+    }
+    if (!calendarBookingConfigured()) {
+      return res.status(503).json({
+        result: { success: false, slots: [], message: 'The live calendar is not connected right now. Offer to take a message instead of promising a time.' },
+      });
+    }
+    try {
+      const { startDate, endDate, timezone, preferredTimeOfDay } = parsed.value;
+      const startParts = parseDateKey(startDate)!;
+      const endParts = parseDateKey(endDate)!;
+      const rangeStart = zonedTimeToUtc(startParts.year, startParts.month, startParts.day, 0, 0, timezone);
+      const rangeEnd = zonedTimeToUtc(endParts.year, endParts.month, endParts.day + 1, 0, 0, timezone);
+      const found = await getCalendarBookingService().findSlots(calendarOrganizationId(), rangeStart, rangeEnd);
+      const offered = filterSlotsByTimeOfDay(found, timezone, preferredTimeOfDay).slice(0, MAX_SLOTS_OFFERED);
+      const slots = offered.map((slot) => ({
+        start: slot.start.toISOString(),
+        end: slot.end.toISOString(),
+        label: formatSlotLabel(slot.start, timezone),
+      }));
+      return res.json({
+        result: {
+          success: true,
+          timezone,
+          preferredTimeOfDay,
+          slots,
+          // Flat ISO list for tool configs that only read one field; pass a
+          // chosen value back as slot_time to book-appointment unchanged.
+          slotTimes: slots.map((slot) => slot.start),
+          inviteSent: false,
+          message: slots.length > 0
+            ? `Available: ${slots.map((slot) => slot.label).join('; ')}. Offer these times and book only the one the caller confirms.`
+            : 'No openings in that range. Ask for different dates or offer to take a message.',
+        },
+      });
+    } catch (err) {
+      if (err instanceof CalendarNotConnectedError) {
+        return res.status(503).json({
+          result: { success: false, slots: [], message: 'The live calendar is not connected right now. Offer to take a message instead of promising a time.' },
+        });
+      }
+      console.error('[Telnyx Assistant] check-calendar-availability error:', err instanceof Error ? err.message : String(err));
+      return res.status(503).json({
+        result: { success: false, slots: [], message: 'I could not check the calendar just now. Do not promise a time; offer to take a message.' },
+      });
+    }
+  });
+
+  // ── POST /tools/book-appointment ────────────────────────────────────────
+  // Books through the booking service, which re-checks the slot, creates the
+  // Google event with sendUpdates="none", writes the contact timeline when
+  // the caller is a known contact, and stages the invite in Pending sends.
+  // Nothing is emailed from here.
+  router.post('/tools/book-appointment', async (req, res) => {
+    if (!verifyAssistantKey(req.query as Record<string, unknown>)) {
+      return res.status(403).json({ error: 'Invalid or missing key' });
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const parsed = parseBookingArgs(extractToolArgs(body), extractCallerNumber(body), extractCallControlId(body));
+    if (!parsed.ok) {
+      return res.status(400).json({ result: { success: false, booked: false, message: parsed.message } });
+    }
+    if (!calendarBookingConfigured()) {
+      return res.status(503).json({
+        result: { success: false, booked: false, message: 'The live calendar is not connected right now, so I cannot book that. Offer to take a message instead.' },
+      });
+    }
+    try {
+      const p = parsed.value;
+      const organizationId = calendarOrganizationId();
+      const outcomeCallId = bookingOutcomeCallId(p.callId);
+
+      // Idempotent per call: a repeated tool call (model retry, caller
+      // re-confirming) returns the existing booking instead of double-booking.
+      const [existing] = await db.select().from(callOutcomes)
+        .where(eq(callOutcomes.callId, outcomeCallId)).limit(1);
+      if (existing?.disposition === 'appointment_booked' && existing.appointmentAt) {
+        return res.json({
+          result: {
+            success: true,
+            booked: true,
+            alreadyBooked: true,
+            start: existing.appointmentAt.toISOString(),
+            label: formatSlotLabel(existing.appointmentAt, p.timezone),
+            timezone: p.timezone,
+            inviteSent: false,
+            message: `Already booked for ${formatSlotLabel(existing.appointmentAt, p.timezone)}. Do not book a second appointment.`,
+          },
+        });
+      }
+
+      if (await isFullySuppressed(organizationId, p.callerPhone)) {
+        return res.status(409).json({
+          result: { success: false, booked: false, message: 'This number is on the do-not-contact list, so I cannot book or send an invite. Offer to take a message for a human to review.' },
+        });
+      }
+
+      const [lead, contactId] = await Promise.all([
+        findKnownCaller(p.callerPhone),
+        findExistingContactId(organizationId, p.callerEmail, p.callerPhone),
+      ]);
+      const service = getCalendarBookingService();
+      const settings = await service.getSettings(organizationId);
+      const slotEnd = new Date(p.slotStart.getTime() + settings.slotMinutes * 60_000);
+      const label = formatSlotLabel(p.slotStart, p.timezone);
+      const result = await service.book({
+        organizationId,
+        start: p.slotStart,
+        end: slotEnd,
+        title: `Appointment with ${p.callerName}`,
+        contactId,
+        attendeeEmail: p.callerEmail,
+        attendeeName: p.callerName,
+        notes: [
+          `Booked by Barbara (Apex Front Desk) on an inbound call from ${p.callerPhone}.`,
+          p.notes,
+        ].filter(Boolean).join(' '),
+        actor: { kind: 'agent', id: 'apex-front-desk', name: 'Barbara — Apex Front Desk' },
+      });
+
+      // Record the outcome on the same row the post-call lifecycle webhook
+      // will update. A failure here does not unbook the meeting, so it is
+      // reported, not thrown.
+      let recorded = true;
+      try {
+        const summary = `Appointment booked for ${label} (${p.timezone}) with ${p.callerName}. APEX meeting ${result.meeting.id}; invite waits in Pending sends.${p.notes ? ` Notes: ${p.notes}` : ''}`;
+        await db.insert(callOutcomes).values({
+          id: crypto.randomUUID(),
+          callId: outcomeCallId,
+          leadId: lead?.id ?? existing?.leadId ?? null,
+          customerNumber: p.callerPhone,
+          customerName: p.callerName,
+          contactEmail: p.callerEmail,
+          disposition: 'appointment_booked',
+          appointmentAt: result.meeting.start,
+          summary,
+          nextAction: 'Release the calendar invite from Pending sends and confirm with the caller.',
+          createdByAgentId: 'apex-front-desk',
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        }).onConflictDoUpdate({
+          target: callOutcomes.callId,
+          set: {
+            leadId: lead?.id ?? existing?.leadId ?? null,
+            customerNumber: p.callerPhone,
+            customerName: p.callerName,
+            contactEmail: p.callerEmail,
+            disposition: 'appointment_booked',
+            appointmentAt: result.meeting.start,
+            summary,
+            nextAction: 'Release the calendar invite from Pending sends and confirm with the caller.',
+            updatedAt: new Date(),
+          },
+        });
+        await db.insert(logs).values({
+          agentId: 'apex-front-desk',
+          taskId: null,
+          level: 'acting',
+          message: `📅 Front desk booked ${p.callerName} (${p.callerPhone}) for ${label} ${p.timezone}. Invite waiting in Pending sends.`,
+          timestamp: new Date(),
+        });
+      } catch (err) {
+        recorded = false;
+        console.error('[Telnyx Assistant] book-appointment outcome write failed:', err instanceof Error ? err.message : String(err));
+      }
+
+      return res.json({
+        result: {
+          success: true,
+          booked: true,
+          alreadyBooked: false,
+          recorded,
+          meetingId: result.meeting.id,
+          start: result.meeting.start.toISOString(),
+          end: result.meeting.end.toISOString(),
+          label,
+          timezone: p.timezone,
+          inviteSent: false,
+          inviteStatus: result.invite === null
+            ? 'no_external_attendee'
+            : result.invite.sendJobId ? 'waiting_in_pending_sends' : `not_queued:${result.invite.blockedReason ?? 'unknown'}`,
+          message: `Booked for ${label}. Tell the caller the time is held and a calendar invite will follow by email.`,
+        },
+      });
+    } catch (err) {
+      if (err instanceof DoNotContactError) {
+        return res.status(409).json({
+          result: { success: false, booked: false, message: 'That contact has opted out, so I cannot book or send an invite. Offer to take a message for a human to review.' },
+        });
+      }
+      if (err instanceof SlotUnavailableError) {
+        return res.status(409).json({
+          result: { success: false, booked: false, message: 'That time is no longer available. Do not say it is booked; check availability again and offer another slot.' },
+        });
+      }
+      if (err instanceof CalendarNotConnectedError) {
+        return res.status(503).json({
+          result: { success: false, booked: false, message: 'The live calendar is not connected right now, so I cannot book that. Offer to take a message instead.' },
+        });
+      }
+      console.error('[Telnyx Assistant] book-appointment error:', err instanceof Error ? err.message : String(err));
+      return res.status(503).json({
+        result: { success: false, booked: false, message: 'Booking failed just now. Do not say the appointment is booked; offer to take a message.' },
+      });
     }
   });
 

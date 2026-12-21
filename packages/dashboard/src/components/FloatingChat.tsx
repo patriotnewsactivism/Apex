@@ -41,9 +41,10 @@ export function FloatingChat({
   onCopilotSignIn,
 }: FloatingChatProps) {
   const isMobile = useIsMobile();
-  // Desktop starts open; mobile starts minimized so it doesn't cover
-  // content on arrival (the Chat nav item or the FAB expands it).
-  const [open, setOpen] = useState(!isMobile);
+  // Starts minimized everywhere: the open panel is 420px wide and covered
+  // the right side of every page (export buttons, table columns) on arrival.
+  // The Chat nav item or the FAB expands it; voice keeps running minimized.
+  const [open, setOpen] = useState(false);
   const [voiceStatus, setVoiceStatus] = useState<LiveVoiceStatus>('idle');
   const shellRef = useRef<HTMLDivElement>(null);
   // Position once dragged: {left, top} in px. null = default docked corner.
