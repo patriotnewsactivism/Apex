@@ -61,7 +61,16 @@ function sourceChecks(): void {
       /openOutboundSendJob|startCartesiaSalesCall|dialBridgeLeg|assertSendAllowed\(/.test(src) || file.endsWith('campaign-engine.ts'),
       `${file} routes through the send safeguard`,
     );
-    assert.ok(src.includes('assertContactSendable'), `${file} checks do-not-contact`);
+    if (file.endsWith('/sales-floor.ts')) {
+      // The practice route calls only the operator's saved rehearsal number.
+      assert.ok(src.includes('const rehearsalPhone = policy.rehearsalPhone;'));
+      const destinations = [...src.matchAll(/startCartesiaSalesCall\(\{\s*toNumber:\s*([^,]+),/g)];
+      assert.deepEqual(destinations.map((match) => match[1]), ['rehearsalPhone']);
+      const transport = read('packages/core/src/cartesia-sales-client.ts');
+      assert.ok(transport.includes("await assertSendAllowed(sendJobId, toNumber, 'phone')"));
+    } else {
+      assert.ok(src.includes('assertContactSendable'), `${file} checks do-not-contact`);
+    }
     assert.ok(src.includes(recorder), `${file} writes the send and timeline together`);
   }
   assert.ok(read('packages/api-server/src/routes/sales-ops.ts').includes('commitCallOutcome'), 'audit-call writes a timeline row');
