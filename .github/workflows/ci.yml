@@ -87,6 +87,7 @@ jobs:
           pnpm --filter @workspace/api-server exec tsx "$GITHUB_WORKSPACE/scripts/verify-sales-ops-call-cost-regex.ts"
           pnpm --filter @workspace/api-server exec tsx "$GITHUB_WORKSPACE/scripts/verify-sales-ops-sms.ts"
           pnpm --filter @workspace/api-server exec tsx "$GITHUB_WORKSPACE/scripts/verify-call-bridge.ts"
+          pnpm --filter @workspace/api-server exec vitest run src/__tests__/marcus-rehearsal.test.ts src/__tests__/marcus-rehearsal-route.test.ts
           pnpm --filter @workspace/api-server exec tsx "$GITHUB_WORKSPACE/scripts/verify-telnyx-front-desk.ts"
           pnpm --filter @workspace/core exec tsx "$GITHUB_WORKSPACE/scripts/verify-budget-pause.ts"
           pnpm --filter @workspace/core exec tsx "$GITHUB_WORKSPACE/scripts/verify-chat-capacity-handling.ts"
