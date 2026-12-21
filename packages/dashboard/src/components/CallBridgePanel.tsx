@@ -756,6 +756,12 @@ function DialerStartForm({ onStarted }: { onStarted: (id: string) => void }) {
   const [targetNumber, setTargetNumber] = useState('');
   const [topic, setTopic] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [rehearsalStatus, setRehearsalStatus] = useState('');
+  const rehearsal = useMutation({
+    mutationFn: () => api.callBridge.marcusRehearsal(),
+    onSuccess: () => setRehearsalStatus('Call requested. Answer your saved operator phone.'),
+    onError: (err: unknown) => setRehearsalStatus(err instanceof Error ? err.message : 'The rehearsal could not be started.'),
+  });
   const participants = useQuery({
     queryKey: ['call-bridge', 'dialer-participants'],
     queryFn: () => api.callBridge.dialerParticipants(),
@@ -785,6 +791,13 @@ function DialerStartForm({ onStarted }: { onStarted: (id: string) => void }) {
   return (
     <div className="glass-card" style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 12 }}>
       <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--color-apex-text)' }}>APEX AI Dialer — AI-takeover call</div>
+      <div>
+        <button className="btn-primary" disabled={rehearsal.isPending || rehearsalStatus.startsWith('Call requested') || rehearsalStatus.startsWith('Call status is unknown')} onClick={() => { setRehearsalStatus(''); rehearsal.mutate(); }}>
+          {rehearsal.isPending ? 'Calling…' : 'Rehearse the supporter script with Marcus'}
+        </button>
+        <div style={{ fontSize: 11.5, color: 'var(--color-apex-muted)', marginTop: 6 }}>Calls your saved operator number with Marcus’s voice. The call is recorded.</div>
+        {rehearsalStatus && <div role="status">{rehearsalStatus}</div>}
+      </div>
       <div style={{ fontSize: 11.5, color: 'var(--color-apex-muted)', lineHeight: 1.5 }}>
         The AI you pick calls you first from 0065, tells you it is on the line and staying quiet, and asks if you are ready. It dials the
         target only after you say go (or tap Go). Recording is on.

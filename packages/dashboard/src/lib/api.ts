@@ -2233,6 +2233,7 @@ export const api = {
       apiFetch<{ participants: Array<{ id: string; displayName: string; voice: string }>; callerId: string }>(
         '/call-bridge/dialer/participants',
       ),
+    marcusRehearsal: () => apiFetch<{ status: string; callId: string | null }>('/call-bridge/dialer/marcus-rehearsal', { method: 'POST' }),
     /** APEX AI Dialer: the selected AI calls the operator first from 0065 and waits for his go. */
     dialerStart: (body: { operatorNumber?: string; targetNumber: string; participant: string; tone?: 'compassionate' | 'professional'; topic?: string }) =>
       apiFetch<{ id: string; status: string; participant?: string; error?: string }>('/call-bridge/dialer/start', {

@@ -1,5 +1,11 @@
 # APEX AI Dialer — AI-takeover phone calls
 
+## Marcus supporter rehearsal
+
+The Calls panel also offers a separate one-person rehearsal: it calls the saved operator number through the dedicated Marcus supporter assistant, not the muted three-party bridge. The route requires a live operator session, checks suppression and the existing outbound send safeguard, and verifies the assistant's exact prompt hash, cloned voice, empty greeting and recording setting before dialing. It uses the APEX outbound caller ID and records the call. A request accepted by Telnyx is not proof the call was answered or that the assistant followed the script. If the provider response is ambiguous, check Telnyx call records before retrying.
+
+The rehearsal assistant follows the published supporter script's opening and its warnings about unverified VIP benefits. Its 1.5-second silence behavior and the conversation still require live testing. This rehearsal has no SMS or link-sending tool, so it must not claim that it sent a link. It does not change Marcus's inbound phone-number assignment.
+
 Spec: Matthew (by voice), Dec 9, 2026. Matthew said "Build it now" in chat at 4:06 PM CT.
 
 ## Spec (as captured)

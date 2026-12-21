@@ -4,6 +4,8 @@ import { db, callBridgeSessions, integrationSettings } from '@workspace/db';
 import { SendBlockedError, assertContactSendable, commitSendRecord } from '@workspace/core';
 import { and, desc, eq } from 'drizzle-orm';
 import { normalizeE164 } from './sales-ops.js';
+import { MARCUS_REHEARSAL_ASSISTANT, MARCUS_REHEARSAL_TEXML_APP, marcusRehearsalRequest, verifyMarcusRehearsalAssistant } from '../marcus-rehearsal.js';
+import { operatorDashboardSessionValid } from '../operator-session.js';
 import {
   APEX_DIALER_CALLER_ID,
   APEX_DIALER_MODE,
@@ -1240,6 +1242,81 @@ async function dialerOnOperatorAnswered(session: typeof callBridgeSessions.$infe
 
 export function createCallBridgeRouter(): Router {
   const router = Router();
+
+  // A direct, one-person rehearsal. Unlike the three-leg dialer this does not
+  // dial a target or mutate an assistant shared with inbound calls.
+  router.post('/dialer/marcus-rehearsal', async (req, res) => {
+    let jobId: string | null = null;
+    let recipientId: string | null = null;
+    let accepted = false;
+    try {
+      if (!await operatorDashboardSessionValid(req.header('x-apex-operator-session'))) {
+        res.status(403).json({ error: 'A signed-in operator session is required.' });
+        return;
+      }
+      const destination = normalizeE164((await readDialSettings()).defaultOperatorNumber);
+      const from = configuredApexOutboundNumber();
+      const key = process.env.TELNYX_API_KEY;
+      if (!destination || !from || !key) {
+        res.status(409).json({ error: 'Save your operator phone number and configure the APEX Telnyx connection first.' });
+        return;
+      }
+      await assertContactSendable({ channel: 'phone', destination });
+      // Fail closed on drift: check the live assistant, its voice, silence,
+      // complete instructions and recording before asking Telnyx to dial.
+      const check = await fetch(`https://api.telnyx.com/v2/ai/assistants/${MARCUS_REHEARSAL_ASSISTANT}`, {
+        headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(10000),
+      });
+      const response = await check.json() as { data?: unknown };
+      if (!check.ok || !verifyMarcusRehearsalAssistant(response.data ?? response)) {
+        res.status(409).json({ error: 'The Marcus rehearsal assistant no longer matches the verified voice, script, or recording configuration.' });
+        return;
+      }
+      const { openOutboundSendJob, assertSendAllowed, recordOutboundSendResult } = await import('@workspace/core');
+      const job = await openOutboundSendJob({
+        caller: 'operator-dashboard', operatorDirect: true, createdBy: 'marcus-rehearsal',
+        recipients: [{ channel: 'phone', destination, messageText: 'Marcus supporter-script rehearsal', payload: { kind: 'telnyx_marcus_rehearsal' } }],
+      });
+      jobId = job.jobId;
+      recipientId = (await assertSendAllowed(jobId, destination, 'phone')).id;
+      let dial: Response;
+      try {
+        dial = await fetch(`https://api.telnyx.com/v2/texml/ai_calls/${MARCUS_REHEARSAL_TEXML_APP}`, {
+          method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify(marcusRehearsalRequest(destination, from)), signal: AbortSignal.timeout(15000),
+        });
+      } catch {
+        // The provider might have accepted the request before the connection
+        // failed. Leave the job unresolved and never automatically dial again.
+        res.status(502).json({ error: 'Call status is unknown. Check Telnyx call records before trying again.' });
+        return;
+      }
+      const result = await dial.json().catch(() => ({})) as { data?: { call_sid?: string }; call_sid?: string };
+      if (!dial.ok) {
+        if (dial.status === 408 || dial.status >= 500) {
+          res.status(502).json({ error: 'Call status is unknown. Check Telnyx call records before trying again.' });
+          return;
+        }
+        await recordOutboundSendResult(jobId, recipientId, 'failed', null);
+        res.status(502).json({ error: `Telnyx rejected the rehearsal call (HTTP ${dial.status}).` });
+        return;
+      }
+      accepted = true;
+      const callId = result.data?.call_sid ?? result.call_sid ?? null;
+      if (!callId) {
+        res.status(502).json({ error: 'Call status is unknown. Check Telnyx call records before trying again.' });
+        return;
+      }
+      await recordOutboundSendResult(jobId, recipientId, 'sent', callId).catch((error) => console.error('[Marcus rehearsal] audit update failed', error));
+      res.status(201).json({ status: 'requested', callId });
+    } catch (error) {
+      if (!accepted && jobId && recipientId) {
+        const { recordOutboundSendResult } = await import('@workspace/core');
+        await recordOutboundSendResult(jobId, recipientId, 'failed', null).catch(() => undefined);
+      }
+      res.status(409).json({ error: error instanceof Error ? error.message : 'Rehearsal call could not be started. Check the call log before retrying.' });
+    }
+  });
 
   // ── GET /dial-settings — the operator's own number and saved customer
   //    numbers, so a takeover call needs no typing. ──────────────────────────
