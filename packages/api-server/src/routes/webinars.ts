@@ -787,7 +787,11 @@ export function createPublicWebinarRouter() {
       const draft = catalogDraft(catalog);
       const avatar = resolveWebinarAvatar(draft.hostAvatar, draft.hostName, process.env);
       const vip = isDonVipWebinar(draft);
-      const sourcePersonaId = vip && avatar.hostName === 'Don Matthews' ? process.env.ANAM_PERSONA_ID_DON_MATTHEWS : null;
+      // Marcus Cole (default presenter) streams the saved "Marcus Cole webinar" persona so he
+      // appears as an animated talking avatar; Don VIP keeps its configured Don persona.
+      const sourcePersonaId = vip && avatar.hostName === 'Don Matthews'
+        ? process.env.ANAM_PERSONA_ID_DON_MATTHEWS
+        : (!vip && avatar.preset.id === 'marcus-cole' ? avatar.anamPersonaId ?? null : null);
       if (vip && avatar.hostName === 'Don Matthews' && !sourcePersonaId) {
         // Do not present Don with Marcus's voice or a guessed identity.
         return res.status(503).json({ error: 'Don Matthews persona is not configured for this webinar.' });

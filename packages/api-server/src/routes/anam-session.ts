@@ -17,6 +17,8 @@ export type AnamPersonaOverrides = {
   systemPrompt?: string | null;
   /** Optional per-webinar spoken greeting; the avatar speaks first. */
   initialMessage?: string | null;
+  /** false = the saved persona waits silently (the webinar stage drives speech with talk()). */
+  skipGreeting?: boolean;
 };
 
 export async function createAnamSessionToken(
@@ -55,7 +57,7 @@ export async function createAnamSessionToken(
   if (saved && sourceId) {
     // Anam permits a runtime persona config carrying its source persona ID. Preserve identity settings,
     // but do not expose the saved persona's private tools to public webinar attendees.
-    Object.assign(personaConfig, { type: 'ephemeral', personaId: sourceId, skipGreeting: false,
+    Object.assign(personaConfig, { type: 'ephemeral', personaId: sourceId, skipGreeting: overrides.skipGreeting ?? false,
       ...(saved.avatarModel ? { avatarModel: saved.avatarModel } : {}),
       ...(saved.languageCode ? { languageCode: saved.languageCode } : {}),
       ...(typeof saved.voiceSpeed === 'number' ? { voiceSpeed: saved.voiceSpeed } : {}),

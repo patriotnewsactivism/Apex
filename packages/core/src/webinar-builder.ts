@@ -62,6 +62,10 @@ export interface WebinarAvatarPreset {
   avatarIdEnv?: string;
   /** Env var holding this preset's Anam voice ID (optional). */
   voiceIdEnv?: string;
+  /** Env var holding this preset's saved Anam persona ID (optional). */
+  personaIdEnv?: string;
+  /** Saved Anam persona used when the env var is unset. */
+  defaultPersonaId?: string;
   /** Brand voice of record for the presenter (used by TTS fallbacks). */
   brandVoice?: { provider: 'cartesia' | 'elevenlabs'; voiceId: string; modelId?: string; note: string };
   description: string;
@@ -72,6 +76,13 @@ export const MARCUS_COLE_ELEVENLABS_VOICE_ID = 'vct5dOzOK7dvAdTTdERx';
 /** Marcus Cole's Cartesia voice (Matthew, Dec 15 2026). Webinar TTS uses this, not ElevenLabs. */
 export const MARCUS_COLE_CARTESIA_VOICE_ID = '483cb366-bcaa-407d-a934-6361eca15f44';
 /** Don Matthews's verified Cartesia voice of record (Anam Don Matthews - Green Screen). */
+/**
+ * Anam persona "Marcus Cole webinar" (Matthew, Dec 22 2026): avatar ef49736a… "Marcus Cole"
+ * (cara-4.1-express) with its attached Cartesia voice. Used as the saved source persona so the
+ * webinar shows Marcus as an animated talking avatar. Override with ANAM_PERSONA_ID_MARCUS_WEBINAR;
+ * set it to "off" to disable the saved persona and use ANAM_AVATAR_ID / ANAM_VOICE_ID instead.
+ */
+export const MARCUS_COLE_WEBINAR_PERSONA_ID = '432b475d-5026-4699-a9bc-6869787b76dc';
 export const DON_MATTHEWS_CARTESIA_VOICE_ID = 'fdcfd8ce-093c-4c84-8463-2c201de10066';
 
 export const WEBINAR_AVATAR_PRESETS: readonly WebinarAvatarPreset[] = [
@@ -82,6 +93,8 @@ export const WEBINAR_AVATAR_PRESETS: readonly WebinarAvatarPreset[] = [
     provider: 'anam',
     avatarIdEnv: 'ANAM_AVATAR_ID',
     voiceIdEnv: 'ANAM_VOICE_ID',
+    personaIdEnv: 'ANAM_PERSONA_ID_MARCUS_WEBINAR',
+    defaultPersonaId: MARCUS_COLE_WEBINAR_PERSONA_ID,
     brandVoice: {
       provider: 'cartesia',
       voiceId: MARCUS_COLE_CARTESIA_VOICE_ID,
@@ -118,6 +131,8 @@ export interface ResolvedWebinarAvatar {
   /** Anam avatar ID to stream, or null when not configured. */
   anamAvatarId: string | null;
   anamVoiceId: string | null;
+  /** Saved Anam persona to stream (Marcus Cole webinar persona by default), or null. */
+  anamPersonaId?: string | null;
   configured: boolean;
 }
 
@@ -139,6 +154,7 @@ export function resolveWebinarAvatar(
       hostName: String(hostName ?? '').trim() || preset.hostName,
       anamAvatarId: id,
       anamVoiceId: isDon ? String(env.ANAM_VOICE_ID_DON_MATTHEWS ?? '').trim() || null : null,
+      anamPersonaId: null,
       configured: Boolean(id),
     };
   }
@@ -146,6 +162,8 @@ export function resolveWebinarAvatar(
     ?? WEBINAR_AVATAR_PRESETS.find((p) => p.id === DEFAULT_WEBINAR_AVATAR_ID)!;
   const anamAvatarId = preset.avatarIdEnv ? String(env[preset.avatarIdEnv] ?? '').trim() || null : null;
   const anamVoiceId = preset.voiceIdEnv ? String(env[preset.voiceIdEnv] ?? '').trim() || null : null;
+  const personaEnv = preset.personaIdEnv ? String(env[preset.personaIdEnv] ?? '').trim() : '';
+  const anamPersonaId = personaEnv.toLowerCase() === 'off' ? null : (personaEnv || preset.defaultPersonaId || null);
   const name = String(hostName ?? '').trim();
   return {
     preset,
@@ -153,7 +171,8 @@ export function resolveWebinarAvatar(
     hostName: name && name !== 'Don' ? name : preset.hostName,
     anamAvatarId,
     anamVoiceId,
-    configured: Boolean(anamAvatarId),
+    anamPersonaId,
+    configured: Boolean(anamAvatarId || anamPersonaId),
   };
 }
 
