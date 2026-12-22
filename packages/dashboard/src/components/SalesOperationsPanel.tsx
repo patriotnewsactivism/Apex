@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQueries, useQuery } from '@tanstack/react-query';
 import { api } from '../lib/api.js';
 import { CostAndMonitoring, SingleCallLauncher, AutomationLauncher, UpcomingAppointments } from './SalesOpsPanel.js';
 import { SalesFloor } from './SalesFloor.js';
@@ -84,6 +84,88 @@ function TabStrip({ active, onChange }: { active: SubTab; onChange: (tab: SubTab
   );
 }
 
+/** Chicago calendar date (YYYY-MM-DD) shifted by whole days. Date-only
+ *  bounds are Chicago days on the server and `to` is inclusive of that day,
+ *  so each card asks for exactly its own period. */
+function chicagoDate(offsetDays: number, from?: { year: number; month: number; day: number }): string {
+  const base = from ?? (() => {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'America/Chicago',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(new Date());
+    const read = (type: string) => Number(parts.find((part) => part.type === type)?.value ?? 0);
+    return { year: read('year'), month: read('month'), day: read('day') };
+  })();
+  const shifted = new Date(Date.UTC(base.year, base.month - 1, base.day + offsetDays));
+  return shifted.toISOString().slice(0, 10);
+}
+
+function productionCardRanges(): Array<{ id: string; title: string; granularity: 'day' | 'week' | 'month'; from: string; to: string }> {
+  const today = chicagoDate(0);
+  const [year, month, day] = today.split('-').map(Number);
+  const weekday = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+  const mondayOffset = -((weekday + 6) % 7);
+  const monthStart = { year, month, day: 1 };
+  const nextMonthStart = month === 12 ? { year: year + 1, month: 1, day: 1 } : { year, month: month + 1, day: 1 };
+  return [
+    { id: 'today', title: 'Production today', granularity: 'day', from: today, to: today },
+    { id: 'week', title: 'Production this week', granularity: 'week', from: chicagoDate(mondayOffset), to: chicagoDate(mondayOffset + 6) },
+    { id: 'month', title: 'Production this month', granularity: 'month', from: chicagoDate(0, monthStart), to: chicagoDate(-1, nextMonthStart) },
+  ];
+}
+
+/** Today/week/month call production from call_outcomes (Chicago periods). */
+function ProductionSummaryCards() {
+  const ranges = productionCardRanges();
+  const queries = useQueries({
+    queries: ranges.map((range) => ({
+      queryKey: ['crm-report-production-card', range.id, range.from, range.to],
+      queryFn: () =>
+        api.crm.reporting.production({
+          granularity: range.granularity,
+          groupBy: 'none',
+          from: range.from,
+          to: range.to,
+        }),
+      refetchInterval: 30000,
+    })),
+  });
+  return (
+    <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', minWidth: 0 }}>
+      {ranges.map((range, index) => {
+        const query = queries[index];
+        const totals = query.data?.totals;
+        return (
+          <div
+            key={range.id}
+            className="glass-card"
+            style={{ flex: '1 1 220px', minWidth: 0, padding: 16, display: 'flex', flexDirection: 'column', gap: 6 }}
+          >
+            <div style={{ fontSize: 12, color: 'var(--color-apex-muted)' }}>
+              {range.title} · {range.from === range.to ? range.from : `${range.from} → ${range.to}`}
+            </div>
+            {query.isLoading && <div style={{ fontSize: 13, color: 'var(--color-apex-muted)' }}>Loading…</div>}
+            {query.isError && <div style={{ fontSize: 13, color: 'var(--color-apex-red)' }}>Production unavailable</div>}
+            {totals && (
+              <>
+                <div style={{ fontSize: 22, fontWeight: 700, lineHeight: 1.15 }}>
+                  {totals.calls.toLocaleString('en-US')} calls
+                </div>
+                <div style={{ fontSize: 13, color: 'var(--color-apex-muted)', overflowWrap: 'anywhere' }}>
+                  {totals.contactsReached} reached · {totals.connected} connected · {totals.demos} demos ·{' '}
+                  {totals.callbacks} callbacks
+                </div>
+              </>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 /** Load and compose the single Sales Operations destination: live monitoring
  *  always fetched (the Overview tab needs it, and the header strip could grow
  *  a persistent summary later), sub-tabs for every channel and lever. */
@@ -126,6 +208,7 @@ export function SalesOperationsPanel() {
       )}
       {tab === 'overview' && overview && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <ProductionSummaryCards />
           <UpcomingAppointments />
           <CostAndMonitoring data={overview} />
         </div>

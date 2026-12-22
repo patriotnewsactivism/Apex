@@ -67,6 +67,8 @@ const DRAWER = [
   { id: 'sales-ops', label: 'Revenue Operations' },
   { id: 'territories', label: 'Territories' },
   { id: 'webinars', label: 'Webinar Director' },
+  { id: 'webinar-builder', label: 'Webinar Builder' },
+  { id: 'atlas-crm', label: 'Atlas CRM' },
   { id: 'reporting', label: 'Reporting' },
   { id: 'integrations', label: 'Integrations' },
   { id: 'mission', label: 'Mission Control' },
@@ -99,6 +101,7 @@ const DRAWER = [
 const NAV_ID_TO_LABEL = {
   command: 'Command Center', chat: 'Talk to APEX', newsroom: 'Newsroom', mission: 'Mission Control', approvals: 'Approvals', 'pending-sends': 'Pending sends',
   agents: 'Agent Network', tasks: 'Work Queue', logs: 'Activity Log',
+  'webinar-builder': 'Webinar Builder', 'atlas-crm': 'Atlas CRM',
   'sales-ops': 'Revenue Operations', leads: 'Prospects', contacts: 'Contacts', deals: 'Pipeline', companies: 'Companies', territories: 'Territories', webinars: 'Webinar Director', reporting: 'Reporting', integrations: 'Integrations', suggestions: 'Suggestions',
   multiapp: 'Portfolio', control: 'Control Room', 'verify-scale': 'Verify & Scale', artifacts: 'Artifacts',
   scheduled: 'Calendar / Scheduler', health: 'Health', learning: 'Intelligence',

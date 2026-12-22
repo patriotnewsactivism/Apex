@@ -85,3 +85,7 @@ APEX_DEPLOY_SOURCE_DIR         # optional
 Do not put service-account JSON keys in the repository. Any future reactivation
 requires an explicit operator decision, a reviewed security/deployment plan,
 and live verification after cutover.
+
+## Preserving deployed webinar assets
+
+The Contabo build of `c392d915` included six production videos outside Git. Stage them in `packages/dashboard/public` from the existing production asset source before building a replacement image. From that directory run `sha256sum -c ../../../docs/contabo-webinar-media.sha256`. Verify the same hashes under `/app/packages/dashboard/dist` in the candidate image. Keep the Compose environment free of build metadata overrides so image-pinned provenance reaches the health endpoint.

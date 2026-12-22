@@ -1,4 +1,4 @@
-import { and, eq, gt, gte, lt, or, sql } from 'drizzle-orm';
+import { and, eq, gt, gte, lt, lte, or, sql } from 'drizzle-orm';
 import {
   calendarBookingSettings,
   calendarConnections,
@@ -135,7 +135,7 @@ export class PostgresCalendarRepository implements CalendarRepository {
   async releaseExpired(now: Date): Promise<void> {
     await db.update(calendarSlotHolds).set({ status: 'expired', updatedAt: now }).where(and(
       eq(calendarSlotHolds.status, 'held'),
-      sql`${calendarSlotHolds.expiresAt} <= ${now}`,
+      lte(calendarSlotHolds.expiresAt, now),
     ));
   }
 

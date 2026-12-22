@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import express from 'express';
 import { createServer, type Server } from 'node:http';
-import { createCartesiaSalesRouter, isExplicitOptOut, secretMatches } from './cartesia-sales.js';
+import {
+  createCartesiaSalesRouter, followUpPlanForDisposition, isExplicitOptOut,
+  leadStatusForDisposition, mergeOutcomeFields, nextLeadStatus,
+  normalizeEventPhone, secretMatches,
+} from './cartesia-sales.js';
 import { cartesiaFundraisingToolName, cartesiaSalesToolNames, cartesiaToolSecret, cartesiaWebhookSecret } from '../cartesia-sales-auth.js';
 
 describe('Cartesia sales webhook boundary', () => {
@@ -140,5 +144,102 @@ describe('Cartesia sales webhook boundary', () => {
     });
     expect(response.status).toBe(503);
     expect(await response.json()).toMatchObject({ error: expect.stringContaining('not connected') });
+  });
+});
+
+
+describe('Cartesia CRM loop helpers', () => {
+  it('normalizes provider phones and rejects unusable ones', () => {
+    expect(normalizeEventPhone('8325551234')).toBe('+18325551234');
+    expect(normalizeEventPhone('+1 (832) 555-1234')).toBe('+18325551234');
+    expect(normalizeEventPhone('123')).toBeNull();
+    expect(normalizeEventPhone(undefined)).toBeNull();
+  });
+
+  it('maps dispositions to lead statuses, forward only', () => {
+    expect(leadStatusForDisposition('callback_requested')).toBe('callback_requested');
+    expect(leadStatusForDisposition('qualified')).toBe('qualified');
+    expect(leadStatusForDisposition('appointment_booked')).toBe('appointment_booked');
+    expect(leadStatusForDisposition('voicemail')).toBe('contacted');
+    expect(leadStatusForDisposition('failed_to_dial')).toBeNull();
+    expect(nextLeadStatus('new', 'contacted')).toBe('contacted');
+    expect(nextLeadStatus('qualified', 'contacted')).toBe('qualified');
+    expect(nextLeadStatus('appointment_booked', 'callback_requested')).toBe('appointment_booked');
+    expect(nextLeadStatus('rejected', 'qualified')).toBe('rejected');
+    expect(nextLeadStatus(null, 'qualified')).toBe('qualified');
+  });
+
+  it('plans follow-up tasks only for callback, qualified, and booked', () => {
+    const now = new Date('2026-12-17T12:00:00Z');
+    expect(followUpPlanForDisposition('callback_requested', now)?.dueAt.toISOString())
+      .toBe('2026-12-18T12:00:00.000Z');
+    expect(followUpPlanForDisposition('qualified', now)?.dueAt.toISOString())
+      .toBe('2026-12-19T12:00:00.000Z');
+    const at = new Date('2026-12-20T15:00:00Z');
+    expect(followUpPlanForDisposition('appointment_booked', now, at))
+      .toMatchObject({ kind: 'meeting', dueAt: at });
+    expect(followUpPlanForDisposition('not_interested', now)).toBeNull();
+    expect(followUpPlanForDisposition('no_decision', now)).toBeNull();
+  });
+
+  it('mergeOutcomeFields does not null-clobber earlier tool writes', () => {
+    const appointmentAt = new Date('2026-12-20T15:00:00Z');
+    const merged = mergeOutcomeFields({
+      customerNumber: '+18325551234', customerName: 'Pat Prospect', leadId: 'lead-1',
+      disposition: 'appointment_booked', appointmentAt, contactEmail: 'pat@example.com',
+      nextAction: 'Send invite', callKind: 'sales', createdByAgentId: 'apex-sales-cartesia',
+      pledgeAmountUsd: null, vipOfferAccepted: null,
+    }, {
+      phone: '+18325551234', disposition: 'no_decision',
+      callKind: 'sales', agentId: 'apex-sales-cartesia',
+    });
+    expect(merged).toMatchObject({
+      customerName: 'Pat Prospect', leadId: 'lead-1', appointmentAt,
+      contactEmail: 'pat@example.com', nextAction: 'Send invite',
+    });
+    const stated = mergeOutcomeFields(merged, {
+      phone: '+18325551234', disposition: 'callback_requested', notes: 'Call Tuesday',
+      callKind: 'fundraising', agentId: 'apex-marcus-fundraising',
+    });
+    expect(stated.nextAction).toBe('Call Tuesday');
+    expect(stated.callKind).toBe('sales');
+    expect(stated.createdByAgentId).toBe('apex-sales-cartesia');
+  });
+});
+
+describe('slot labels, disposition inference, agent attribution (2026-12-17 fixes)', () => {
+  it('labels a 15:30Z slot as 9:30 AM Central, never 3:30 PM', async () => {
+    const { formatSalesSlotLabel } = await import('./cartesia-sales.js');
+    expect(formatSalesSlotLabel(new Date('2026-12-18T15:30:00Z'), 'America/Chicago'))
+      .toBe('Friday, December 18 at 9:30 AM Central');
+    expect(formatSalesSlotLabel(new Date('2026-12-18T21:30:00Z'), 'America/Chicago'))
+      .toBe('Friday, December 18 at 3:30 PM Central');
+  });
+
+  it('does not map a live conversation mentioning voicemail to voicemail', async () => {
+    const { inferCartesiaLifecycleDisposition } = await import('./cartesia-sales.js');
+    const live = {
+      end_reason: 'client_hangup',
+      summary: 'Dispute over limited admissions; no booking.',
+      transcript: [
+        { role: 'assistant', text: 'Missed calls turn into booked jobs instead of going to voicemail.' },
+        { role: 'user', text: 'I am not claiming slots are filling fast.' },
+        { role: 'assistant', text: 'Understood.' },
+        { role: 'user', text: 'Sell them once they are real.' },
+      ],
+    };
+    expect(inferCartesiaLifecycleDisposition('call_completed', live, 'no_decision')).toBe('no_decision');
+    expect(inferCartesiaLifecycleDisposition('call_completed',
+      { end_reason: 'voicemail', transcript: [] }, null)).toBe('voicemail');
+    expect(inferCartesiaLifecycleDisposition('call_completed',
+      { answering_machine_detection: 'machine detected', transcript: [] }, null)).toBe('voicemail');
+  });
+
+  it('attributes Daniel, Don, and Marcus by Cartesia agent id', async () => {
+    const { agentIdForEvent } = await import('./cartesia-sales.js');
+    expect(agentIdForEvent({ agent_id: 'agent_FX1xUmyETaASKEeJwUx9S2' })).toBe('apex-sales-daniel');
+    expect(agentIdForEvent({ call: { agent_id: 'agent_mUkKnm3VBPTV3QMkxVQqxa' } })).toBe('apex-sales-don');
+    expect(agentIdForEvent({ agent_id: 'agent_9GYCFqMdkQkwdeWnpCiufN' })).toBe('apex-marcus-fundraising');
+    expect(agentIdForEvent({})).toBe('apex-sales-cartesia');
   });
 });

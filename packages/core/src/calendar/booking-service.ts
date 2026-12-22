@@ -5,6 +5,7 @@ import {
   DoNotContactError,
   SlotUnavailableError,
   isCalendarExclusionError,
+  isGoogleCalendarApiDisabled,
 } from './errors.js';
 import type { GoogleCalendarPort, GoogleEventWrite } from './google.js';
 import type { CalendarRepository } from './memory.js';
@@ -167,35 +168,42 @@ export class CalendarBookingService {
       const color = resolveAgentColor(settings, actor);
       const description = withFooter(input.notes ?? null, actor.name);
       const calendarId = settings.bookingCalendarId || 'primary';
-      const created = await this.deps.google.createEvent(eventWrite({
-        calendarId,
-        sendUpdates: 'none',
-        summary: input.title,
-        description,
-        start: input.start,
-        end: input.end,
-        timeZone: settings.timezone,
-        attendees: attendeeList(input.attendeeEmail, input.attendeeName),
-        colorId: color?.googleColorId,
-        privateProps: { apexActor: actor.name },
-      }));
+      let created: Awaited<ReturnType<GoogleCalendarPort['createEvent']>> | null = null;
+      try {
+        created = await this.deps.google.createEvent(eventWrite({
+          calendarId,
+          sendUpdates: 'none',
+          summary: input.title,
+          description,
+          start: input.start,
+          end: input.end,
+          timeZone: settings.timezone,
+          attendees: attendeeList(input.attendeeEmail, input.attendeeName),
+          colorId: color?.googleColorId,
+          privateProps: { apexActor: actor.name },
+        }));
+      } catch (err) {
+        if (!isGoogleCalendarApiDisabled(err)) throw err;
+        console.warn('[calendar] Google Calendar API disabled; booking held on APEX internal calendar, Google sync pending');
+      }
       const meeting: MeetingRecord = {
         id: randomUUID(),
         organizationId: input.organizationId,
         contactId: input.contactId ?? null,
-        provider: 'google',
-        externalEventId: created.id,
+        provider: created ? 'google' : 'apex',
+        externalEventId: created?.id ?? null,
         title: input.title,
         start: input.start,
         end: input.end,
         status: 'scheduled',
-        meetingUrl: created.htmlLink,
+        meetingUrl: created?.htmlLink ?? null,
         metadata: {
           agentId: actor.id,
           agentName: actor.name,
           agentColor: color?.hex ?? null,
           googleColorId: color?.googleColorId ?? null,
           googleCalendarId: calendarId,
+          googleSync: created ? 'synced' : 'pending-api-disabled',
           description,
           attendeeEmail: input.attendeeEmail ?? null,
           attendeeName: input.attendeeName ?? null,
@@ -416,7 +424,12 @@ export class CalendarBookingService {
     }
     if (await this.deps.google.connected()) {
       const calendarId = settings.bookingCalendarId || 'primary';
-      const remote = await this.deps.google.listEvents(calendarId, rangeStart, rangeEnd);
+      let remote: Awaited<ReturnType<GoogleCalendarPort['listEvents']>> = [];
+      try {
+        remote = await this.deps.google.listEvents(calendarId, rangeStart, rangeEnd);
+      } catch (err) {
+        if (!isGoogleCalendarApiDisabled(err)) throw err;
+      }
       for (const event of remote) {
         if (seen.has(event.id)) continue;
         items.push({
@@ -577,7 +590,17 @@ export class CalendarBookingService {
   private async occupancy(organizationId: string, settings: CalendarSettings, rangeStart: Date, rangeEnd: Date, now: Date) {
     await this.deps.repo.releaseExpired(now);
     const busyIds = this.busyCalendars(settings).ids;
-    const busy = await this.deps.google.freeBusy(busyIds, rangeStart, rangeEnd);
+    let busy: Awaited<ReturnType<GoogleCalendarPort['freeBusy']>> = [];
+    try {
+      busy = await this.deps.google.freeBusy(busyIds, rangeStart, rangeEnd);
+    } catch (err) {
+      // Google Calendar API disabled in the OAuth project: the shared APEX
+      // calendar (meetings + holds) remains the source of truth so every
+      // agent can still read availability and book. Google sync resumes
+      // once the API is enabled in the console.
+      if (!isGoogleCalendarApiDisabled(err)) throw err;
+      console.warn('[calendar] Google Calendar API disabled; using APEX internal calendar occupancy');
+    }
     const meetings = (await this.deps.repo.listMeetings(organizationId, rangeStart, rangeEnd))
       .filter((meeting) => ACTIVE.has(meeting.status));
     const holdRows = await this.deps.repo.listActiveHolds(organizationId, rangeStart, rangeEnd, now);

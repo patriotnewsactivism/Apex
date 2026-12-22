@@ -53,9 +53,8 @@ class PersistentStagnationGuard:
     def _task_lock(self, task_id: str):
         path = self._get_task_path(task_id).with_suffix(".lock")
         with path.open("a+b") as handle:
-            if path.stat().st_size == 0:
-                handle.write(b"\0")
-                handle.flush()
+            # Windows permits locking a byte past EOF. Writing that byte before
+            # acquiring the lock races with another process already holding it.
             deadline = time.monotonic() + self.lock_timeout
             while True:
                 handle.seek(0)

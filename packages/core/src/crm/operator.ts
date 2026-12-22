@@ -474,8 +474,10 @@ export async function logManualCall(input: {
 export const TASK_PRIORITIES = ['low', 'normal', 'high'] as const;
 export type TaskPriority = (typeof TASK_PRIORITIES)[number];
 
-/** Keep contact.next_follow_up_at in step with the earliest open task. */
-async function syncNextFollowUp(executor: CrmDb, contactId: string | null): Promise<void> {
+/** Keep contact.next_follow_up_at in step with the earliest open task.
+ *  Exported for the Cartesia sales call paths, which write their own
+ *  deduped follow-up tasks and must keep the same invariant. */
+export async function syncNextFollowUp(executor: CrmDb, contactId: string | null): Promise<void> {
   if (!contactId) return;
   const [next] = await executor
     .select({ dueAt: crmTasks.dueAt })

@@ -77,9 +77,12 @@ export function CalendarNavigationBridge() {
         display: 'flex',
         alignItems: 'center',
         gap: 7,
-        minHeight: 42,
-        padding: '8px 11px',
-        borderRadius: 7,
+        width: 44,
+        height: 44,
+        minHeight: 44,
+        justifyContent: 'center',
+        padding: 0,
+        borderRadius: '50%',
         border: '1px solid var(--color-apex-brass)',
         background: 'rgba(8, 9, 11, 0.92)',
         color: 'var(--color-apex-brass-ink)',
@@ -89,8 +92,7 @@ export function CalendarNavigationBridge() {
         boxShadow: '0 8px 24px rgba(0,0,0,0.3)',
       }}
     >
-      <CalendarClock size={16} />
-      Calendar
+      <CalendarClock size={19} />
     </button>
   );
 }
