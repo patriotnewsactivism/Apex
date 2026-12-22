@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Mic, MicOff, Play, Square, Volume2, X } from 'lucide-react';
+import { connectStageAvatar, type StageAvatar } from '../lib/webinarAvatar.js';
 import { api, type LeadRating, type WebinarChatTurn, type WebinarDraft, type WebinarLeadScore, type WebinarLeadSummary } from '../lib/api.js';
 
 // Hands-free webinar stage: the AI presenter runs the whole deck on its own —
@@ -81,9 +82,16 @@ export function WebinarStage({ draft, presenterName, avatarId, imageUrl, session
   const cancelled = useRef(false);
   const typedResolver = useRef<((v: string | null) => void) | null>(null);
   const logEnd = useRef<HTMLDivElement>(null);
+  // Animated talking avatar (Anam). Opt-in per run so a session only starts when Matthew asks for it.
+  const [avatarOn, setAvatarOn] = useState(false);
+  const [avatarLive, setAvatarLive] = useState(false);
+  const avatarRef = useRef<StageAvatar | null>(null);
+  const avatarVideoId = useRef('webinar-stage-avatar-' + Math.random().toString(36).slice(2));
 
   useEffect(() => { logEnd.current?.scrollIntoView({ block: 'nearest' }); }, [turns]);
-  useEffect(() => () => { cancelled.current = true; }, []);
+  useEffect(() => () => { cancelled.current = true; avatarRef.current?.stop(); avatarRef.current = null; }, []);
+
+  const stopAvatar = () => { avatarRef.current?.stop(); avatarRef.current = null; setAvatarLive(false); };
 
   const pushTurn = (t: WebinarChatTurn) => { turnsRef.current = [...turnsRef.current, t]; setTurns(turnsRef.current); };
 
@@ -91,6 +99,19 @@ export function WebinarStage({ draft, presenterName, avatarId, imageUrl, session
     setCaption({ who: presenterName, text, kind: 'presenter' });
     setSpeaking(true);
     try {
+      const avatar = avatarRef.current;
+      if (avatar) {
+        try {
+          (window.__webinarAudioLog ??= []).push({ t: performance.now(), text });
+          await avatar.speak(text);
+          await sleep(350);
+          return;
+        } catch {
+          // Avatar dropped mid-run: fall back to the still image + cached voice for the rest.
+          avatar.stop(); avatarRef.current = null; setAvatarLive(false);
+          setStatus('Animated avatar stopped; continuing with the still image and voice.');
+        }
+      }
       if (!voiceOn) { await sleep(Math.min(16000, 1500 + text.split(/\s+/).length * 330)); return; }
       const blob = await api.webinars.builderTts(text, avatarId);
       const url = URL.createObjectURL(blob);
@@ -138,7 +159,16 @@ export function WebinarStage({ draft, presenterName, avatarId, imageUrl, session
   const run = useCallback(async () => {
     cancelled.current = false;
     window.__webinarDone = false;
-    setRunning(true); setSummary(null); setLead(null); setTurns([]); turnsRef.current = []; scoreHistory.current = [];
+    setRunning(true);
+    stopAvatar();
+    if (avatarOn) {
+      setStatus('Connecting the animated avatar…');
+      const av = await connectStageAvatar(avatarVideoId.current, avatarId, draft);
+      if (cancelled.current) { av?.stop(); setRunning(false); window.__webinarDone = true; return; }
+      if (av) { avatarRef.current = av; setAvatarLive(true); }
+      else setStatus('Animated avatar unavailable; using the still image and voice.');
+    }
+    setSummary(null); setLead(null); setTurns([]); turnsRef.current = []; scoreHistory.current = [];
     const queues = parseAudienceScript(script);
     const scripted = queues.size > 0;
     const total = draft.slides.length;
@@ -184,7 +214,8 @@ export function WebinarStage({ draft, presenterName, avatarId, imageUrl, session
       setRunning(false);
       window.__webinarDone = true;
     }
-  }, [draft, getAnswer, presenterName, scoreNow, script, sessionId, speak]);
+    stopAvatar();
+  }, [avatarId, avatarOn, draft, getAnswer, presenterName, scoreNow, script, sessionId, speak]);
 
   const block = draft.slides[slideIndex];
   const badge = lead ? lead.rating : 'low';
@@ -229,7 +260,8 @@ export function WebinarStage({ draft, presenterName, avatarId, imageUrl, session
 
         <aside style={{ display: 'grid', gridTemplateRows: 'auto 1fr', gap: 14, minHeight: 0 }}>
           <div style={{ borderRadius: 16, overflow: 'hidden', border: '2px solid ' + (speaking ? '#c9a66b' : 'rgba(255,255,255,0.1)'), background: '#0a0b0e', position: 'relative', aspectRatio: '4 / 3' }}>
-            {imageUrl ? <img data-testid="presenter-image" src={imageUrl} alt={presenterName} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+            <video id={avatarVideoId.current} data-testid="presenter-avatar" autoPlay playsInline style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block', visibility: avatarLive ? 'visible' : 'hidden', position: avatarLive ? 'static' : 'absolute', inset: 0, background: '#050609' }} />
+            {avatarLive ? null : imageUrl ? <img data-testid="presenter-image" src={imageUrl} alt={presenterName} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
               : <div style={{ height: '100%', display: 'grid', placeItems: 'center', fontSize: 64, fontWeight: 800, color: '#c9a66b' }}>{presenterName.split(' ').map((p) => p[0]).join('')}</div>}
             <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, padding: '10px 14px', background: 'linear-gradient(transparent, rgba(0,0,0,0.85))', display: 'flex', alignItems: 'center', gap: 8 }}>
               <strong>{presenterName}</strong><span style={{ fontSize: 11, color: '#c9a66b', border: '1px solid #c9a66b', borderRadius: 99, padding: '1px 7px' }}>AI presenter</span>
@@ -240,6 +272,7 @@ export function WebinarStage({ draft, presenterName, avatarId, imageUrl, session
             {!running && !summary && (
               <div style={{ display: 'grid', gap: 10 }}>
                 <div style={{ fontWeight: 700 }}>Hands-free run</div>
+                <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}><input type="checkbox" data-testid="stage-avatar" checked={avatarOn} onChange={(e) => setAvatarOn(e.target.checked)} /> Animated talking avatar (Anam, Marcus Cole webinar persona)</label>
                 <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}><input type="checkbox" checked={voiceOn} onChange={(e) => setVoiceOn(e.target.checked)} /> Presenter voice (Cartesia, cached per line)</label>
                 <label style={{ display: 'flex', gap: 8, alignItems: 'center', opacity: micSupported() ? 1 : 0.5 }}><input type="checkbox" checked={micOn} disabled={!micSupported()} onChange={(e) => setMicOn(e.target.checked)} /> {micOn ? <Mic size={13} /> : <MicOff size={13} />} Answer by microphone (browser speech-to-text){micSupported() ? '' : ' — not supported in this browser'}</label>
                 <label style={{ fontSize: 11, color: '#9b9da4' }}>Optional simulated audience (for demos): one line per answer as "block|text". Shown on screen labeled SIMULATED AUDIENCE.</label>

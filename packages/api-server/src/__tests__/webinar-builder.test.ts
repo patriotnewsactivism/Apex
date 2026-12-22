@@ -13,6 +13,7 @@ import {
   parseWebinarBuilderReply,
   resolveWebinarAvatar,
   MARCUS_COLE_CARTESIA_VOICE_ID,
+  MARCUS_COLE_WEBINAR_PERSONA_ID,
   BUILDMYBOT_SALES_FACTS,
   isDonVipWebinar,
   scoreLeadInterest,
@@ -324,5 +325,70 @@ describe('lead summary + tts routes', () => {
     expect(a2.headers.get('x-tts-cache')).toBe('hit');
     expect(ttsCalls).toBe(1);
     expect(ttsUrl).toContain('api.cartesia.ai/tts/bytes');
+  });
+});
+
+describe('Marcus Cole webinar persona (animated talking avatar)', () => {
+  it('defaults Marcus to the saved "Marcus Cole webinar" persona, overridable or off by env', () => {
+    expect(MARCUS_COLE_WEBINAR_PERSONA_ID).toBe('432b475d-5026-4699-a9bc-6869787b76dc');
+    expect(resolveWebinarAvatar('', '', {}).anamPersonaId).toBe(MARCUS_COLE_WEBINAR_PERSONA_ID);
+    expect(resolveWebinarAvatar('marcus-cole', '', {}).configured).toBe(true);
+    expect(resolveWebinarAvatar('marcus-cole', '', { ANAM_PERSONA_ID_MARCUS_WEBINAR: 'other-persona' }).anamPersonaId).toBe('other-persona');
+    expect(resolveWebinarAvatar('marcus-cole', '', { ANAM_PERSONA_ID_MARCUS_WEBINAR: 'off' }).anamPersonaId).toBeNull();
+    expect(resolveWebinarAvatar('don-matthews', '', {}).anamPersonaId ?? null).toBeNull();
+    expect(resolveWebinarAvatar('anam:xyz', '', {}).anamPersonaId ?? null).toBeNull();
+  });
+
+  it('skipGreeting override lets the stage drive speech', async () => {
+    let sent: { personaConfig: Record<string, unknown> } | null = null;
+    const fake = (async (u: string | URL | Request, init?: RequestInit) => {
+      if (String(u).includes('/v1/personas/')) return new Response(JSON.stringify({ id: MARCUS_COLE_WEBINAR_PERSONA_ID, name: 'Marcus Cole webinar',
+        avatar: { id: 'ef49736a' }, voice: { id: '22229e1c' }, llmId: 'llm', avatarModel: 'cara-4.1-express' }));
+      sent = JSON.parse(String(init?.body));
+      return new Response(JSON.stringify({ sessionToken: 'tok' }));
+    }) as typeof fetch;
+    await createAnamSessionToken({ ANAM_API_KEY: 'k' }, fake, { sourcePersonaId: MARCUS_COLE_WEBINAR_PERSONA_ID, skipGreeting: true });
+    expect(sent!.personaConfig).toMatchObject({ personaId: MARCUS_COLE_WEBINAR_PERSONA_ID, avatarId: 'ef49736a', voiceId: '22229e1c', skipGreeting: true });
+  });
+
+  async function serve(env: Record<string, string | undefined>, request: typeof fetch) {
+    const app = express();
+    app.use(express.json());
+    app.use('/b', createWebinarBuilderRouter(async () => ({ content: 'x' }), env, { request }));
+    const srv = app.listen(0);
+    await new Promise((r) => srv.once('listening', r));
+    const port = (srv.address() as AddressInfo).port;
+    return { srv, post: (body: unknown) => fetch('http://127.0.0.1:' + port + '/b/avatar-session', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }) };
+  }
+
+  it('stage avatar-session mints a token from the Marcus webinar persona without tools', async () => {
+    const seen: string[] = [];
+    let sent: { personaConfig: Record<string, unknown> } | null = null;
+    const fake = (async (u: string | URL | Request, init?: RequestInit) => {
+      seen.push(String(u));
+      if (String(u).includes('/v1/personas/')) return new Response(JSON.stringify({ id: MARCUS_COLE_WEBINAR_PERSONA_ID, name: 'Marcus Cole webinar',
+        avatar: { id: 'ef49736a' }, voice: { id: '22229e1c' }, llmId: 'llm', avatarModel: 'cara-4.1-express', toolIds: ['private'] }));
+      sent = JSON.parse(String(init?.body));
+      return new Response(JSON.stringify({ sessionToken: 'stage-tok' }));
+    }) as typeof fetch;
+    const { srv, post } = await serve({ ANAM_API_KEY: 'k', ANAM_AVATAR_ID: 'env-avatar' }, fake);
+    try {
+      const res = await post({ avatar: 'marcus-cole' });
+      expect(await res.json()).toMatchObject({ available: true, sessionToken: 'stage-tok', personaId: MARCUS_COLE_WEBINAR_PERSONA_ID });
+      expect(seen[0]).toContain('/v1/personas/' + MARCUS_COLE_WEBINAR_PERSONA_ID);
+      expect(sent!.personaConfig).toMatchObject({ personaId: MARCUS_COLE_WEBINAR_PERSONA_ID, avatarId: 'ef49736a', skipGreeting: true });
+      expect(sent!.personaConfig).not.toHaveProperty('toolIds');
+    } finally { srv.close(); }
+  });
+
+  it('stage avatar-session falls back cleanly when Anam is not configured or fails', async () => {
+    let calls = 0;
+    const failing = (async () => { calls += 1; return new Response('nope', { status: 500 }); }) as typeof fetch;
+    const a = await serve({}, failing);
+    try { expect(await (await a.post({ avatar: 'marcus-cole' })).json()).toMatchObject({ available: false }); expect(calls).toBe(0); } finally { a.srv.close(); }
+    const b = await serve({ ANAM_API_KEY: 'k' }, failing);
+    try { expect(await (await b.post({ avatar: 'marcus-cole' })).json()).toMatchObject({ available: false }); } finally { b.srv.close(); }
+    const c = await serve({ ANAM_API_KEY: 'k', AVATAR_PROVIDER: 'tavus' }, failing);
+    try { expect(await (await c.post({ avatar: 'marcus-cole' })).json()).toMatchObject({ available: false }); } finally { c.srv.close(); }
   });
 });

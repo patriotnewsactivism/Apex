@@ -7,10 +7,12 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Router } from 'express';
+import { createAnamSessionToken, webinarAvatarProvider } from './anam-session.js';
 import { z } from 'zod';
 import {
   applyWebinarBuilderOps,
   buildWebinarBuilderSystemPrompt,
+  buildWebinarPresenterSystemPrompt,
   buildWebinarPresenterMessages,
   cleanPresenterSpeech,
   normalizeWebinarDraft,
@@ -235,6 +237,42 @@ export function createWebinarBuilderRouter(
   // (the voice his Anam avatar uses) at natural pitch/speed: no speed, pitch,
   // tempo or stretch processing. Each distinct line is synthesized once and
   // served from the disk cache afterwards.
+  // Animated talking avatar for the hands-free stage. Marcus Cole streams the saved
+  // "Marcus Cole webinar" persona (432b475d-...) by default. Minting a token does not
+  // start a paid stream; the browser starts streaming only when the run starts.
+  // Any failure returns available:false so the stage falls back to the still image + TTS.
+  router.post('/avatar-session', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const body = (req.body ?? {}) as { avatar?: unknown; draft?: unknown };
+    const avatarId = typeof body.avatar === 'string' ? body.avatar : null;
+    if (webinarAvatarProvider(env) !== 'anam') return res.json({ available: false, reason: 'Anam host is not enabled.' });
+    if (!env.ANAM_API_KEY) return res.json({ available: false, reason: 'ANAM_API_KEY is not configured.' });
+    const avatar = resolveWebinarAvatar(avatarId, null, env);
+    const sourcePersonaId = avatar.preset.id === 'marcus-cole' && !/^anam:/i.test(String(avatarId ?? '')) ? avatar.anamPersonaId ?? null : null;
+    if (!sourcePersonaId && !avatar.anamAvatarId) return res.json({ available: false, reason: 'No Anam avatar configured for this presenter.' });
+    let systemPrompt: string | null = null;
+    try {
+      if (body.draft && typeof body.draft === 'object') {
+        const draft = normalizeWebinarDraft(body.draft as Partial<WebinarDraft>);
+        if (draft.slides.length > 0) systemPrompt = buildWebinarPresenterSystemPrompt(draft, avatar.hostName, 'live');
+      }
+    } catch { systemPrompt = null; }
+    try {
+      const sessionToken = await createAnamSessionToken(env, request, {
+        avatarId: avatar.anamAvatarId,
+        voiceId: avatar.anamVoiceId,
+        sourcePersonaId,
+        personaName: avatar.hostName,
+        systemPrompt,
+        skipGreeting: true,
+      });
+      return res.json({ available: true, sessionToken, personaId: sourcePersonaId, presenterName: avatar.hostName });
+    } catch (error) {
+      console.warn('[webinar] stage avatar session failed:', error instanceof Error ? error.message : String(error));
+      return res.json({ available: false, reason: 'Video avatar unavailable; using the still image and voice.' });
+    }
+  });
+
   router.post('/tts', async (req, res) => {
     const parsed = ttsSchema.safeParse(req.body ?? {});
     if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
