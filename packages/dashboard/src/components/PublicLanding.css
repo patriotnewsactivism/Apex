@@ -56,18 +56,18 @@
 .pl-brand-mark::after { content: ''; position: absolute; inset: 2px; background: var(--pl-brass); }
 .pl-brand-name { font-weight: 600; letter-spacing: 0.32em; font-size: 13px; }
 .pl-nav-links { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; }
-.pl-nav-links button {
-  position: relative; background: none; border: 0; color: var(--pl-muted);
+.pl-nav-links :is(a, button) {
+  position: relative; display: inline-block; text-decoration: none; cursor: pointer; background: none; border: 0; color: var(--pl-muted);
   padding: 10px 12px; font-size: 13px; letter-spacing: 0.02em;
   transition: color 0.18s ease;
 }
-.pl-nav-links button:hover { color: var(--pl-ink); }
-.pl-nav-links button:not(.pl-nav-apply):not(.pl-nav-operator)::after {
+.pl-nav-links :is(a, button):hover { color: var(--pl-ink); }
+.pl-nav-links :is(a, button):not(.pl-nav-apply):not(.pl-nav-operator)::after {
   content: ''; position: absolute; left: 12px; right: 12px; bottom: 5px; height: 1px;
   background: var(--pl-brass); transform: scaleX(0); transform-origin: left;
   transition: transform 0.22s ease;
 }
-.pl-nav-links button:not(.pl-nav-apply):not(.pl-nav-operator):hover::after { transform: scaleX(1); }
+.pl-nav-links :is(a, button):not(.pl-nav-apply):not(.pl-nav-operator):hover::after { transform: scaleX(1); }
 .pl-nav-apply {
   background: var(--pl-ink) !important; color: #08090b !important;
   border-radius: 4px; font-weight: 600; padding: 10px 16px !important;
@@ -300,7 +300,7 @@
   .pl-plans > .pl-plan + .pl-plan { border-left: 1px solid var(--pl-line); padding-left: 28px; margin-top: 0; }
   .pl-pilot-card { grid-template-columns: 1fr; gap: 34px; padding: 30px 24px 28px; }
   .pl-section { padding-top: 58px; padding-bottom: 58px; }
-  .pl-nav-links button:not(.pl-nav-operator) { display: none; }
+  .pl-nav-links :is(a, button):not(.pl-nav-operator) { display: none; }
   .pl-footer { padding-bottom: 108px; }
   .pl-sticky-cta {
     display: block; position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
