@@ -222,7 +222,10 @@ export function inferCartesiaLifecycleDisposition(
     call.error_message,
     call.telephony_status,
     call.answering_machine_detection,
-  ].filter((value) => typeof value === 'string').join(' ').toLowerCase();
+  ].filter((value) => typeof value === 'string').join(' ').toLowerCase()
+    // Providers send snake_case/kebab-case reasons ("answering_machine_detected");
+    // compare on words so the patterns below match them.
+    .replace(/[_-]+/g, ' ');
 
   // A real two-way conversation can never be voicemail/no-answer, whatever a
   // provider flag says short of explicit machine detection.
@@ -234,7 +237,7 @@ export function inferCartesiaLifecycleDisposition(
     : typeof call.duration_seconds === 'number' ? call.duration_seconds : 0;
   const liveConversation = userTurns >= 2 || durationSec >= 60;
   if (liveConversation && !/answering machine|machine detected/.test(
-      String(call.answering_machine_detection ?? '').toLowerCase())) {
+      String(call.answering_machine_detection ?? '').toLowerCase().replace(/[_-]+/g, ' '))) {
     return eventType === 'call_failed' ? 'failed_to_dial' : 'no_decision';
   }
 
