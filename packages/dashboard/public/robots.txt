@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /webinar/
+Disallow: /outcomes.html
+
+Sitemap: https://apexwork.org/sitemap.xml
