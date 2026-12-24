@@ -1313,7 +1313,26 @@ export interface BriefingRecordsResponse {
   }>;
 }
 
+export type PilotApplicationStatus = 'new' | 'reviewing' | 'contacted' | 'accepted' | 'declined';
+export interface PilotApplication {
+  id: string;
+  sell: string;
+  reach: string;
+  qualified: string;
+  email: string;
+  status: PilotApplicationStatus | string;
+  created_at: string;
+}
+
 export const api = {
+  pilot: {
+    applications: () => apiFetch<{ applications: PilotApplication[] }>('/pilot/admin/applications'),
+    setStatus: (id: string, status: PilotApplicationStatus) =>
+      apiFetch<{ application: { id: string; status: string } }>(`/pilot/admin/applications/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status }),
+      }),
+  },
   auth: {
     websocketTicket: () => apiFetch<{ ticket: string }>('/auth/websocket-ticket', { method: 'POST' }),
   },

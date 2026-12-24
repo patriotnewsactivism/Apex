@@ -59,5 +59,24 @@ export function createPilotIntakeAdminRouter() {
     return res.json({ applications: Array.from(result as Iterable<Record<string, unknown>>) });
   });
 
+  // Operator triage. Status only: this sends nothing to the applicant.
+  router.patch('/applications/:id', async (req, res) => {
+    const status = String(req.body?.status ?? '');
+    if (!PILOT_APPLICATION_STATUSES.includes(status as PilotApplicationStatus)) {
+      return res.status(400).json({ error: `status must be one of ${PILOT_APPLICATION_STATUSES.join(', ')}` });
+    }
+    const result = await db.execute(sql`
+      UPDATE pilot_applications SET status = ${status}, updated_at = now()
+      WHERE id = ${String(req.params.id)}
+      RETURNING id, status
+    `);
+    const rows = Array.from(result as Iterable<{ id: string; status: string }>);
+    if (rows.length === 0) return res.status(404).json({ error: 'Application not found' });
+    return res.json({ application: rows[0] });
+  });
+
   return router;
 }
+
+export const PILOT_APPLICATION_STATUSES = ['new', 'reviewing', 'contacted', 'accepted', 'declined'] as const;
+export type PilotApplicationStatus = (typeof PILOT_APPLICATION_STATUSES)[number];

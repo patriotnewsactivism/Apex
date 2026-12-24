@@ -65,6 +65,7 @@ const DRAWER = [
   { id: 'newsroom', label: 'Newsroom' },
   { id: 'pending-sends', label: 'Pending sends' },
   { id: 'sales-ops', label: 'Revenue Operations' },
+  { id: 'pilot-applications', label: 'Pilot applications' },
   { id: 'territories', label: 'Territories' },
   { id: 'webinars', label: 'Webinar Director' },
   { id: 'webinar-builder', label: 'Webinar Builder' },
@@ -102,7 +103,7 @@ const NAV_ID_TO_LABEL = {
   command: 'Command Center', chat: 'Talk to APEX', newsroom: 'Newsroom', mission: 'Mission Control', approvals: 'Approvals', 'pending-sends': 'Pending sends',
   agents: 'Agent Network', tasks: 'Work Queue', logs: 'Activity Log',
   'webinar-builder': 'Webinar Builder', 'atlas-crm': 'Atlas CRM',
-  'sales-ops': 'Revenue Operations', leads: 'Prospects', contacts: 'Contacts', deals: 'Pipeline', companies: 'Companies', territories: 'Territories', webinars: 'Webinar Director', reporting: 'Reporting', integrations: 'Integrations', suggestions: 'Suggestions',
+  'sales-ops': 'Revenue Operations', 'pilot-applications': 'Pilot applications', leads: 'Prospects', contacts: 'Contacts', deals: 'Pipeline', companies: 'Companies', territories: 'Territories', webinars: 'Webinar Director', reporting: 'Reporting', integrations: 'Integrations', suggestions: 'Suggestions',
   multiapp: 'Portfolio', control: 'Control Room', 'verify-scale': 'Verify & Scale', artifacts: 'Artifacts',
   scheduled: 'Calendar / Scheduler', health: 'Health', learning: 'Intelligence',
   pipeline: 'CI/CD', spend: 'Spend / Burn', settings: 'Settings',
@@ -305,6 +306,7 @@ for (const width of WIDTHS) {
       lifecycleStage:'lead',lifecycleStageChangedAt:new Date().toISOString(),lifecycleStageChangedBy:'Matthew',
       nextFollowUpAt:new Date().toISOString(),nextFollowUpChicago:'Oct 11, 2026, 9:00 AM',
     }]});
+    if(u.includes('/pilot/admin/applications')) return j({applications:[{id:'pilot-1',sell:NASTY[1],reach:'Property managers across Dallas–Fort Worth, Houston, Austin and San Antonio with portfolios over 40 buildings',qualified:NASTY[0],email:'very.long.applicant.address.for.mobile.wrap@example-business-domain.com',status:'new',created_at:new Date().toISOString()}]});
     return j([]); });
 
   await page.goto(`http://127.0.0.1:${PORT}/`,{waitUntil:'domcontentloaded'}).catch(()=>{});
