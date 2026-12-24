@@ -13,11 +13,11 @@ import {
 import './PublicLanding.css';
 
 /**
- * Manual Phase 1 redesign (apexwork.org) — PR-ready, NOT published live.
- * CONFIRM TERMS before deploy: the "$1,750 one time, credited toward your
- * first full month" pilot line and the published plan feature limits are
- * unconfirmed (Manual Phase 1 / open items). Copy is kept as directed;
- * do not ship until Matthew confirms pilot terms and plan limits.
+ * apexwork.org public landing.
+ * Pilot terms ($1,750 one time, credited toward the first full month) and the
+ * plan prices were confirmed by the operator on 2026-12-23, including Growth
+ * at up to 5,000 researched prospects a month. Change them only with a new
+ * operator decision.
  * No measured performance is shown: there is no sourced metric with a
  * time window and definition to publish here, so evidence is a labeled
  * anonymized sample only.
@@ -68,7 +68,7 @@ const PLANS = [
     price: '$4,500',
     per: 'per month',
     blurb: 'Ongoing managed pipeline for one market.',
-    features: ['Account research and qualification', 'Approved outreach and follow-up', 'Meeting handoff and reporting'],
+    features: ['Up to 5,000 researched prospects a month', 'Account research and qualification', 'Approved outreach and follow-up', 'Meeting handoff and reporting'],
   },
   {
     name: 'Scale',
