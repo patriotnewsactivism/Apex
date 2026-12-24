@@ -41,6 +41,7 @@ import { WebinarBuilder } from './components/WebinarBuilder.js';
 import { WebinarRoom } from './components/WebinarRoom.js';
 import { VerifyScalePanel } from './components/VerifyScalePanel.js';
 import { PendingSendsPanel } from './components/PendingSendsPanel.js';
+import { PilotApplicationsPanel } from './components/PilotApplicationsPanel.js';
 import { NewsroomPanel } from './components/NewsroomPanel.js';
 import {
   Target,
@@ -75,6 +76,7 @@ import {
   BarChart3,
   Plug,
   Newspaper,
+  Inbox,
 } from 'lucide-react';
 import { useIsMobile } from './hooks/useIsMobile.js';
 import {
@@ -334,6 +336,7 @@ function Sidebar({
       label: 'Revenue',
       items: [
         { id: 'sales-ops', label: 'Revenue Operations', icon: <Rocket size={16} /> },
+        { id: 'pilot-applications', label: 'Pilot applications', icon: <Inbox size={16} /> },
         { id: 'leads', label: 'Prospects', icon: <Search size={16} /> },
         { id: 'webinars', label: 'Webinar Director', icon: <Presentation size={16} /> },
         { id: 'webinar-builder', label: 'Webinar Builder', icon: <Sparkles size={16} /> },
@@ -969,6 +972,7 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
     ),
     approvals: <ApprovalQueue />,
     'pending-sends': <PendingSendsPanel />,
+    'pilot-applications': <PilotApplicationsPanel />,
     'verify-scale': <VerifyScalePanel />,
     health: <HealthPanel />,
     learning: <LearningPanel />,
@@ -1004,6 +1008,7 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
     logs: { title: 'Log Stream', kicker: 'Workforce' },
     approvals: { title: 'Approval Queue', kicker: 'Command' },
     'pending-sends': { title: 'Pending sends', kicker: 'Command' },
+    'pilot-applications': { title: 'Pilot applications', kicker: 'Revenue' },
     'verify-scale': { title: 'Verify & Scale', kicker: 'Growth control' },
     health: { title: 'System Health', kicker: 'Systems' },
     learning: { title: 'Intelligence', kicker: 'Systems' },
