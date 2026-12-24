@@ -1,9 +1,14 @@
 // ─── Guard: retired hosting paths must never read as current instructions ────
 //
-// APEX production is the Railway service `apex-backend` behind
-// https://apex.donmatthews.live, built from the repository Dockerfile
-// (railway.toml). AWS Lightsail/CodeBuild are retired APEX hosting paths
-// (AGENTS.md → "Current production runtime", docs/ARCHITECTURE_DECISIONS.md).
+// APEX production runs in Docker Compose on a Contabo VPS behind
+// https://apex.donmatthews.live (README.md, AGENTS.md, PRODUCTION_OPERATIONS.md).
+// AWS Lightsail/CodeBuild are retired APEX hosting paths, and Railway and
+// Cloud Run are historical.
+//
+// CONTABO REPLACED RAILWAY AS THE DECLARED CURRENT HOST ON 2026-12-23, after
+// #443 corrected the docs on 2026-12-17. The guard still demanded a line naming
+// Railway as production, so it failed CI for telling the truth — the exact
+// failure described in the 2026-09-15 note below.
 //
 // RAILWAY WAS REMOVED FROM THIS LIST ON 2026-09-15, and the reason matters more
 // than the edit. Cloud Run stopped serving when billing was disabled on project
@@ -62,8 +67,10 @@ const RETIREMENT_MARKER =
 const CURRENT_HOST_DECLARATIONS = [
   'AGENTS.md',
   'README.md',
-  'docs/HOSTING_MIGRATION.md',
 ];
+
+/** The current production host the declarations above must name. */
+const CURRENT_HOST = /\bcontabo\b/i;
 
 export function checkRetiredHostingInstructions(): number {
   let failures = 0;
@@ -77,21 +84,21 @@ export function checkRetiredHostingInstructions(): number {
     // a single LINE that ties Railway to serving production, and that line must
     // not be a negation. "Railway is not the current APEX production host" has
     // to fail this check, or the guard passes on the sentence it exists to catch.
-    const namesRailwayAsProduction = fs
+    const namesCurrentHostAsProduction = fs
       .readFileSync(abs, 'utf8')
       .split('\n')
       .some(
         (line) =>
-          /\brailway\b/i.test(line) &&
-          /\b(production|current|live|serves|hosts|runs on)\b/i.test(line) &&
+          CURRENT_HOST.test(line) &&
+          /\b(production|current|live|serves|hosts|runs on|runs in)\b/i.test(line) &&
           !/\b(not|never|no longer|must not|do not|cannot|planned|eventual|future|proposed)\b/i.test(
             line,
           ),
       );
-    if (!namesRailwayAsProduction) {
+    if (!namesCurrentHostAsProduction) {
       failures++;
       console.error(
-        `  ❌ ${rel} does not declare Railway as the current APEX production host`,
+        `  ❌ ${rel} does not declare Contabo as the current APEX production host`,
       );
     }
   }
