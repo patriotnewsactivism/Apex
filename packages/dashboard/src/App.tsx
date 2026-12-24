@@ -312,6 +312,16 @@ function Sidebar({
   const { connected, agentStatuses } = useWebSocket();
   const isMobile = useIsMobile();
 
+  // Desk alert: pilot applications nobody has opened yet. Same query (and
+  // cache) as the Pilot applications panel, so triaging one clears the badge.
+  const pilotApplications = useQuery({
+    queryKey: ['pilot-applications'],
+    queryFn: () => api.pilot.applications(),
+    refetchInterval: 60_000,
+    retry: false,
+  });
+  const pilotNew = (pilotApplications.data?.applications ?? []).filter((row) => row.status === 'new').length;
+
   // Groups mirror real org concerns — not a flat icon dump
   const [showMore, setShowMore] = useState(false);
 
@@ -598,6 +608,27 @@ function Sidebar({
                     >
                       {item.icon}
                       {item.label}
+                      {item.id === 'pilot-applications' && pilotNew > 0 && (
+                        <span
+                          aria-hidden="true"
+                          title={`${pilotNew} new`}
+                          style={{
+                            marginLeft: 'auto',
+                            minWidth: 18,
+                            padding: '1px 6px',
+                            borderRadius: 9,
+                            background: 'var(--color-apex-brass)',
+                            color: 'var(--color-apex-surface)',
+                            fontFamily: 'var(--font-mono)',
+                            fontSize: 10,
+                            fontWeight: 600,
+                            lineHeight: '16px',
+                            textAlign: 'center',
+                          }}
+                        >
+                          {pilotNew > 99 ? '99+' : pilotNew}
+                        </span>
+                      )}
                     </button>
                   );
                 })}
