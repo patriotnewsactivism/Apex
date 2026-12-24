@@ -1,7 +1,0 @@
-listResearchedLeads results:
-- First call with needsContactResearch=true, limit=10: returned empty data
-- Second call with limit=20: returned empty data  
-- Third call with no params: returned empty data
-- Fourth call with limit=50: returned empty data
-
-Conclusion: The researched_leads table appears to be empty or the leads don't match the filter criteria.
