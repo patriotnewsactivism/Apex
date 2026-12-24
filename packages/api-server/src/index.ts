@@ -1,4 +1,5 @@
 import './instrument.js';
+import { isClientRoutePath } from './client-routes.js';
 import * as Sentry from '@sentry/node';
 import { getTurnEconomySnapshot } from '@workspace/core';
 // APEX API Server — force rebuild 2026-07-30 to clear stale Docker cache
@@ -923,6 +924,10 @@ async function main() {
       if (req.path.startsWith('/api') || req.path.startsWith('/ws')) {
         return next();
       }
+      // The app shell still renders for any path, but only real client routes
+      // answer 200. Everything else is a 404 so crawlers and link checkers stop
+      // treating every typo URL as a copy of the homepage.
+      if (!isClientRoutePath(req.path)) res.status(404);
       res.sendFile(join(dashboardDist, 'index.html'));
     });
     console.log('✅ Dashboard static files served from:', dashboardDist);
