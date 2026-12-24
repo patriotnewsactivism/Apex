@@ -5,7 +5,10 @@ import { api, type PilotApplication, type PilotApplicationStatus } from '../lib/
 // Pilot applications from the apexwork.org "Apply for the 30-day pilot" form.
 // The public form only records the application; this panel is where the
 // operator sees and triages it. Changing a status here sends nothing to the
-// applicant: any reply is written and sent by the operator.
+// applicant: any reply is written and sent by the operator. With
+// APEX_PILOT_PAYMENT_LINK set on the server, each application also offers
+// "Copy payment link" (the Stripe link with the applicant's email prefilled),
+// which the operator sends themselves after the fit call.
 
 const STATUSES: PilotApplicationStatus[] = ['new', 'reviewing', 'contacted', 'accepted', 'declined'];
 
@@ -28,6 +31,8 @@ export function PilotApplicationsPanel() {
   const queryClient = useQueryClient();
   const [filter, setFilter] = useState<'open' | 'all'>('open');
   const [error, setError] = useState<string | null>(null);
+  const [copied, setCopied] = useState<string | null>(null);
+  const [shownLink, setShownLink] = useState<string | null>(null);
   const apps = useQuery({
     queryKey: ['pilot-applications'],
     queryFn: () => api.pilot.applications(),
@@ -46,6 +51,20 @@ export function PilotApplicationsPanel() {
       await queryClient.invalidateQueries({ queryKey: ['pilot-applications'] });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not update the application');
+    }
+  }
+
+  async function copyPaymentLink(app: PilotApplication) {
+    if (!app.payment_link) return;
+    setError(null);
+    try {
+      await navigator.clipboard.writeText(app.payment_link);
+      setCopied(app.id);
+      setShownLink(null);
+      window.setTimeout(() => setCopied((current) => (current === app.id ? null : current)), 2500);
+    } catch {
+      // Clipboard can be blocked (http, older browsers): show the link to copy by hand.
+      setShownLink(app.id);
     }
   }
 
@@ -107,6 +126,31 @@ export function PilotApplicationsPanel() {
               ))}
             </select>
           </label>
+          {app.payment_link && app.status !== 'declined' && (
+            <div style={{ display: 'grid', gap: 6, fontSize: 13 }}>
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  onClick={() => void copyPaymentLink(app)}
+                  style={{ background: 'transparent', color: 'inherit', border: '1px solid var(--color-apex-border, #2b303a)', borderRadius: 7, padding: '6px 10px', cursor: 'pointer' }}
+                >
+                  {copied === app.id ? 'Copied' : 'Copy payment link'}
+                </button>
+                <span style={{ color: 'var(--color-apex-muted)' }}>
+                  Stripe link with this email filled in. You send it; nothing goes out from here.
+                </span>
+              </div>
+              {shownLink === app.id && (
+                <input
+                  readOnly
+                  value={app.payment_link}
+                  aria-label={`Payment link for ${app.email}`}
+                  onFocus={(event) => event.currentTarget.select()}
+                  style={{ width: '100%', minWidth: 0, boxSizing: 'border-box' }}
+                />
+              )}
+            </div>
+          )}
         </article>
       ))}
     </div>
