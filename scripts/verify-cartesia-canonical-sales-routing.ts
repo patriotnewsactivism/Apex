@@ -50,7 +50,12 @@ check(
 );
 check(
   'caller ID resolution requires exactly one exact-number match and fails closed otherwise',
-  /normalizeE164\(phone\.number\) === APEX_CARTESIA_CALLER_NUMBER/.test(client) &&
+  // Since the Dec 17 caller-ID failover (#446) the resolver takes the number to
+  // match, defaulting to the approved primary; the exact-match, fail-closed
+  // rule is unchanged, and the backup is only tried after the primary fails.
+  /callerNumber: string = APEX_CARTESIA_CALLER_NUMBER/.test(client) &&
+    /normalizeE164\(phone\.number\) === callerNumber/.test(client) &&
+    /resolveCartesiaOutboundNumberId\(APEX_CARTESIA_CALLER_NUMBER\)/.test(client) &&
     /Approved APEX caller ID/.test(client) &&
     /appears more than once/.test(client),
 );
@@ -58,7 +63,8 @@ check(
 check(
   'Cartesia outbound payload preserves the live account-compatible request-level telephony controls',
   // Comments before the fields must not change this structural assertion.
-  /JSON\.stringify\(\{[\s\S]*?from_number_id:\s*fromNumberId[\s\S]*?ringing_timeout_seconds:[\s\S]*?outbound_calls:/.test(client) &&
+  // attemptFromNumberId: the primary caller ID, or the backup after a failover.
+  /JSON\.stringify\(\{[\s\S]*?from_number_id:\s*attemptFromNumberId[\s\S]*?ringing_timeout_seconds:[\s\S]*?outbound_calls:/.test(client) &&
     /outbound_calls:\s*\[\{[\s\S]{0,180}to_number:\s*toNumber[\s\S]{0,180}dynamic_variables:\s*dynamicVariables/.test(client),
 );
 check(
