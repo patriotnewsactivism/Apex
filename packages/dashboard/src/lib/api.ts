@@ -1322,11 +1322,13 @@ export interface PilotApplication {
   email: string;
   status: PilotApplicationStatus | string;
   created_at: string;
+  /** This applicant's Stripe payment link, when APEX_PILOT_PAYMENT_LINK is set. */
+  payment_link?: string;
 }
 
 export const api = {
   pilot: {
-    applications: () => apiFetch<{ applications: PilotApplication[] }>('/pilot/admin/applications'),
+    applications: () => apiFetch<{ applications: PilotApplication[]; paymentLinkConfigured?: boolean }>('/pilot/admin/applications'),
     setStatus: (id: string, status: PilotApplicationStatus) =>
       apiFetch<{ application: { id: string; status: string } }>(`/pilot/admin/applications/${encodeURIComponent(id)}`, {
         method: 'PATCH',

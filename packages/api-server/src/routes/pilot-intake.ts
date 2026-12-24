@@ -3,6 +3,7 @@ import { Router } from 'express';
 import { db } from '@workspace/db';
 import { sql } from 'drizzle-orm';
 import { pilotIntakeRateLimit, sendOperatorAlert, validatePilotApplication } from '@workspace/core';
+import { pilotPaymentLinkBase, pilotPaymentLinkFor } from '../pilot-payment-link.js';
 
 // Pilot application intake (Manual Phase 1). Public POST records the
 // application for guided onboarding / sales handoff; it sends nothing to the
@@ -67,7 +68,15 @@ export function createPilotIntakeAdminRouter() {
       SELECT id, sell, reach, qualified, email, status, created_at
       FROM pilot_applications ORDER BY created_at DESC LIMIT 200
     `);
-    return res.json({ applications: Array.from(result as Iterable<Record<string, unknown>>) });
+    // With APEX_PILOT_PAYMENT_LINK set, each application carries its own copy
+    // of the Stripe payment link for the operator to send after the fit call.
+    const paymentLink = pilotPaymentLinkBase();
+    const applications = Array.from(result as Iterable<Record<string, unknown>>).map((row) => (
+      paymentLink
+        ? { ...row, payment_link: pilotPaymentLinkFor(paymentLink, { id: String(row.id ?? ''), email: String(row.email ?? '') }) }
+        : row
+    ));
+    return res.json({ applications, paymentLinkConfigured: paymentLink !== null });
   });
 
   // Operator triage. Status only: this sends nothing to the applicant.
