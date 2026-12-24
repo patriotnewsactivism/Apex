@@ -2,6 +2,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Router } from 'express';
+import type { Request, Response } from 'express';
+import { clientKey, createWebinarThrottles } from '../webinar-rate-limit.js';
 import { z } from 'zod';
 import { db } from '@workspace/db';
 import { sql } from 'drizzle-orm';
@@ -680,6 +682,20 @@ Verified product context for this webinar:
 export function createPublicWebinarRouter() {
   const router = Router();
   const llm = createLLMClient(getDefaultLLMConfig('SALES'));
+  // Spend brakes for the paid public routes (avatar tokens, LLM calls); see
+  // webinar-rate-limit.ts. Verified attendee re-entry is tracked in #448.
+  const throttles = createWebinarThrottles();
+  const throttled = (req: Request, res: Response, kind: 'avatar' | 'llm'): boolean => {
+    const ip = clientKey(req.ip);
+    const slug = String(req.params.slug).slice(0, 200);
+    const perIp = kind === 'avatar' ? throttles.avatarPerIp : throttles.llmPerIp;
+    const perWebinar = kind === 'avatar' ? throttles.avatarPerWebinar : throttles.llmPerWebinar;
+    if (perIp.take(`${slug}|${ip}`) && perWebinar.take(slug)) return false;
+    console.warn(`[webinar] ${kind} throttle hit slug=${slug}`);
+    res.setHeader('Retry-After', '600');
+    res.status(429).json({ error: 'Too many requests for this webinar right now. Please try again in a few minutes.' });
+    return true;
+  };
 
   router.get('/:slug', async (req, res) => {
     try {
@@ -775,6 +791,7 @@ export function createPublicWebinarRouter() {
   // Interactive video host: Anam by default; AVATAR_PROVIDER=tavus keeps the legacy Tavus embed.
   router.get('/:slug/avatar-provider', (_req, res) => res.json({ provider: webinarAvatarProvider() }));
   router.post('/:slug/avatar-session', async (req, res) => {
+    if (throttled(req, res, 'avatar')) return;
     try {
       const session = await getSessionBySlug(String(req.params.slug));
       if (!session) return res.status(404).json({ error: 'Webinar not found' });
@@ -814,6 +831,7 @@ export function createPublicWebinarRouter() {
 
   // Interactive AI sales presenter (text lane; the Anam avatar uses the same prompt).
   router.post('/:slug/presenter', async (req, res) => {
+    if (throttled(req, res, 'llm')) return;
     const parsed = presenterChatSchema.safeParse(req.body ?? {});
     if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
     const session = await getSessionBySlug(String(req.params.slug));
@@ -964,6 +982,7 @@ export function createPublicWebinarRouter() {
   });
 
   router.post('/:slug/question', async (req, res) => {
+    if (throttled(req, res, 'llm')) return;
     const parsed = questionSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
     const session = await getSessionBySlug(String(req.params.slug));
