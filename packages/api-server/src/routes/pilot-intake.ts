@@ -2,13 +2,23 @@ import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import { db } from '@workspace/db';
 import { sql } from 'drizzle-orm';
-import { pilotIntakeRateLimit, validatePilotApplication } from '@workspace/core';
+import { pilotIntakeRateLimit, sendOperatorAlert, validatePilotApplication } from '@workspace/core';
 
 // Pilot application intake (Manual Phase 1). Public POST records the
-// application for guided onboarding / sales handoff; it sends no email,
-// invite, or outreach. Admin GET lists applications behind requireAdminAuth
-// (mounted after the gate in index.ts). Pilot terms stay CONFIRM-TERMS
-// gated in the landing copy; nothing here quotes them.
+// application for guided onboarding / sales handoff; it sends nothing to the
+// applicant. A new (not duplicate) application alerts the operator: the desk
+// badge on Pilot applications, plus a fixed-wording text and email to the
+// operator's own allowlisted number and address (APEX_OPERATOR_ALERT_DESTINATIONS,
+// see "Operator alerts" in send-safeguard.ts). The alert carries no applicant
+// text and never delays or fails the applicant's request. Admin GET lists
+// applications behind requireAdminAuth (mounted after the gate in index.ts).
+
+/** Fire and forget: the applicant's response never waits on the alert. */
+function notifyOperatorOfPilotApplication(): void {
+  void sendOperatorAlert('pilot_application').catch((error: unknown) => {
+    console.warn('[pilot-intake] operator alert failed:', error instanceof Error ? error.message : String(error));
+  });
+}
 
 const attempts = new Map<string, number[]>();
 
@@ -37,6 +47,7 @@ export function createPilotIntakePublicRouter() {
       RETURNING id
     `);
     const rows = Array.from(inserted as Iterable<{ id: string }>);
+    if (rows.length > 0) notifyOperatorOfPilotApplication();
     return res.status(rows.length > 0 ? 201 : 200).json({
       ok: true,
       recorded: true,

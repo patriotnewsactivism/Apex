@@ -47,6 +47,7 @@ export type RecipientStatus =
 export type SafeguardEventType =
   | 'job_created'
   | 'operator_direct'
+  | 'operator_alert'
   | 'confirm_1'
   | 'confirm_2'
   | 'code_ok'
@@ -190,6 +191,87 @@ export function maskRehearsalDestination(channel: SendChannel, destination: stri
 
 export function rehearsalBypassDetail(bypassed: RehearsalBypassKind[]): string {
   return `rehearsal destination: ${bypassed.join(' + ')} bypassed`;
+}
+
+// ─── Operator alerts ──────────────────────────────────────────────────────────
+//
+// Apex telling the operator about something on their own desk (today: a new
+// pilot application) by text and email. These run from a background caller
+// with no operator present, so they cannot wait for two confirmations. They
+// skip only the confirmations and the volume code. The kill switch, the
+// send-code lockout and do-not-contact all still apply. A job qualifies only
+// when ALL of these hold:
+//   1. it is created with operatorAlert set to a known alert kind, by caller
+//      `background-job`, with exactly one recipient on sms or email;
+//   2. the destination is in APEX_OPERATOR_ALERT_DESTINATIONS (comma-separated
+//      E.164 numbers and email addresses; unset or empty turns alerts off), so
+//      only the operator's own number and address can ever receive one;
+//   3. the message text is exactly the fixed wording for that kind and
+//      channel below. No caller text, and nothing an applicant typed, can ride
+//      along;
+//   4. fewer than APEX_OPERATOR_ALERT_DAILY_CAP (default 10) alert jobs were
+//      created in the last 24 hours.
+// The marker is written by createJob only, and assertSendAllowed checks the
+// allowlist again at the moment of send.
+
+export const OPERATOR_ALERT_PAYLOAD_KEY = 'operatorAlert';
+export const OPERATOR_ALERT_DESTINATIONS_ENV = 'APEX_OPERATOR_ALERT_DESTINATIONS';
+export const OPERATOR_ALERT_DAILY_CAP_ENV = 'APEX_OPERATOR_ALERT_DAILY_CAP';
+export const OPERATOR_ALERT_DEFAULT_DAILY_CAP = 10;
+export const OPERATOR_ALERT_WINDOW_MS = 24 * 60 * 60 * 1000;
+export const OPERATOR_ALERT_CREATED_BY = 'operator-alert';
+
+export const OPERATOR_ALERT_MESSAGES = {
+  pilot_application: {
+    sms: 'Apex: a new pilot application came in. Open Pilot applications on your desk to review it.',
+    emailSubject: 'Apex: new pilot application',
+    email: 'A new pilot application came in on apexwork.org.\n\nOpen Pilot applications on your Apex desk to review it. This alert carries no applicant details.',
+  },
+} as const;
+
+export type OperatorAlertKind = keyof typeof OPERATOR_ALERT_MESSAGES;
+
+export function isOperatorAlertKind(value: unknown): value is OperatorAlertKind {
+  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(OPERATOR_ALERT_MESSAGES, value);
+}
+
+/** The only text an operator alert may carry on this channel. */
+export function operatorAlertText(kind: OperatorAlertKind, channel: SendChannel): string | null {
+  const messages = OPERATOR_ALERT_MESSAGES[kind];
+  if (channel === 'sms') return messages.sms;
+  if (channel === 'email') return messages.email;
+  return null;
+}
+
+/** Normalized allowlist from APEX_OPERATOR_ALERT_DESTINATIONS. Empty means off. */
+export function operatorAlertAllowlist(env: NodeJS.ProcessEnv = process.env): { phones: Set<string>; emails: Set<string> } {
+  const phones = new Set<string>();
+  const emails = new Set<string>();
+  for (const raw of String(env[OPERATOR_ALERT_DESTINATIONS_ENV] ?? '').split(',')) {
+    const value = raw.trim();
+    if (!value) continue;
+    if (value.includes('@')) {
+      const email = normalizeDestination('email', value);
+      if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) emails.add(email);
+    } else {
+      const phone = normalizeDestination('sms', value);
+      if (/^\+\d{8,15}$/.test(phone)) phones.add(phone);
+    }
+  }
+  return { phones, emails };
+}
+
+export function operatorAlertDestinationAllowed(channel: SendChannel, destination: string, env: NodeJS.ProcessEnv = process.env): boolean {
+  const allowed = operatorAlertAllowlist(env);
+  if (channel === 'sms') return allowed.phones.has(normalizeDestination('sms', destination));
+  if (channel === 'email') return allowed.emails.has(normalizeDestination('email', destination));
+  return false;
+}
+
+export function operatorAlertDailyCap(env: NodeJS.ProcessEnv = process.env): number {
+  const raw = Number.parseInt(String(env[OPERATOR_ALERT_DAILY_CAP_ENV] ?? ''), 10);
+  if (!Number.isFinite(raw) || raw < 0) return OPERATOR_ALERT_DEFAULT_DAILY_CAP;
+  return Math.min(raw, 50);
 }
 
 export interface OperatorCodeRecord {
@@ -493,6 +575,12 @@ export interface CreateSendJobInput {
    * bypass" above for every condition the send itself must still meet.
    */
   operatorRehearsal?: boolean;
+  /**
+   * Alert to the operator's own allowlisted number or address. Honored only
+   * for caller `background-job` with one recipient and the fixed wording;
+   * any mismatch is refused. See "Operator alerts" above.
+   */
+  operatorAlert?: OperatorAlertKind;
   createdBy: string;
   recipients: Array<{
     channel: SendChannel;
@@ -608,6 +696,8 @@ export class SendSafeguard {
     if (await this.isLocked()) {
       throw new SendSafeguardError('Outbound sending is locked.', 'locked');
     }
+    const alert = input.operatorAlert !== undefined;
+    if (alert) await this.assertOperatorAlertJob(input);
     const direct = input.operatorDirect === true;
     const rehearsal = direct
       && input.caller === 'operator-dashboard'
@@ -616,8 +706,14 @@ export class SendSafeguard {
     const normalized = input.recipients.map((recipient) => {
       // The rehearsal marker is only ever written here, never taken from the
       // caller's payload.
-      const { [OPERATOR_REHEARSAL_PAYLOAD_KEY]: _ignored, ...payload } = recipient.payload ?? {};
+      const {
+        [OPERATOR_REHEARSAL_PAYLOAD_KEY]: _ignored,
+        [OPERATOR_ALERT_PAYLOAD_KEY]: _ignoredAlert,
+        ...payload
+      } = recipient.payload ?? {};
       void _ignored;
+      void _ignoredAlert;
+      if (alert) payload[OPERATOR_ALERT_PAYLOAD_KEY] = input.operatorAlert;
       if (rehearsal && (recipient.channel === 'phone' || recipient.channel === 'email')) {
         payload[OPERATOR_REHEARSAL_PAYLOAD_KEY] = true;
       }
@@ -645,17 +741,18 @@ export class SendSafeguard {
       );
     }
     const now = this.iso();
+    const cleared = direct || alert;
     const job: SendJobRecord = {
       id: randomUUID(),
-      campaignKey: input.campaignKey?.trim() || null,
-      storyKey: input.storyKey?.trim() || null,
-      fullAuto: direct || (input.caller === 'operator-dashboard' && input.fullAuto === true),
-      status: direct ? 'sending' : 'waiting_confirm',
-      confirm1At: direct ? now : null,
-      confirm2At: direct ? now : null,
-      codeVerifiedAt: direct ? now : null,
+      campaignKey: alert ? null : input.campaignKey?.trim() || null,
+      storyKey: alert ? null : input.storyKey?.trim() || null,
+      fullAuto: cleared || (input.caller === 'operator-dashboard' && input.fullAuto === true),
+      status: cleared ? 'sending' : 'waiting_confirm',
+      confirm1At: cleared ? now : null,
+      confirm2At: cleared ? now : null,
+      codeVerifiedAt: cleared ? now : null,
       contentHash: hashSendContent(normalized),
-      createdBy: input.createdBy,
+      createdBy: alert ? OPERATOR_ALERT_CREATED_BY : input.createdBy,
       createdAt: now,
       updatedAt: now,
     };
@@ -678,14 +775,17 @@ export class SendSafeguard {
       await this.store.saveRecipient(row);
       recipients.push(row);
     }
-    await this.audit(job.id, direct ? 'operator_direct' : 'job_created', {
+    await this.audit(job.id, alert ? 'operator_alert' : direct ? 'operator_direct' : 'job_created', {
       count: recipients.length,
       channels: [...new Set(recipients.map((row) => row.channel))],
       fullAuto: job.fullAuto,
       operatorDirect: direct,
       ...(rehearsal ? { operatorRehearsal: true } : {}),
+      ...(alert
+        ? { operatorAlert: input.operatorAlert, to: maskRehearsalDestination(recipients[0]!.channel, recipients[0]!.destination) }
+        : {}),
     });
-    emitStatus(job.id, job.status, direct ? 'code entered, sending' : 'waiting for confirm');
+    emitStatus(job.id, job.status, cleared ? 'code entered, sending' : 'waiting for confirm');
     return { job, recipients };
   }
 
@@ -706,7 +806,10 @@ export class SendSafeguard {
       payload: recipient.payload ?? {},
     }));
     // A revised job is no longer the operator's direct rehearsal.
-    for (const recipient of normalized) delete (recipient.payload as Record<string, unknown>)[OPERATOR_REHEARSAL_PAYLOAD_KEY];
+    for (const recipient of normalized) {
+      delete (recipient.payload as Record<string, unknown>)[OPERATOR_REHEARSAL_PAYLOAD_KEY];
+      delete (recipient.payload as Record<string, unknown>)[OPERATOR_ALERT_PAYLOAD_KEY];
+    }
     const nextHash = hashSendContent(normalized);
     if (nextHash === job.contentHash) return job;
     const existing = await this.store.listRecipients(jobId);
@@ -999,6 +1102,18 @@ export class SendSafeguard {
     if (match.status === 'blocked') {
       throw new SendSafeguardError('Recipient is blocked.', 'blocked', jobId, channel);
     }
+    const alertKind = match.payload?.[OPERATOR_ALERT_PAYLOAD_KEY];
+    if (alertKind !== undefined) {
+      if (
+        !isOperatorAlertKind(alertKind)
+        || job.createdBy !== OPERATOR_ALERT_CREATED_BY
+        || recipients.length !== 1
+        || match.messageText !== operatorAlertText(alertKind, channel)
+        || !operatorAlertDestinationAllowed(channel, destination)
+      ) {
+        throw new SendSafeguardError('This operator alert no longer matches the alert allowlist.', 'operator_alert_rejected', jobId, channel);
+      }
+    }
     if (match.status === 'sending') {
       throw new SendSafeguardError('This recipient is already sending and will not be retried automatically.', 'already_sending', jobId, channel);
     }
@@ -1068,6 +1183,31 @@ export class SendSafeguard {
       emitStatus(jobId, job.status, 'code entered, sending');
     }
     return bypassed.length > 0 ? { ...match, rehearsalBypass: [...bypassed] } : match;
+  }
+
+  /** Every condition in "Operator alerts". Throws when any one fails. */
+  private async assertOperatorAlertJob(input: CreateSendJobInput): Promise<void> {
+    const reject = (why: string): never => {
+      throw new SendSafeguardError(`Operator alert refused: ${why}.`, 'operator_alert_rejected');
+    };
+    if (!isOperatorAlertKind(input.operatorAlert)) reject('unknown alert kind');
+    if (input.caller !== 'background-job') reject('alerts come only from a background job');
+    if (input.operatorDirect || input.operatorRehearsal) reject('an alert is not a rehearsal');
+    if (input.recipients.length !== 1) reject('an alert has exactly one recipient');
+    const recipient = input.recipients[0]!;
+    if (recipient.channel !== 'sms' && recipient.channel !== 'email') reject('alerts go by text or email only');
+    if (recipient.messageText !== operatorAlertText(input.operatorAlert!, recipient.channel)) reject('alert wording is fixed');
+    if (!operatorAlertDestinationAllowed(recipient.channel, recipient.destination)) reject('destination is not on the operator alert allowlist');
+    const cap = operatorAlertDailyCap();
+    const since = this.store.now().getTime() - OPERATOR_ALERT_WINDOW_MS;
+    let used = 0;
+    for (const job of await this.store.listJobs()) {
+      if (job.createdBy === OPERATOR_ALERT_CREATED_BY && Date.parse(job.createdAt) >= since) used += 1;
+    }
+    if (used >= cap) {
+      await this.audit(null, 'send_attempt', { result: 'blocked', reason: 'operator_alert_daily_cap', used, cap });
+      reject(`daily cap of ${cap} reached`);
+    }
   }
 
   /** Every condition in "Operator rehearsal bypass" except the job shape,
