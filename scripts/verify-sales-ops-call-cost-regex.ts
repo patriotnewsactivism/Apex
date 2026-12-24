@@ -23,8 +23,8 @@
  * broke.
  *
  * Source-structural for the route wiring (no live Postgres in CI) plus
- * direct execution of the two pure exports (CALL_COST_PATTERN, errorMessage)
- * against both a well-formed and a malformed log line.
+ * direct execution of the pure errorMessage() export. (CALL_COST_PATTERN was
+ * removed when call metrics moved to call_outcomes; see the structural checks.)
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -54,13 +54,18 @@ async function main(): Promise<void> {
   const route = read('packages/api-server/src/routes/sales-ops.ts');
 
   // ── Source-structural: the fragile shape must be gone ────────────────────
+  // Since the Dec 22, 2026 Contabo reconcile (#451), call metrics no longer
+  // regex free-text log lines at all: they aggregate call_outcomes, the
+  // canonical one-row-per-call record (cost_usd is a numeric column). That
+  // removes the "Cost: $0.12.34" ::float8 failure at its root, so the guard
+  // now asserts the regex path cannot come back and the structured path stays.
   check(
-    'CALL_COST_PATTERN no longer allows more than one decimal point',
-    !/CALL_COST_PATTERN = 'Cost: \\\\\$\(\[0-9\.\]\+\)'/.test(route),
+    'no cost value is extracted from free-text log lines with substring()/regex',
+    !/substring\(\$\{logs\.message\}/.test(route) && !/CALL_COST_PATTERN/.test(route),
   );
   check(
-    'the substring() calls in /overview still use the shared CALL_COST_PATTERN constant',
-    (route.match(/substring\(\$\{logs\.message\} from \$\{CALL_COST_PATTERN\}\)/g) ?? []).length === 2,
+    'call spend is summed from the structured call_outcomes.cost_usd column',
+    /sum\(\$\{callOutcomes\.costUsd\}\)/.test(route),
   );
   check(
     'every catch block in this file uses errorMessage(), not a bare err.message (at least the original /overview, /call, /automate)',
@@ -70,12 +75,15 @@ async function main(): Promise<void> {
 
   check(
     'raw SQL FILTERs never interpolate a Date object directly',
-    !/\$\{logs\.timestamp\}\s*>=\s*\$\{dayStart\}/.test(route),
+    !/\$\{logs\.timestamp\}\s*>=\s*\$\{dayStart\}/.test(route) &&
+      !/\$\{callOutcomes\.createdAt\}\s*>=\s*\$\{dayStart\}/.test(route),
   );
   check(
-    'the shared UTC day boundary is encoded once as ISO text and cast explicitly to timestamptz',
+    'the shared day boundary is encoded once as ISO text and cast explicitly to timestamptz',
     /const dayStartIso = dayStart\.toISOString\(\)/.test(route) &&
-      (route.match(/CAST\(\$\{dayStartIso\} AS timestamptz\)/g) ?? []).length === 3,
+      /const dayEndIso = dayEnd\.toISOString\(\)/.test(route) &&
+      /CAST\(\$\{dayStartIso\} AS timestamptz\)/.test(route) &&
+      /CAST\(\$\{dayEndIso\} AS timestamptz\)/.test(route),
   );
 
   check(
@@ -90,55 +98,7 @@ async function main(): Promise<void> {
   const mod = (await import(
     path.join(root, 'packages/api-server/src/routes/sales-ops.ts')
   )) as typeof import('../packages/api-server/src/routes/sales-ops.js');
-  const { CALL_COST_PATTERN, errorMessage } = mod;
-
-  // Postgres's default regex engine (ARE) and JS RegExp agree on greedy +/?
-  // and non-capturing groups for this shape, so a JS RegExp built from the
-  // same pattern text is a faithful stand-in for what Postgres will match.
-  const re = new RegExp(CALL_COST_PATTERN);
-
-  const wellFormed = 'Outbound call ended. Duration: 45s. Cost: $0.1234. Summary: Customer was interested.';
-  const wellFormedMatch = re.exec(wellFormed);
-  check(
-    'a well-formed cost line still extracts the full decimal value',
-    wellFormedMatch?.[1] === '0.1234',
-    { captured: wellFormedMatch?.[1] },
-  );
-  check(
-    'the well-formed capture parses as a finite number (what ::float8 requires)',
-    Number.isFinite(Number(wellFormedMatch?.[1])),
-  );
-
-  // The actual failure mode: a second decimal point bleeding in from the
-  // free-form summary text appended after the cost on the same log line.
-  const malformed =
-    'Outbound call ended. Duration: 12s. Cost: $0.12. Summary: they asked about the v4.12.34 upgrade path.';
-  const malformedMatch = re.exec(malformed);
-  check(
-    'a stray decimal-looking substring later in the line does not get pulled into the capture',
-    malformedMatch?.[1] === '0.12',
-    { captured: malformedMatch?.[1] },
-  );
-
-  // Directly reproduce the historical bug shape and confirm the NEW pattern
-  // can never reproduce it: no possible match of this pattern contains two
-  // dots, because the second dot can only start a match, never extend one.
-  const pathological = 'Cost: $0.12.34';
-  const pathologicalCapture: string | undefined = re.exec(pathological)?.[1];
-  check(
-    'even when the cost field itself is malformed, the capture never contains two decimal points',
-    pathologicalCapture !== undefined && (pathologicalCapture.match(/\./g) ?? []).length <= 1,
-    { captured: pathologicalCapture },
-  );
-  check(
-    'that capture parses as a finite number rather than the NaN/invalid text a ::float8 cast would reject',
-    pathologicalCapture !== undefined && Number.isFinite(Number(pathologicalCapture)),
-    { captured: pathologicalCapture },
-  );
-
-  // No match at all (no cost mentioned) must stay a clean non-match, not throw.
-  const noCost = 'Outbound call ringing to +18328804970';
-  check('a line with no cost mention simply does not match', re.exec(noCost) === null);
+  const { errorMessage } = mod;
 
   // ── errorMessage: prefers the wrapped driver error's real message ────────
   const wrapped = new Error("Failed query: select ... params: apex-sales-001");

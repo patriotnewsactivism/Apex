@@ -893,7 +893,10 @@ async function databaseChecks(): Promise<void> {
   assert.ok(wonBoard.closed.won >= 1, 'the board counts the won deal');
   assert.equal((await phase2.listDeals({ companyId })).length, 1, 'a company reads back its own deals');
 
-  const companyRows = await phase2.listCompanies({ query: `Phase Two Publishing ${stamp2}` });
+  // listCompanies returns a page ({ companies, total, limit, offset }), not a bare array.
+  const companyPage1 = await phase2.listCompanies({ query: `Phase Two Publishing ${stamp2}` });
+  const companyRows = companyPage1.companies;
+  assert.ok(companyPage1.total >= 1, 'the company search reports a total');
   const companyRow = companyRows.find((row) => row.id === companyId);
   assert.ok(companyRow, 'the company is listed');
   assert.equal(companyRow?.wonValueUsd, 9900, 'the company row totals what it won');
