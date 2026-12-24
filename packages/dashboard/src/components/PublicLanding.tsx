@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react';
-import type { FormEvent, KeyboardEvent } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { FormEvent, KeyboardEvent, MouseEvent } from 'react';
 import {
   ArrowRight,
   CalendarCheck,
@@ -93,6 +93,9 @@ interface PilotForm {
   email: string;
 }
 
+/** Sections a shared link (apexwork.org/#pilot) may open at. */
+const SECTION_IDS = ['workflow', 'pilot', 'plans'];
+
 const EMPTY_FORM: PilotForm = { sell: '', reach: '', qualified: '', email: '' };
 
 function validatePilot(form: PilotForm): Partial<Record<keyof PilotForm, string>> {
@@ -117,6 +120,23 @@ export function PublicLanding({ onOperatorLogin }: PublicLandingProps) {
 
   const scrollTo = (id: string) =>
     document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+
+  // Workflow, Pilot and Plans are real links (apexwork.org/#pilot) so they can
+  // be shared. A click scrolls smoothly and puts the section in the address
+  // bar; opening a shared link scrolls to its section once the page is drawn.
+  const goToSection = (event: MouseEvent<HTMLAnchorElement>, id: string) => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+    event.preventDefault();
+    scrollTo(id);
+    window.history.replaceState(null, '', `#${id}`);
+  };
+
+  useEffect(() => {
+    const id = window.location.hash.slice(1);
+    if (!SECTION_IDS.includes(id)) return;
+    const timer = window.setTimeout(() => scrollTo(id), 50);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   const onTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
     let next: number | null = null;
@@ -223,12 +243,12 @@ export function PublicLanding({ onOperatorLogin }: PublicLandingProps) {
             <span className="pl-brand-name">APEX</span>
           </button>
           <div className="pl-nav-links">
-            <button onClick={() => scrollTo('demo')}>Workflow</button>
-            <button onClick={() => scrollTo('pilot')}>Pilot</button>
-            <button onClick={() => scrollTo('plans')}>Plans</button>
-            <button className="pl-nav-apply" onClick={() => scrollTo('pilot')}>
+            <a href="#workflow" onClick={(event) => goToSection(event, 'workflow')}>Workflow</a>
+            <a href="#pilot" onClick={(event) => goToSection(event, 'pilot')}>Pilot</a>
+            <a href="#plans" onClick={(event) => goToSection(event, 'plans')}>Plans</a>
+            <a className="pl-nav-apply" href="#pilot" onClick={(event) => goToSection(event, 'pilot')}>
               Apply for the 30-day pilot
-            </button>
+            </a>
             <button className="pl-nav-operator" onClick={onOperatorLogin}>
               <LockKeyhole size={14} aria-hidden="true" /> Operator sign-in
             </button>
@@ -251,7 +271,7 @@ export function PublicLanding({ onOperatorLogin }: PublicLandingProps) {
               <button className="pl-btn-primary" onClick={() => scrollTo('pilot')}>
                 Apply for the 30-day pilot <ArrowRight size={16} aria-hidden="true" />
               </button>
-              <button className="pl-btn-secondary" onClick={() => scrollTo('demo')}>
+              <button className="pl-btn-secondary" onClick={() => scrollTo('workflow')}>
                 Watch the workflow
               </button>
             </div>
@@ -281,7 +301,7 @@ export function PublicLanding({ onOperatorLogin }: PublicLandingProps) {
           </div>
         </section>
 
-        <section className="pl-container pl-section" id="demo" aria-labelledby="workflow-h">
+        <section className="pl-container pl-section" id="workflow" aria-labelledby="workflow-h">
           <p className="pl-eyebrow">How it works</p>
           <h2 id="workflow-h">One account, four steps.</h2>
           <p className="pl-sim-note">
