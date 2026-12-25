@@ -290,6 +290,9 @@
 .pl-footer span { text-transform: uppercase; letter-spacing: 0.18em; font-size: 11px; }
 .pl-footer button { background: none; border: 0; color: var(--pl-faint); padding: 8px 0; font-size: 12.5px; transition: color 0.18s ease; }
 .pl-footer button:hover { color: var(--pl-ink); }
+.pl-footer-links { display: flex; gap: 18px; }
+.pl-footer-links a { color: var(--pl-faint); text-decoration: none; padding: 8px 0; transition: color 0.18s ease; }
+.pl-footer-links a:hover { color: var(--pl-ink); }
 .pl-sticky-cta { display: none; }
 
 @media (max-width: 900px) {

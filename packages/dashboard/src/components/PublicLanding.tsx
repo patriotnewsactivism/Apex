@@ -438,6 +438,10 @@ export function PublicLanding({ onOperatorLogin }: PublicLandingProps) {
 
       <footer className="pl-container pl-footer">
         <span>APEX · Autonomous AI Workforce</span>
+        <nav className="pl-footer-links" aria-label="Legal">
+          <a href="/privacy.html">Privacy</a>
+          <a href="/terms.html">Terms</a>
+        </nav>
         <button className="pl-nav-operator" onClick={onOperatorLogin}>
           <LockKeyhole size={14} aria-hidden="true" /> Operator sign-in
         </button>
