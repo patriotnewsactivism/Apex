@@ -100,6 +100,22 @@ describe('(a) per-run output ledger auto-write', () => {
     expect(row.runKey).toBe('task:t5:attempt:2');
     expect(row.artifactRef).toBe('lead-9');
   });
+
+  it('a finished run with a written answer is an output, a brush-off is not', () => {
+    const map = (result: string | null, outcome: 'done' | 'failed' = 'done') =>
+      buildRunOutputRow(finishedRunInputForTask({ id: 't6', assignedAgentId: 'research', result }, outcome));
+    const report = 'Dallas has 41 independent HVAC firms with more than ten trucks. '.repeat(12);
+
+    const written = map(report);
+    expect(written.artifactType).toBe('written_result');
+    expect(written.artifactRef).toBe('task:t6#result');
+    expect(written.detail.zeroOutput).toBe(false);
+
+    expect(map('Done.').detail.zeroOutput).toBe(true);
+    expect(map(null).detail.zeroOutput).toBe(true);
+    expect(map(`I am unable to access the code for the frontend. ${'Please advise. '.repeat(30)}`).detail.zeroOutput).toBe(true);
+    expect(map(report, 'failed').detail.zeroOutput).toBe(true);
+  });
 });
 
 const readyConfig: OutboundWebhookConfig = {
