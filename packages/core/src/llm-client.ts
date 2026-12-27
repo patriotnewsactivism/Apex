@@ -904,6 +904,9 @@ const COOLDOWN_429_MS = 30_000;
 const COOLDOWN_TIMEOUT_MS = 5_000;
 const COOLDOWN_AUTH_MS = 10 * 60 * 1000;
 const COOLDOWN_404_MS = 10 * 60 * 1000;
+/** Long enough to stop hammering a suspended account, short enough that a paid
+ * bill is noticed the same hour without a restart. */
+const COOLDOWN_UNPAID_MS = 60 * 60 * 1000;
 const COOLDOWN_413_MS = 15 * 60 * 1000;
 
 function recordProviderFailure(
@@ -940,6 +943,9 @@ function cooldownMs(status: number | undefined, message: string): number {
   if (status === 403 && /AccessDenied\.Unpurchased|access to model denied/i.test(message)) {
     return 6 * 60 * 60 * 1000;
   }
+  // An unpaid account stays refused until someone pays the bill. Without its own
+  // cooldown it was called, and refused, on every single request.
+  if (isAccountStandingFailure(status, message)) return COOLDOWN_UNPAID_MS;
   const accountFailure = classifyOpenRouterAccountFailure(status, message);
   if (accountFailure?.until !== null && accountFailure?.until !== undefined) {
     return Math.max(0, accountFailure.until - Date.now());
@@ -979,8 +985,21 @@ export function isCapacityFailure(
   );
 }
 
+/** An account the provider has suspended for non-payment. QwenCloud reports an
+ * overdue account as HTTP 400 ("make sure your account is in good standing …
+ * #overdue-payment"), the status it also uses for a malformed body, so only the
+ * wording tells the two apart. Like a rejected key, it needs a person and says
+ * nothing about the request. */
+export function isAccountStandingFailure(status: number | undefined, message: string): boolean {
+  return (
+    (status === 400 || status === 402 || status === 403) &&
+    /account is in good standing|overdue[-\s]?payment|\bArrearage\b/i.test(message)
+  );
+}
+
 export function isAuthFailure(status: number | undefined, message: string): boolean {
   if (status === 401 || status === 403) return true;
+  if (isAccountStandingFailure(status, message)) return true;
   if (
     /\b(?:401|403)\b|invalid (?:api )?key|authentication failed|unauthori[sz]ed|forbidden|access to model denied/i.test(
       message,
@@ -1008,6 +1027,8 @@ export function shouldCooldownCredential(status: number | undefined, message: st
   // or request-specific failures; poisoning the key for those turns one bad
   // model response into a fleet-wide outage.
   if (status === 401 || status === 403 || status === 402 || status === 429) return true;
+  // The one 400 that is about the account: a suspended-for-non-payment refusal.
+  if (isAccountStandingFailure(status, message)) return true;
   if (
     status === undefined &&
     /invalid (?:api )?key|authentication failed|unauthori[sz]ed|forbidden|payment required|insufficient credits|quota exhausted/i.test(
@@ -2428,7 +2449,11 @@ class MultiProviderClient {
                 const authFailure = isAuthFailure(status, message);
                 if (authFailure) {
                   authFailureCount++;
-                } else if (!capacityFailure && !correctableRequestFailure) {
+                } else if (!capacityFailure && !correctableRequestFailure && status !== 404) {
+                  // A 404 is a withdrawn model on this one route. It can never
+                  // succeed here, but it does not make another route's short
+                  // wait pointless, so it does not veto a pause. With nothing
+                  // to wait for, the chain still fails below.
                   nonCapacityFailureSeen = true;
                 }
                 const newCooldown =
