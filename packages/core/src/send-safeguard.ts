@@ -6,6 +6,14 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
+import {
+  CALL_LEG_PAYLOAD_KEY,
+  decideAiCallConsent,
+  isOwnerPhone,
+  needsAiCallConsent,
+  type AiCallConsentRecord,
+  type CallLeg,
+} from './ai-call-consent.js';
 
 const scryptAsync = promisify(scrypt);
 
@@ -312,6 +320,9 @@ export interface SendSafeguardStore {
   /** Writes the outbound_audit row for a bypass. Must throw on failure: a
    *  bypass that cannot be audited does not happen. */
   recordRehearsalBypass?(entry: RehearsalBypassAuditEntry): Promise<void>;
+  /** Newest signed agreement to AI calls for this number, or null. A store
+   *  without it never clears an AI sales call. */
+  aiCallConsent?(destination: string): Promise<AiCallConsentRecord | null>;
 }
 
 export interface SendStatusEvent {
@@ -486,7 +497,12 @@ export class MemorySendSafeguardStore implements SendSafeguardStore {
   suppressed = new Set<string>();
   rehearsal: RehearsalDestinations = { phone: null, email: null };
   rehearsalAudit: Array<RehearsalBypassAuditEntry & { at: string }> = [];
+  aiCallConsents = new Map<string, AiCallConsentRecord>();
   clock = new Date();
+
+  async aiCallConsent(destination: string): Promise<AiCallConsentRecord | null> {
+    return this.aiCallConsents.get(normalizeDestination('phone', destination)) ?? null;
+  }
 
   async rehearsalDestinations(): Promise<RehearsalDestinations> {
     return { ...this.rehearsal };
@@ -581,6 +597,14 @@ export interface CreateSendJobInput {
    * any mismatch is refused. See "Operator alerts" above.
    */
   operatorAlert?: OperatorAlertKind;
+  /**
+   * What kind of phone leg this is, when it is not an AI sales call. Leave it
+   * out for anything an AI will speak on: those need a signed agreement on
+   * file for the number (see ai-call-consent.ts). `operator_led` means the
+   * operator is on the line for a call they placed themselves; `internal`
+   * means a leg to Apex's own line or the operator's own phone.
+   */
+  callLeg?: CallLeg;
   createdBy: string;
   recipients: Array<{
     channel: SendChannel;
@@ -709,10 +733,13 @@ export class SendSafeguard {
       const {
         [OPERATOR_REHEARSAL_PAYLOAD_KEY]: _ignored,
         [OPERATOR_ALERT_PAYLOAD_KEY]: _ignoredAlert,
+        [CALL_LEG_PAYLOAD_KEY]: _ignoredLeg,
         ...payload
       } = recipient.payload ?? {};
       void _ignored;
       void _ignoredAlert;
+      void _ignoredLeg;
+      if (input.callLeg && recipient.channel === 'phone') payload[CALL_LEG_PAYLOAD_KEY] = input.callLeg;
       if (alert) payload[OPERATOR_ALERT_PAYLOAD_KEY] = input.operatorAlert;
       if (rehearsal && (recipient.channel === 'phone' || recipient.channel === 'email')) {
         payload[OPERATOR_REHEARSAL_PAYLOAD_KEY] = true;
@@ -809,6 +836,8 @@ export class SendSafeguard {
     for (const recipient of normalized) {
       delete (recipient.payload as Record<string, unknown>)[OPERATOR_REHEARSAL_PAYLOAD_KEY];
       delete (recipient.payload as Record<string, unknown>)[OPERATOR_ALERT_PAYLOAD_KEY];
+      // Edited wording counts as an AI sales call again.
+      delete (recipient.payload as Record<string, unknown>)[CALL_LEG_PAYLOAD_KEY];
     }
     const nextHash = hashSendContent(normalized);
     if (nextHash === job.contentHash) return job;
@@ -1158,6 +1187,9 @@ export class SendSafeguard {
       await this.store.saveRecipient(match);
       throw new SendSafeguardError('Recipient is on a do-not-contact list.', 'suppressed', jobId, channel);
     }
+    if (channel === 'phone' && !rehearsal.ok) {
+      await this.assertAiCallConsent(jobId, match);
+    }
     if (!job.confirm1At || !job.confirm2At) {
       throw new SendSafeguardError('Both operator confirmations are required before sending.', 'awaiting_confirm', jobId, channel);
     }
@@ -1183,6 +1215,33 @@ export class SendSafeguard {
       emitStatus(jobId, job.status, 'code entered, sending');
     }
     return bypassed.length > 0 ? { ...match, rehearsalBypass: [...bypassed] } : match;
+  }
+
+  /**
+   * No signed agreement, no AI call. Applies to every phone send that is not
+   * marked as operator-led or internal when its job was created, whoever
+   * queued it and however it was confirmed. A lookup that fails is a no.
+   */
+  private async assertAiCallConsent(jobId: string, match: SendRecipientRecord): Promise<void> {
+    if (!needsAiCallConsent(match.payload)) return;
+    if (isOwnerPhone(match.destination)) return;
+    let record: AiCallConsentRecord | null;
+    try {
+      const saved = await this.store.rehearsalDestinations?.();
+      if (saved?.phone && normalizeDestination('phone', saved.phone) === match.destination) return;
+      record = (await this.store.aiCallConsent?.(match.destination)) ?? null;
+    } catch {
+      throw new SendSafeguardError('The agreement to AI calls could not be checked. Nothing was dialed.', 'no_ai_call_consent', jobId, 'phone');
+    }
+    const decision = decideAiCallConsent(match.destination, record, this.store.now());
+    if (decision.ok) return;
+    if (decision.reason === 'outside_calling_hours') {
+      throw new SendSafeguardError(decision.message, 'outside_calling_hours', jobId, 'phone');
+    }
+    match.status = 'blocked';
+    match.updatedAt = this.iso();
+    await this.store.saveRecipient(match);
+    throw new SendSafeguardError(decision.message, 'no_ai_call_consent', jobId, 'phone');
   }
 
   /** Every condition in "Operator alerts". Throws when any one fails. */

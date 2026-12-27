@@ -107,7 +107,80 @@ export const BUILD_MY_BOT_INTRO: SalesPlaybook = {
   },
 };
 
-const PLAYBOOKS = [BUILD_MY_BOT_INTRO];
+/**
+ * Email that asks for permission to call, instead of selling. The link goes to
+ * the form where a person signs the agreement to AI calls (ai-call-consent.ts);
+ * {{callFormLink}} is filled in at the moment of sending, one link per email.
+ * The call text is only ever used for people who signed. The required opening
+ * and call rules are added in front of it when the call is staged.
+ */
+export const AI_CALL_OPT_IN: SalesPlaybook = {
+  id: 'ai-call-optin',
+  version: 1,
+  name: 'Ask before we call',
+  summary: 'One email that links to the call form, one reminder, and an AI call only to people who signed the form.',
+  openEmail: {
+    subject: 'Who answers at {{companyName}} when you are on a job?',
+    html: [
+      '<p>Hi {{buyerName}},</p>',
+      '<p>When your crew is on a job and the phone rings, who picks up? BuildMyBot answers those calls and messages, takes down the lead, and helps book the next step.</p>',
+      '<p>The quickest way to judge it is to hear it. Fill in this short form and our AI assistant will call you, so you can ask it anything: <a href="{{callFormLink}}">have the AI call me</a>.</p>',
+      '<p>It is an AI, not a person, and it only calls people who fill in the form. No form, no call.</p>',
+      '<p>Don Matthews<br/>BuildMyBot</p>',
+      '<p>This is a sales email from BuildMyBot.</p>',
+    ].join('\n'),
+    text: [
+      'Hi {{buyerName}},',
+      '',
+      'When your crew is on a job and the phone rings, who picks up? BuildMyBot answers those calls and messages, takes down the lead, and helps book the next step.',
+      '',
+      'The quickest way to judge it is to hear it. Fill in this short form and our AI assistant will call you, so you can ask it anything:',
+      '{{callFormLink}}',
+      '',
+      'It is an AI, not a person, and it only calls people who fill in the form. No form, no call.',
+      '',
+      'Don Matthews',
+      'BuildMyBot',
+      '',
+      'This is a sales email from BuildMyBot.',
+    ].join('\n'),
+  },
+  followUpEmail: {
+    subject: 'Last note about calls at {{companyName}}',
+    html: [
+      '<p>Hi {{buyerName}},</p>',
+      '<p>I wrote last week about BuildMyBot, which answers the calls you cannot get to. If you would like to hear it for yourself, the form is here: <a href="{{callFormLink}}">have the AI call me</a>.</p>',
+      '<p>If not, there is nothing to do. This is the last email I will send you about it, and we will not call.</p>',
+      '<p>Don Matthews<br/>BuildMyBot</p>',
+      '<p>This is a sales email from BuildMyBot.</p>',
+    ].join('\n'),
+    text: [
+      'Hi {{buyerName}},',
+      '',
+      'I wrote last week about BuildMyBot, which answers the calls you cannot get to. If you would like to hear it for yourself, the form is here:',
+      '{{callFormLink}}',
+      '',
+      'If not, there is nothing to do. This is the last email I will send you about it, and we will not call.',
+      '',
+      'Don Matthews',
+      'BuildMyBot',
+      '',
+      'This is a sales email from BuildMyBot.',
+    ].join('\n'),
+  },
+  call: {
+    firstMessage: 'Is now a good time? I can show you how I would answer a call for {{companyName}}.',
+    assistantPrompt: [
+      'You are the BuildMyBot AI assistant on a live phone call. {{buyerName}} at {{companyName}} filled in a form on our website asking for this call.',
+      'Goal: let them hear what the product sounds like and answer their questions. If they are interested, offer a ten-minute follow-up with Don Matthews, who is a person.',
+      'BuildMyBot answers calls and messages the business would otherwise miss, captures the lead, and helps book the next step. Do not quote a price. Do not say they can subscribe or pay on this call. Do not invent product features, customers or results.',
+      'Speak English only. Answer every part of what they just said before you continue. Ask at most one question at a time, in complete sentences at a relaxed pace. If they are busy, offer to call back and end the call.',
+      'If they say they did not fill in a form, apologize, say you will not call again, record the do-not-call outcome, and end the call.',
+    ].join('\n'),
+  },
+};
+
+const PLAYBOOKS = [BUILD_MY_BOT_INTRO, AI_CALL_OPT_IN];
 
 export function listSalesPlaybooks(): SalesPlaybook[] {
   return PLAYBOOKS;

@@ -169,17 +169,51 @@ export function appendComplianceFooter(
   text: string,
   postalAddress: string,
   unsubscribeEmail: string | null,
+  unsubscribeUrl: string | null = null,
 ): { html: string; text: string } {
   const address = postalAddress.trim();
   const unsub = (unsubscribeEmail ?? '').trim();
-  const unsubHtml = unsub
-    ? `<br/><a href="mailto:${unsub}?subject=Unsubscribe">Unsubscribe</a>`
-    : '';
-  const unsubText = unsub ? `\nUnsubscribe: ${unsub}` : '';
+  const unsubHtml = unsubscribeUrl
+    ? `<br/><a href="${unsubscribeUrl}">Unsubscribe</a>`
+    : unsub
+      ? `<br/><a href="mailto:${unsub}?subject=Unsubscribe">Unsubscribe</a>`
+      : '';
+  const unsubText = unsubscribeUrl ? `\nUnsubscribe: ${unsubscribeUrl}` : unsub ? `\nUnsubscribe: ${unsub}` : '';
   return {
     html: `${html}\n<p style="font-size:12px;color:#666">BuildMyBot<br/>${address}${unsubHtml}</p>`,
     text: `${text}\n\nBuildMyBot\n${address}${unsubText}`,
   };
+}
+
+/** Headers that give mail apps their own unsubscribe button. One-click (RFC
+ *  8058) needs the https link; an address alone is still worth sending. */
+export function unsubscribeHeaders(
+  unsubscribeUrl: string | null,
+  unsubscribeEmail: string | null,
+): Record<string, string> {
+  const targets = [
+    ...(unsubscribeUrl ? [`<${unsubscribeUrl}>`] : []),
+    ...(unsubscribeEmail?.trim() ? [`<mailto:${unsubscribeEmail.trim()}?subject=Unsubscribe>`] : []),
+  ];
+  if (targets.length === 0) return {};
+  return {
+    'List-Unsubscribe': targets.join(', '),
+    ...(unsubscribeUrl ? { 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } : {}),
+  };
+}
+
+/** Why campaign email should stop for now, or null to carry on. Mail services
+ *  close accounts over bounces and spam complaints, and Gmail blocks senders,
+ *  so stop well before their limits (4% bounces, 0.08% complaints at Resend). */
+export function emailReputationStop(recent: { sent: number; bounced: number; complained: number }): string | null {
+  if (recent.sent === 0) return null;
+  if (recent.complained >= 2 && recent.complained / recent.sent >= 0.0008) {
+    return `${recent.complained} spam complaints on ${recent.sent} emails in the last 7 days.`;
+  }
+  if (recent.bounced >= 5 && recent.bounced / recent.sent >= 0.03) {
+    return `${recent.bounced} bounces on ${recent.sent} emails in the last 7 days.`;
+  }
+  return null;
 }
 
 export function isFromDomainError(error: string | undefined): boolean {

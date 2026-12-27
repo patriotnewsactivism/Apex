@@ -410,6 +410,10 @@ async function databaseChecks(): Promise<void> {
   // below what normalizePhone accepts.
   const heldPhone = `+1504556${String(Date.now()).slice(-4)}`;
   const heldContact = await findOrCreateContact(db, heldPhone, { name: 'Held Call' });
+  // An AI call also needs a signed agreement on file for the number.
+  const { recordAiCallConsent } = await import('../packages/core/src/ai-call-consent-store.js');
+  const { signedForm } = await import('./ai-call-consent-fixture.js');
+  await recordAiCallConsent({ form: signedForm(heldPhone, new Date()), pageUrl: 'https://example.test/call-me' });
   const releasedCall = async () => {
     const { job, recipients } = await engine.createJob({
       caller: 'tool',

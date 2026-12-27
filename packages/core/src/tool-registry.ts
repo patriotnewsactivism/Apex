@@ -39,6 +39,7 @@ import {
   reserveGooglePlacesRequest,
   shouldSkipGooglePlacesCall,
 } from './google-places-budget.js';
+import { isAiCallConsentBlock, withAiCallOpening, withAiCallRules } from './ai-call-consent.js';
 import { APEX_CARTESIA_CALLER_NUMBER, CARTESIA_SALES_AGENT_NAME, getCartesiaSalesCall, startCartesiaSalesCall } from './cartesia-sales-client.js';
 import { createCalendarTools } from './calendar/tools.js';
 import { reserveMonthlySearch, searchSearxng, searxngBreaker, webSearchCacheTtlDays, SearxngError } from './search-router.js';
@@ -4092,7 +4093,11 @@ export function createBuiltinTools(_workspaceRoot?: string): ToolDefinition[] {
         playbookId: z.string().optional().describe('Sales playbook identifier for traceability, when applicable.'),
       }),
       requiresApproval: true, // Makes a real phone call to a real person — externally visible, costs money, irreversible.
-      async execute({ customerNumber, customerName, assistantPrompt, firstMessage, leadId, campaignId, playbookId }, ctx) {
+      async execute({ customerNumber, customerName, assistantPrompt: campaignInstructions, firstMessage: campaignLine, leadId, campaignId, playbookId }, ctx) {
+        // Staged with the required opening and rules in place, so what waits in
+        // Pending sends is what the person will hear.
+        const firstMessage = withAiCallOpening(campaignLine);
+        const assistantPrompt = withAiCallRules(campaignInstructions, APEX_CARTESIA_CALLER_NUMBER);
         const { assertOutboundAllowed } = await import('./outbound-compliance-guard.js');
         await assertOutboundAllowed({ channel: 'phone', destination: customerNumber, leadId, purpose: 'make_outbound_call' });
         try {
@@ -4181,6 +4186,10 @@ export function createBuiltinTools(_workspaceRoot?: string): ToolDefinition[] {
             message: `Outbound Cartesia call initiated to ${call.toNumber}${customerName ? ` (${customerName})` : ''} using ${CARTESIA_SALES_AGENT_NAME} from ${APEX_CARTESIA_CALLER_NUMBER}. Call ID: ${call.callId}.`,
           };
         } catch (err) {
+          if (err instanceof SendSafeguardError && isAiCallConsentBlock(err.reason)) {
+            // Confirming in Pending sends would not help: say what is missing.
+            return { success: false, sent: false, blocked: err.reason, sendJobId: err.jobId ?? stagedJobId, error: err.message };
+          }
           if (err instanceof SendSafeguardError) {
             return {
               success: false,
@@ -4536,7 +4545,21 @@ export function createBuiltinTools(_workspaceRoot?: string): ToolDefinition[] {
           return { campaignId, status: campaign.status, sent: 0, message: 'Campaign is paused. An operator can resume it from the Email Campaigns dashboard, or POST /api/email-campaigns/:id/resume.' };
         }
 
-        const limit = batchSize ?? 25;
+        // Pace: never more in a day than the saved cap, and none at all while
+        // recent bounces or complaints say the list or the sender is in trouble.
+        const { emailReputationStop } = await import('./outbound-policy.js');
+        const { recentEmailReputation } = await import('./ai-call-consent-store.js');
+        const recent = await recentEmailReputation();
+        const stop = emailReputationStop(recent);
+        if (stop) {
+          return { campaignId, status: campaign.status, sent: 0, message: `Nothing was sent. ${stop} Clean the list and find out why before sending more.` };
+        }
+        const pacePolicy = await (await import('./outbound-policy-store.js')).loadOutboundPolicy();
+        const leftToday = Math.max(0, (pacePolicy?.dailyEmailCap ?? 25) - recent.sentLast24Hours);
+        if (leftToday === 0) {
+          return { campaignId, status: campaign.status, sent: 0, message: 'Nothing was sent. The daily email cap is used up.' };
+        }
+        const limit = Math.min(batchSize ?? 25, leftToday);
         const queued = await db
           .select()
           .from(emailSends)

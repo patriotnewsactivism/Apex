@@ -317,6 +317,7 @@ export async function initiateOutboundCall(input: InitiateCallInput): Promise<In
   }
 
   const { assertSendAllowed, openOutboundSendJob, SendSafeguardError } = await import('../send-safeguard.js');
+  const { isAiCallConsentBlock } = await import('../ai-call-consent.js');
   let sendJobId = input.sendJobId ?? null;
   try {
     if (!sendJobId) {
@@ -336,6 +337,9 @@ export async function initiateOutboundCall(input: InitiateCallInput): Promise<In
     await assertSendAllowed(sendJobId, input.toNumber, 'phone');
   } catch (error) {
     if (error instanceof SendSafeguardError) {
+      if (isAiCallConsentBlock(error.reason)) {
+        return { success: false, error: error.message, sendJobId: error.jobId ?? sendJobId ?? undefined };
+      }
       return {
         success: false,
         error: 'Nothing was sent. Clear this send in Pending sends.',

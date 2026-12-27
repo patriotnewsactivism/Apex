@@ -1,5 +1,6 @@
 import { evaluateOutboundAction } from './revenue-ops/compliance.js';
 import type { OutboundChannel } from './compliance/types.js';
+import { isOwnerPhone } from './ai-call-consent.js';
 import { contacts, db, researchedLeads, suppressions } from '@workspace/db';
 import { and, eq, gt, isNull, or } from 'drizzle-orm';
 
@@ -87,23 +88,10 @@ async function resolveComplianceIdentity(input: {
 // contact-linkage, outreach-gate, or consent checks — but the DNC/suppression
 // check above them always wins, so an explicit opt-out still blocks sends.
 // Comma-separated E.164 list; defaults to the operator's cell.
-const OWNER_NUMBERS = (
-  process.env.APEX_OWNER_NUMBERS ??
-  process.env.TELNYX_OWNER_NUMBER ??
-  '+18328804970'
-)
-  .split(',')
-  .map((entry) => entry.trim())
-  .filter(Boolean);
-
+// The list itself lives in ai-call-consent.ts, shared with the send safeguard.
 function isOwnerDestination(channel: OutboundChannel, destination: string): boolean {
   if (channel !== 'phone' && channel !== 'sms') return false;
-  const digits = destination.replace(/\D/g, '');
-  if (digits.length < 10) return false;
-  return OWNER_NUMBERS.some((owner) => {
-    const ownerDigits = owner.replace(/\D/g, '');
-    return ownerDigits.length >= 10 && ownerDigits.slice(-10) === digits.slice(-10);
-  });
+  return isOwnerPhone(destination);
 }
 
 async function isRehearsalDestination(channel: OutboundChannel, destination: string): Promise<boolean> {
@@ -195,6 +183,19 @@ export async function assertOutboundAllowed(input: {
 
   if (await isRehearsalDestination(input.channel, destination)) {
     return { skipped: true, reason: 'operator rehearsal destination' };
+  }
+
+  // An AI sales call needs a signed agreement for this exact number. The send
+  // safeguard checks it again at the moment of dialing.
+  if (input.channel === 'phone') {
+    let consent;
+    try {
+      const { checkAiCallConsent } = await import('./ai-call-consent-store.js');
+      consent = await checkAiCallConsent(destination);
+    } catch {
+      throw new Error('Compliance denied phone: the AI call agreement could not be checked');
+    }
+    if (!consent.ok) throw new Error(`Compliance denied phone: ${consent.message}`);
   }
 
   let identity: { organizationId?: string; contactId?: string };
