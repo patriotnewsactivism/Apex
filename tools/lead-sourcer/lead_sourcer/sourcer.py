@@ -38,7 +38,7 @@ class IndustryError(ValueError):
 
 @lru_cache(maxsize=1)
 def industries() -> dict[str, dict]:
-    found = json.loads((DATA / "industries.json").read_text())
+    found = json.loads((DATA / "industries.json").read_text(encoding="utf-8"))
     return {k: v for k, v in found.items() if not k.startswith("_")}
 
 
@@ -186,7 +186,7 @@ def write(out: Path, name: str, leads: list[Lead], summary: dict, ledger: Ledger
             del row["keys"]
             handle.write(json.dumps(row, ensure_ascii=False) + "\n")
     summary["apex_files"] = files
-    (partial / "summary.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n")
+    (partial / "summary.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     ledger.record(name, leads)
     os.replace(partial, final)
     return final

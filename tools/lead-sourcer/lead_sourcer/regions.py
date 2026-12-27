@@ -107,7 +107,7 @@ def counties() -> dict[str, County]:
 
 @lru_cache(maxsize=1)
 def metros() -> list[dict]:
-    return json.loads((DATA / "metros.json").read_text())
+    return json.loads((DATA / "metros.json").read_text(encoding="utf-8"))
 
 
 @dataclass

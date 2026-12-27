@@ -65,6 +65,10 @@ def main(argv: list[str] | None = None) -> int:
     send.add_argument("folder", type=Path)
     send.add_argument("--commit", action="store_true", help="write the leads into Apex")
 
+    # A Windows console may lack a letter that a town or business name has.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
     args = parser.parse_args(argv)
     args.home.mkdir(parents=True, exist_ok=True)
     try:

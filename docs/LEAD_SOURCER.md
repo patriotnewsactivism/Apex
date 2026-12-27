@@ -247,7 +247,7 @@ The data is free for commercial use. Overture's places come under CDLA Permissiv
 
 ## What was tested
 
-- 53 automated tests, run on every pull request: phone, email and website cleaning, chains, merging, regions, stopping partway, do-not-contact, and the Apex hand-off.
+- 54 automated tests, run on every pull request: phone, email and website cleaning, chains, merging, regions, stopping partway, do-not-contact, and the Apex hand-off.
 - The seven runs above, from an empty cache.
 - 4,405 Texas leads through Apex's real import code on a throwaway database: the preview wrote nothing, the import created 4,404 and refused the one on the opt-out list, and importing again created none.
 - Tested on Linux. CI also runs the tests on Windows.

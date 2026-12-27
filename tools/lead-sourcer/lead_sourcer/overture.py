@@ -123,7 +123,8 @@ class Places:
                                "Old releases are removed after about two months; leave --release off to use the newest.")
 
         def one(path: str) -> list[Group]:
-            meta = pq.read_metadata(self.fs.open_input_file(path))
+            with self.fs.open_input_file(path) as source:
+                meta = pq.read_metadata(source)
             col = {meta.row_group(0).column(i).path_in_schema: i for i in range(meta.num_columns)}
             out = []
             for g in range(meta.num_row_groups):
@@ -147,7 +148,7 @@ class Places:
             return
         for attempt in range(1, ATTEMPTS + 1):
             try:
-                table = self._open(g.part).read_row_group(g.index, columns=COLUMNS, use_threads=False)
+                table = self._read_group(g)
                 break
             except OSError as error:
                 if attempt == ATTEMPTS:
@@ -159,14 +160,17 @@ class Places:
         os.replace(partial, target)
         self.downloaded_groups += 1
 
-    def _open(self, part: str) -> pq.ParquetFile:
+    def _read_group(self, g: Group) -> pa.Table:
         # The footer is shared, but each read opens its own file: a reader keeps
         # every byte it has fetched, so a long-lived one grows without limit.
-        path = f"{self.prefix}/{part}"
+        path = f"{self.prefix}/{g.part}"
         with self._footer_lock:
-            if part not in self._footers:
-                self._footers[part] = pq.read_metadata(self.fs.open_input_file(path))
-        return pq.ParquetFile(self.fs.open_input_file(path), metadata=self._footers[part], pre_buffer=True)
+            if g.part not in self._footers:
+                with self.fs.open_input_file(path) as source:
+                    self._footers[g.part] = pq.read_metadata(source)
+        with self.fs.open_input_file(path) as source:
+            reader = pq.ParquetFile(source, metadata=self._footers[g.part], pre_buffer=True)
+            return reader.read_row_group(g.index, columns=COLUMNS, use_threads=False)
 
     def sync(self, boxes: Iterable[Box]) -> list[Path]:
         """Make sure every listing inside the boxes is in the cache."""

@@ -81,10 +81,10 @@ class Reading(Case):
 
     def test_a_dropped_connection_is_retried(self):
         places = self.places()
-        opened = places._open
-        with mock.patch.object(places, "_open", side_effect=[OSError("reset"), opened("part-00000-test-c000.zstd.parquet")]), \
+        group = places.groups()[0]
+        with mock.patch.object(places, "_read_group", side_effect=[OSError("reset"), places._read_group(group)]), \
                 mock.patch.object(overture.time, "sleep"):
-            places._fetch(places.groups()[0])
+            places._fetch(group)
         self.assertEqual(places.downloaded_groups, 1)
 
     def test_listings_outside_the_us_are_left_out(self):
@@ -98,6 +98,12 @@ class Reading(Case):
 
 
 class Running(Case):
+    def test_a_name_outside_the_windows_alphabet_is_written_whole(self):
+        # Files must be UTF-8 on every system, whatever its default is.
+        with mock.patch.object(sourcer, "ATTRIBUTION", "Kākāʻako"):
+            result = self.pull()
+        self.assertIn("Kākāʻako", (result.folder / "summary.json").read_bytes().decode("utf-8"))
+
     def test_leads_and_what_was_left_out(self):
         result = self.pull()
         self.assertEqual([x.company for x in result.leads], ["Acme Plumbing", "Best Drains"])
@@ -107,13 +113,13 @@ class Running(Case):
 
     def test_the_apex_file(self):
         result = self.pull()
-        with (result.folder / "apex-import-001.csv").open(newline="") as handle:
+        with (result.folder / "apex-import-001.csv").open(newline="", encoding="utf-8") as handle:
             rows = list(csv.DictReader(handle))
         self.assertEqual({k: rows[0][k] for k in ("Company Name", "Website", "Industry", "City", "Email", "Phone")}, {
             "Company Name": "Acme Plumbing", "Website": "acmeplumb.com", "Industry": "Plumbing", "City": "Memphis, TN",
             "Email": "office@acmeplumb.com", "Phone": "+19012664630"})
         self.assertEqual(rows[1]["Email"], "")
-        self.assertIn("Overture Maps Foundation", json.loads((result.folder / "summary.json").read_text())["attribution"])
+        self.assertIn("Overture Maps Foundation", json.loads((result.folder / "summary.json").read_text(encoding="utf-8"))["attribution"])
 
     def test_the_file_is_split_at_what_apex_accepts(self):
         with mock.patch.object(sourcer, "APEX_MAX_ROWS", 1):

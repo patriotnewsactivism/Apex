@@ -39,7 +39,7 @@ GRADES = "ABC"
 
 @lru_cache(maxsize=1)
 def _platforms() -> tuple[frozenset[str], frozenset[str]]:
-    lists = json.loads((DATA / "platforms.json").read_text())
+    lists = json.loads((DATA / "platforms.json").read_text(encoding="utf-8"))
     return frozenset(lists["shared"]), frozenset(lists["builders"])
 
 

@@ -82,7 +82,7 @@ def send(apex: Apex, ledger: Ledger, folder: Path, commit: bool, log: Callable[[
     files = sorted(folder.glob("apex-import-*.csv"))
     if not files:
         raise ApexError(f"{folder} has no apex-import files")
-    release = json.loads((folder / "summary.json").read_text())["overture_release"]
+    release = json.loads((folder / "summary.json").read_text(encoding="utf-8"))["overture_release"]
     done_file = folder / "apex-imported.json"
     done = set(json.loads(done_file.read_text())) if done_file.exists() else set()
     total = {"created": 0, "updated": 0, "skipped": 0, "blocked": 0}
