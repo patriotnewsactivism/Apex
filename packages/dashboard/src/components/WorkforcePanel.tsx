@@ -10,6 +10,12 @@ function dollars(micros: number): string {
   return `$${(micros / 1_000_000).toFixed(micros >= 1_000_000 ? 2 : 4)}`;
 }
 
+/** The feed shows the newest runs however old they are, so each line needs its
+ * date: without one, a two-day-old failure reads as if it just happened. */
+function when(at: string): string {
+  return new Date(at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+}
+
 export function WorkforcePanel() {
   const overview = useQuery({ queryKey: ['workforce-overview'], queryFn: () => api.workforce.overview() });
   const activity = useQuery({ queryKey: ['workforce-activity'], queryFn: () => api.workforce.activity(30) });
@@ -81,6 +87,7 @@ export function WorkforcePanel() {
         <div className="apex-eyebrow" style={{ marginBottom: 8 }}>Activity</div>
         {(activity.data ?? []).map((item, index) => (
           <div key={`${item.at}-${index}`} style={{ fontSize: 12.5, padding: '4px 0', color: item.kind === 'zero_output' ? 'var(--color-apex-orange)' : undefined }}>
+            <span style={{ color: 'var(--color-apex-muted)' }}>{when(item.at)} · </span>
             {item.headline}
             {item.detail ? <span style={{ color: 'var(--color-apex-muted)' }}> · {item.detail}</span> : null}
           </div>

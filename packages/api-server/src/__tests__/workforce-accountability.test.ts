@@ -108,6 +108,17 @@ describe('tiers and activity', () => {
     expect(feed[0].headline).toContain('produced deal created');
     expect(feed[1].kind).toBe('zero_output');
   });
+
+  it('says a failed run failed, and why, instead of calling it zero-output', () => {
+    const [item] = buildActivityFeed([
+      {
+        agentId: 'apex-ceo-001', objective: 'Process Goal', outcome: 'failed', createdAt: '2026-12-24T23:50:00Z',
+        detail: { error: 'All LLM providers failed or were unavailable. groq: HTTP 429' },
+      },
+    ]);
+    expect(item.headline).toBe('apex-ceo-001 run failed');
+    expect(item.detail).toBe('Process Goal · no AI provider could answer');
+  });
 });
 
 describe('practice pitch guardrails', () => {

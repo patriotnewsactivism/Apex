@@ -21,6 +21,7 @@
 
 import crypto from 'node:crypto';
 import { agentRunOutputs, db } from '@workspace/db';
+import { detectNonCompletion } from './non-completion.js';
 import { assessRunOutput, normalizeCostRoute } from './workforce-accountability.js';
 
 export type FinishedRunOutcome = 'done' | 'failed' | 'failed_retry_scheduled';
@@ -192,6 +193,21 @@ export async function recordFinishedRunOutput(
   };
 }
 
+/** Shortest answer that counts as a written result. Below this a "done" run is
+ * a status line, not a deliverable. */
+export const WRITTEN_RESULT_MIN_CHARS = 400;
+
+/** The written answer of a finished run, when it is one. Research, plans and
+ * drafts are delivered as text on the task row, so without this every one of
+ * them was flagged as having produced nothing. An answer that only says the
+ * work could not be done stays flagged. */
+export function writtenResultRef(taskId: string, result: string | null | undefined): string | null {
+  const text = result?.trim() ?? '';
+  if (text.length < WRITTEN_RESULT_MIN_CHARS) return null;
+  if (detectNonCompletion(text)) return null;
+  return `task:${taskId}#result`;
+}
+
 /** Map a task row (as TaskQueue sees it) to a finished-run record. */
 export function finishedRunInputForTask(
   task: {
@@ -201,6 +217,7 @@ export function finishedRunInputForTask(
     createdByAgentId?: string | null;
     retryCount?: number | null;
     resultArtifacts?: string[] | null;
+    result?: string | null;
     context?: Record<string, unknown> | null;
   },
   outcome: FinishedRunOutcome,
@@ -208,6 +225,10 @@ export function finishedRunInputForTask(
 ): FinishedRunInput {
   const module =
     typeof task.context?.module === 'string' ? (task.context.module as string) : null;
+  const written =
+    outcome === 'done' && !task.resultArtifacts?.some((a) => a.trim())
+      ? writtenResultRef(task.id, task.result)
+      : null;
   return {
     taskId: task.id,
     agentId: task.assignedAgentId ?? task.createdByAgentId ?? 'unassigned',
@@ -216,6 +237,7 @@ export function finishedRunInputForTask(
     module,
     outcome,
     resultArtifacts: task.resultArtifacts ?? null,
+    ...(written ? { artifactType: 'written_result', artifactRef: written } : {}),
     ...extra,
   };
 }

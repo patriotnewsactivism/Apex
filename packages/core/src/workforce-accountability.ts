@@ -45,6 +45,7 @@ export interface AgentRunOutput {
   tokensOut?: number | null;
   costMicros?: number | null;
   outcome?: string | null;
+  detail?: Record<string, unknown> | null;
   createdAt?: string | Date | null;
 }
 
@@ -309,6 +310,14 @@ export interface ActivityItem {
   kind: 'output' | 'zero_output' | 'delegation';
 }
 
+function failureSummary(output: AgentRunOutput): string {
+  const error = typeof output.detail?.error === 'string' ? output.detail.error : '';
+  const why = /All LLM providers failed/i.test(error)
+    ? 'no AI provider could answer'
+    : error.split('\n')[0]!.slice(0, 120) || 'no reason recorded';
+  return output.outcome === 'failed_retry_scheduled' ? `${why}, will retry` : why;
+}
+
 export function buildActivityFeed(outputs: AgentRunOutput[], limit = 50): ActivityItem[] {
   const items: ActivityItem[] = outputs.map((output) => {
     const assessment = assessRunOutput(output);
@@ -325,12 +334,15 @@ export function buildActivityFeed(outputs: AgentRunOutput[], limit = 50): Activi
           .join(' · '),
       };
     }
+    const failed = output.outcome === 'failed' || output.outcome === 'failed_retry_scheduled';
     return {
       at,
       agentId: output.agentId,
       kind: 'zero_output' as const,
-      headline: `${output.agentId} run flagged zero-output`,
-      detail: [output.objective, assessment.reason].filter(Boolean).join(' · '),
+      // A run that failed is not the same news as one that finished with
+      // nothing to show, and only one of them is the agent's doing.
+      headline: failed ? `${output.agentId} run failed` : `${output.agentId} run flagged zero-output`,
+      detail: [output.objective, failed ? failureSummary(output) : assessment.reason].filter(Boolean).join(' · '),
     };
   });
   return items.sort((a, b) => b.at.localeCompare(a.at)).slice(0, Math.max(1, limit));
