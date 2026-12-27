@@ -21,6 +21,7 @@ See:
 - `docs/ARCHITECTURE_DECISIONS.md` — durable architecture decisions that must not silently drift.
 - `SECURITY.md` — secrets, authentication, change-control, and vulnerability rules.
 - `docs/APEX_CLI_OPTIMIZATIONS.md` — local preflight exit codes, Python CLI stagnation guards, and output compression.
+- `docs/LEAD_SOURCER.md` — free bulk business leads by region and industry, how to import them, and the rules on contacting them.
 - `docs/CARTESIA_SALES_TOOLS.md` — optional Cartesia sales-agent tools, APEX call-event ingestion, calendar/SMS configuration, and phone transfer setup.
 
 ## Intelligence stack

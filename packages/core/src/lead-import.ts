@@ -145,6 +145,12 @@ export function normalizeImportPhone(raw: string | null | undefined): string | n
   return compact.startsWith('+') ? compact : `+${compact}`;
 }
 
+/** The ten digits that identify a US number, however it was typed or stored. */
+function phoneKey(raw: string | null | undefined): string | null {
+  const digits = (raw ?? '').replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
+  return digits.length >= 7 ? digits : null;
+}
+
 function lookupHeader(headers: string[], aliases: string[]): number {
   const keys = headers.map(headerKey);
   for (const alias of aliases) {
@@ -250,17 +256,21 @@ export function planLeadImport(input: {
   const byId = new Map<string, ExistingLeadSnapshot>();
   const byEmail = new Map<string, ExistingLeadSnapshot>();
   const bySite = new Map<string, ExistingLeadSnapshot>();
+  const byPhone = new Map<string, ExistingLeadSnapshot>();
   for (const row of input.existing) {
     const email = normalizeImportEmail(row.contactEmail);
     const site = normalizeWebsite(row.website);
     if (row.id) byId.set(row.id, row);
     if (email && !byEmail.has(email)) byEmail.set(email, row);
     if (site && !bySite.has(site)) bySite.set(site, row);
+    const phone = phoneKey(row.contactPhone);
+    if (phone && !byPhone.has(phone)) byPhone.set(phone, row);
   }
 
   const seenId = new Set<string>();
   const seenEmail = new Set<string>();
   const seenSite = new Set<string>();
+  const seenPhone = new Set<string>();
   const claimedIds = new Set<string>();
   const rows: ImportPlanRow[] = [];
 
@@ -272,14 +282,18 @@ export function planLeadImport(input: {
   for (const lead of input.leads) {
     const email = lead.contactEmail;
     const site = lead.website;
+    const phone = phoneKey(lead.contactPhone);
 
     // Identity, strongest key first. An id from our own export is exact; email
     // and website are heuristics, and the website one cannot tell two leads on
-    // the same domain apart — which is exactly what the id is for.
+    // the same domain apart — which is exactly what the id is for. Phone comes
+    // last: it is the only thing a phone-only lead can be recognized by, and
+    // without it every re-import of such a book inserted the whole book again.
     const existing =
       (lead.leadId && byId.get(lead.leadId)) ||
       (email && byEmail.get(email)) ||
       (site && bySite.get(site)) ||
+      (phone && byPhone.get(phone)) ||
       undefined;
 
     // The within-batch guard belongs ONLY on rows that would create a lead. Its
@@ -289,13 +303,18 @@ export function planLeadImport(input: {
     // a phone-only book shares domains heavily, so this used to discard ~4.5%
     // of a real round trip (measured 2026-10-12: 9 of 200 rows).
     if (!existing) {
-      if ((email && seenEmail.has(email)) || (site && !email && seenSite.has(site))) {
+      if (
+        (email && seenEmail.has(email))
+        || (site && !email && seenSite.has(site))
+        || (phone && !email && !site && seenPhone.has(phone))
+      ) {
         rows.push({ action: 'skip', reason: 'duplicate inside the file', lead });
         continue;
       }
       if (email) seenEmail.add(email);
       if (site) seenSite.add(site);
-      rows.push({ action: 'new', reason: 'no matching email or website', lead });
+      if (phone) seenPhone.add(phone);
+      rows.push({ action: 'new', reason: 'no matching email, website or phone', lead });
       continue;
     }
 
@@ -330,6 +349,9 @@ export function planLeadImport(input: {
     const merged: ImportedLead = {
       ...lead,
       decisionMakerName: prefer(lead.decisionMakerName, existing.decisionMakerName, input.overwrite),
+      // The route writes this column as given, so a row without an email used
+      // to erase the one already on file.
+      contactEmail: prefer(lead.contactEmail, existing.contactEmail, input.overwrite),
       contactPhone: prefer(lead.contactPhone, existing.contactPhone, input.overwrite),
       title: prefer(lead.title, existing.title, input.overwrite),
       linkedinUrl: prefer(lead.linkedinUrl, existing.linkedinUrl, input.overwrite),
@@ -347,7 +369,7 @@ export function planLeadImport(input: {
       || merged.employeeCount !== existing.employeeCount
       || merged.outreachAngle !== existing.outreachAngle
       || Object.keys(lead.enrichment).length > 0
-      || (lead.contactEmail && !existing.contactEmail);
+      || merged.contactEmail !== existing.contactEmail;
     rows.push(changed
       ? { action: 'update', reason: 'matched an existing lead', existingId: existing.id, lead: merged }
       : { action: 'skip', reason: 'already on file with the same contact fields', existingId: existing.id, lead: merged });
