@@ -77,7 +77,7 @@ Playbook `ai-call-optin` in `packages/core/src/sales-playbooks.ts` holds both. S
 
 1. **Sending route for cold email:** the owner's own sites come first. Cold email needs a separate domain and a paid inbox before Hunter can send from it.
 2. **Postal address** for the email footer. It is public in every email.
-3. **Seller name:** confirm "BuildMyBot (Outlawed Productions LLC)" is right.
+3. **Seller name:** the form says "BuildMyBot (Apex Work Solutions)", the name the owner gave on December 27, 2026. Confirm that "Apex Work Solutions" is the exact registered legal name. The privacy policy and terms still name Outlawed Productions LLC, and all three should name the same business before the form goes live.
 4. **A lawyer's read** of the wording and the open questions below.
 5. **Link secret and mail DNS:** `APEX_LINK_SIGNING_SECRET`, and SPF, DKIM and DMARC on the sending domain.
 6. **Calling limits:** each call waits for the operator's confirmations. Whether that should change is a separate decision.

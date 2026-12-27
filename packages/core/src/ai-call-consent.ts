@@ -12,7 +12,7 @@ import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 
 /** Legal name of the business the person agrees to hear from. */
 export function sellerLegalName(env: NodeJS.ProcessEnv = process.env): string {
-  return env.APEX_SELLER_LEGAL_NAME?.trim() || 'Outlawed Productions LLC';
+  return env.APEX_SELLER_LEGAL_NAME?.trim() || 'Apex Work Solutions';
 }
 
 /** The name people know it by. */
