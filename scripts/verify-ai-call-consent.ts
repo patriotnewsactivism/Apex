@@ -10,7 +10,9 @@ import { fileURLToPath } from 'node:url';
 import {
   aiCallOpening,
   callFormUrl,
+  campaignLabel,
   consentLifetimeDays,
+  consentSource,
   currentAiCallDisclosure,
   decideAiCallConsent,
   isOwnerPhone,
@@ -257,6 +259,10 @@ async function main(): Promise<void> {
     check('the form is public and the agreement list is not', index.indexOf('app.use(createAiCallConsentPublicRouter())') < index.indexOf("app.use('/api', requireAdminAuth)") && index.indexOf("createAiCallConsentAdminRouter())") > index.indexOf("app.use('/api', requireAdminAuth)"));
     const routes = read('packages/api-server/src/routes/ai-call-consent.ts');
     check('the form never ticks a box for anyone', !/type="checkbox"[^>]*\schecked/.test(routes));
+    const spot = read('docs/ai-call-signup-spot.html');
+    const links = [...spot.matchAll(/href="([^"]+)"/g)].map((match) => new URL(match[1]!.replace(/&amp;/g, '&')));
+    check('every sign-up spot links to the form with a label the form keeps', links.length === 3 && links.every((url) => url.origin === 'https://apexwork.org' && url.pathname === '/call-me' && consentSource(url.searchParams.get('src')) === 'web' && campaignLabel(url.searchParams.get('c')) === url.searchParams.get('c')), links.map(String));
+    check('a sign-up spot collects nothing itself', !/<(form|input|script)\b/i.test(spot));
     check('lining up calls from the form is off unless set', routes.includes("process.env.APEX_OPTIN_STAGE_CALLS === 'true'"));
   }
 

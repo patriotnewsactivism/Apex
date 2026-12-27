@@ -52,9 +52,22 @@ To change the wording, add a new version to `DISCLOSURES` in `packages/core/src/
 ## What sending can carry
 
 - **Resend, which Apex sends through, bans cold email** at any volume. Its [acceptable use policy](https://resend.com/legal/acceptable-use) requires every recipient to have opted in and allows account closure above 4% bounces or 0.08% complaints. Apex's own compliance check also refuses email to anyone without email consent. So Apex does not send the first email below to a cold list today.
+- **Other bulk services are no way around that.** [Brevo](https://www.brevo.com/legal/antispampolicy/) bars bought and scraped lists. [Twilio SendGrid](https://www.twilio.com/en-us/legal/service-country-specific-terms/email) requires consent before any marketing email. [Amazon SES](https://docs.aws.amazon.com/ses/latest/dg/tips-and-best-practices.html) says to send only to people who want the mail. [Apollo](https://www.apollo.io/acceptable-use-policy) requires consent too.
+- **Hunter is the closest free fit for small, hand-picked cold email.** Its free plan sends from one connected Gmail or Outlook inbox, up to 500 people per sequence, starting at [15 emails a day](https://help.hunter.io/en/articles/6732234-how-many-emails-can-i-send-per-day). It adds an unsubscribe line, and its [API](https://hunter.io/api/campaigns) can add people to a sequence without a paid plan. Its [content policy](https://hunter.io/transparency/content-policy) forbids using contacts found in Hunter as a mass list. Apex is not connected to it.
+- **The inbox has its own rules, and no free one clearly allows this.** [Free Gmail](https://support.google.com/mail/answer/16734397) forbids unsolicited commercial mail and can disable the account. [Zoho Mail](https://www.zoho.com/mail/help/usage-policy.html) forbids marketing mail. [Google Workspace](https://workspace.google.com/terms/use_policy/), though paid, lists unsolicited promotions as spam. [Microsoft](https://www.microsoft.com/en/servicesagreement) defines spam as unwanted or unsolicited *bulk* mail, so a paid Microsoft 365 inbox sending a few individually written emails a day is the closest fit, not a guarantee. Never connect a personal inbox or one on a main domain. Use a separate domain, so a block there does not reach the main one.
 - **Gmail** treats 5,000 or more messages a day to personal Gmail addresses as bulk and requires SPF, DKIM, DMARC, one-click unsubscribe, and spam complaints under 0.1%, never 0.3%. [Sender guidelines](https://support.google.com/a/answer/14229414).
 - **Pace.** Campaign batches stop at the saved daily email cap, 25 by default. They also stop when the last seven days show 5 or more bounces at 3% or higher, or 2 or more complaints at 0.08% or higher. Raise the cap slowly, and only while bounces and complaints stay low.
 - **Volume.** Calls are limited by how many people sign. As an illustration only, if 1 in 100 people who get an email signed, 10,000 calls a day would take a million emails a day. The sourced list holds about 4,600 email addresses, which at that rate is about 46 calls in total.
+
+## The sign-up spot
+
+`docs/ai-call-signup-spot.html` holds draft boxes for the owner's own sites. Open it in a browser to see them. Each links to the form and collects nothing itself, because only the form shows and records the agreement. No site uses them yet.
+
+Links carry `src=web&c=<site>`, so each agreement shows where the person came from: `buildmybot`, `apexwork`, `news-site`, `youtube`, `social`. For a video description or a post:
+
+> Run a business? Our AI answers the phone. Have it call you and hear it yourself: https://apexwork.org/call-me?src=web&c=youtube (AI voice, sales call, only if you sign up.)
+
+Publish a spot only once the form is live and the voice agent is ready to be judged by strangers.
 
 ## The first emails
 
@@ -62,7 +75,7 @@ Playbook `ai-call-optin` in `packages/core/src/sales-playbooks.ts` holds both. S
 
 ## To decide or supply before switching on
 
-1. **Sending route for cold email:** a service whose terms allow it, or ads and the website only.
+1. **Sending route for cold email:** the owner's own sites come first. Cold email needs a separate domain and a paid inbox before Hunter can send from it.
 2. **Postal address** for the email footer. It is public in every email.
 3. **Seller name:** confirm "BuildMyBot (Outlawed Productions LLC)" is right.
 4. **A lawyer's read** of the wording and the open questions below.
