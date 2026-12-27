@@ -1,4 +1,5 @@
 import { markLineBusy } from './line-activity.js';
+import { isOwnerPhone, withAiCallOpening, withAiCallRules } from './ai-call-consent.js';
 const CARTESIA_API = 'https://api.cartesia.ai';
 export const CARTESIA_API_VERSION = '2026-08-14';
 export const CARTESIA_SALES_AGENT_NAME = 'APEX Sales — BuildMyBot';
@@ -335,6 +336,16 @@ export async function startCartesiaSalesCall(
 ): Promise<StartCartesiaSalesCallResult> {
   const toNumber = normalizeE164(input.toNumber);
   if (!toNumber) throw new Error('Destination phone number is invalid.');
+  // Every AI call to someone else opens by saying who is calling, that it is
+  // an AI, and how to stop the calls. A caller's own opening or prompt cannot
+  // leave that out. The operator's practice calls keep their script.
+  if (input.operatorDirect !== true && !isOwnerPhone(toNumber) && input.firstMessage.trim() && input.assistantPrompt.trim()) {
+    input = {
+      ...input,
+      firstMessage: withAiCallOpening(input.firstMessage),
+      assistantPrompt: withAiCallRules(input.assistantPrompt, APEX_CARTESIA_CALLER_NUMBER),
+    };
+  }
   const { assertSendAllowed, currentSendCaller, openOutboundSendJob, recordOutboundSendResult, SendSafeguardError } = await import('./send-safeguard.js');
   let sendJobId = input.sendJobId ?? null;
   let safeguardRecipientId: string | null = null;

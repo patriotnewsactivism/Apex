@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import crypto from 'crypto';
 import { db, callBridgeSessions, integrationSettings } from '@workspace/db';
-import { SendBlockedError, assertContactSendable, commitSendRecord } from '@workspace/core';
+import { SendBlockedError, assertContactSendable, commitSendRecord, isOwnerPhone, withAiCallOpening } from '@workspace/core';
 import { and, desc, eq } from 'drizzle-orm';
 import { normalizeE164 } from './sales-ops.js';
 import { MARCUS_REHEARSAL_ASSISTANT, MARCUS_REHEARSAL_TEXML_APP, marcusRehearsalRequest, verifyMarcusRehearsalAssistant } from '../marcus-rehearsal.js';
@@ -176,6 +176,16 @@ function sanitizeAssistantCopy(text: string, firstName: string): string {
     .trim();
 }
 
+/** When the AI is the one calling, its first words say who is calling, that it
+ *  is an AI, and how to stop the calls. Practice calls to the operator keep
+ *  their script, and the newsroom assistant has its own opening. */
+function aiFirstGreeting(session: typeof callBridgeSessions.$inferSelect, greeting: string): string {
+  const aiCalls = (session.sessionMode ?? 'operator_first') === 'ai_first';
+  if (!aiCalls || process.env.APEX_BRIDGE_AI_MODE === 'newsroom') return greeting;
+  if (session.operatorNumber === session.customerNumber || isOwnerPhone(session.customerNumber)) return greeting;
+  return withAiCallOpening(greeting);
+}
+
 function assistantDynamicVariablesForSession(session: typeof callBridgeSessions.$inferSelect): Record<string, string> {
   const rawName = session.buyerName?.trim() || '';
   const fullName = !rawName || /^first\s+name$/i.test(rawName) ? 'there' : rawName;
@@ -190,7 +200,7 @@ function assistantDynamicVariablesForSession(session: typeof callBridgeSessions.
     call_context: selfTest
       ? 'Owner-requested internal self-pitch test. Use the saved buyer name. Never use Sam. Do not pretend they called you first.'
       : 'Outbound BuildMyBot sales call.',
-    requested_first_message: sanitizeAssistantCopy(session.assistantGreeting ?? '', firstName),
+    requested_first_message: aiFirstGreeting(session, sanitizeAssistantCopy(session.assistantGreeting ?? '', firstName)),
     // What the operator told the AI this call is about. It replaces the
     // standing "no specific script is armed" default so a bridge takeover is
     // about the conversation actually happening on the line.
@@ -450,6 +460,10 @@ export async function dialBridgeLeg(params: {
    *  in Pending sends waiting for two confirmations nobody is going to give.
    *  Agent-initiated sessions keep the full confirm flow. */
   operatorInitiated?: boolean;
+  /** Customer leg only: the operator is already on the line for a call they
+   *  placed. Without it a customer leg counts as an AI sales call, which needs
+   *  a signed agreement on file for the number. */
+  operatorLed?: boolean;
 }): Promise<{ callControlId: string } | { error: string; awaitingSafeguard?: boolean; sendJobId?: string }> {
   const apiKey = process.env.TELNYX_API_KEY;
   const connectionId = process.env.TELNYX_CALL_BRIDGE_CONNECTION_ID;
@@ -457,7 +471,8 @@ export async function dialBridgeLeg(params: {
   if (!apiKey || !connectionId || !from) {
     return { error: `TELNYX_API_KEY, TELNYX_CALL_BRIDGE_CONNECTION_ID, and APEX_FRONT_DESK_NUMBER=${APPROVED_APEX_OUTBOUND_NUMBER} are required for outbound Telnyx calls.` };
   }
-  const { assertSendAllowed, openOutboundSendJob, recordOutboundSendResult, SendSafeguardError } = await import('@workspace/core');
+  const { assertSendAllowed, isAiCallConsentBlock, openOutboundSendJob, recordOutboundSendResult, SendSafeguardError } = await import('@workspace/core');
+  const callLeg = params.role !== 'customer' ? 'internal' as const : params.operatorLed ? 'operator_led' as const : undefined;
   let sendJobId = params.sendJobId ?? null;
   let recipientId: string | null = null;
   try {
@@ -466,6 +481,7 @@ export async function dialBridgeLeg(params: {
         caller: params.operatorInitiated ? 'operator-dashboard' : 'tool',
         createdBy: params.operatorInitiated ? 'call-bridge-operator' : 'call-bridge',
         ...(params.operatorInitiated ? { operatorDirect: true } : {}),
+        ...(callLeg ? { callLeg } : {}),
         recipients: [{
           channel: 'phone',
           destination: params.to,
@@ -486,6 +502,7 @@ export async function dialBridgeLeg(params: {
     recipientId = cleared.id;
   } catch (error) {
     if (error instanceof SendSafeguardError) {
+      if (isAiCallConsentBlock(error.reason)) return { error: error.message };
       return { error: 'Nothing was sent. Clear this send in Pending sends.', awaitingSafeguard: true, sendJobId: error.jobId ?? sendJobId ?? undefined };
     }
     return { error: 'Send safeguard failed closed.' };
@@ -989,7 +1006,7 @@ async function attachSalesAi(
     instructions = playbook ? renderPlaybookTemplate(playbook.call.assistantPrompt, fields).text : greeting;
   }
   const firstName = firstNameFromDisplayName(session.buyerName);
-  greeting = sanitizeAssistantCopy(greeting, firstName);
+  greeting = aiFirstGreeting(session, sanitizeAssistantCopy(greeting, firstName));
   instructions = sanitizeAssistantCopy(instructions, firstName);
   const dynamicVariables = assistantDynamicVariablesForSession(session);
   const transcriptionStartedAt = Date.now();
@@ -1207,6 +1224,7 @@ async function dialerDialTarget(
     endConferenceOnExit: true,
     fromNumber: session.fromNumber ?? APEX_DIALER_CALLER_ID,
     operatorInitiated: true,
+    operatorLed: true,
   });
   if ('error' in result) {
     await db.update(callBridgeSessions).set({ status: 'failed', lastError: result.error, updatedAt: new Date() }).where(eq(callBridgeSessions.id, session.id));
@@ -1274,7 +1292,7 @@ export function createCallBridgeRouter(): Router {
       }
       const { openOutboundSendJob, assertSendAllowed, recordOutboundSendResult } = await import('@workspace/core');
       const job = await openOutboundSendJob({
-        caller: 'operator-dashboard', operatorDirect: true, createdBy: 'marcus-rehearsal',
+        caller: 'operator-dashboard', operatorDirect: true, callLeg: 'internal', createdBy: 'marcus-rehearsal',
         recipients: [{ channel: 'phone', destination, messageText: 'Marcus supporter-script rehearsal', payload: { kind: 'telnyx_marcus_rehearsal' } }],
       });
       jobId = job.jobId;
@@ -2003,6 +2021,8 @@ export function createCallBridgeWebhookRouter(): Router {
             sessionId: session.id,
             endConferenceOnExit: true,
             operatorInitiated: session.createdByAgentId === 'operator',
+            // The operator's own leg just answered: they are on this call.
+            operatorLed: true,
           });
           if ('error' in result) {
             await db

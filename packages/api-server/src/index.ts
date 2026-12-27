@@ -75,6 +75,7 @@ import { createSalesFloorRouter } from './routes/sales-floor.js';
 import { createPublicWebinarRouter, createWebinarAdminRouter } from './routes/webinars.js';
 import { createWorkforceRouter } from './routes/workforce.js';
 import { createPilotIntakeAdminRouter, createPilotIntakePublicRouter } from './routes/pilot-intake.js';
+import { createAiCallConsentAdminRouter, createAiCallConsentPublicRouter } from './routes/ai-call-consent.js';
 import { createReportingIntegrationsRouter } from './routes/reporting-integrations.js';
 import { createQwenVideoRouter } from './routes/qwen-video.js';
 import { requireAdminAuth, requireOwnerPrivate } from './middleware/auth.js';
@@ -648,6 +649,11 @@ async function main() {
   // application only — sends no email/invite/outreach. Listing is admin-only.
   app.use('/api/pilot', createPilotIntakePublicRouter());
 
+  // Public form for written agreement to AI calls, plus the stop and
+  // unsubscribe pages. Root paths, so they must come before the dashboard
+  // fallback below. They place no call and send nothing.
+  app.use(createAiCallConsentPublicRouter());
+
   // Everything else under /api is locked down behind a bearer token.
   app.use('/api', requireAdminAuth);
 
@@ -700,6 +706,7 @@ async function main() {
   app.use('/api/webinar/admin', createWebinarAdminRouter(ceo));
   app.use('/api/workforce', createWorkforceRouter());
   app.use('/api/pilot/admin', createPilotIntakeAdminRouter());
+  app.use('/api/ai-call-consents', createAiCallConsentAdminRouter());
   app.use('/api/reporting-integrations', createReportingIntegrationsRouter());
 
   // Token spend observability (token-ledger.ts). Before this, "are we about to

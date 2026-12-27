@@ -147,6 +147,7 @@ jobs:
           pnpm --filter @workspace/core exec tsx "$GITHUB_WORKSPACE/scripts/verify-buildmybot-lead-ingest.ts"
           pnpm --filter @workspace/core exec tsx "$GITHUB_WORKSPACE/scripts/verify-sales-outbound.ts"
           pnpm --filter @workspace/core exec tsx "$GITHUB_WORKSPACE/scripts/verify-send-safeguard.ts"
+          pnpm --filter @workspace/core exec tsx "$GITHUB_WORKSPACE/scripts/verify-ai-call-consent.ts"
           pnpm --filter @workspace/core exec tsx "$GITHUB_WORKSPACE/scripts/verify-operator-alerts.ts"
           pnpm --filter @workspace/core exec tsx "$GITHUB_WORKSPACE/scripts/verify-governed-loop-invariants.ts"
           pnpm --filter @workspace/executor exec tsx "$GITHUB_WORKSPACE/scripts/verify-executor-dispatch.ts"
@@ -401,6 +402,11 @@ jobs:
           CRM_TEST_DATABASE_URL: postgres://postgres:local-test-only@127.0.0.1:5435/apex_crm_verify
           CI: true
         run: pnpm --filter @workspace/core exec tsx "$GITHUB_WORKSPACE/scripts/verify-crm.ts"
+      - name: Verify that an AI call needs a signed agreement, against PostgreSQL
+        env:
+          CRM_TEST_DATABASE_URL: postgres://postgres:local-test-only@127.0.0.1:5435/apex_crm_verify
+          CI: true
+        run: pnpm --filter @workspace/api-server exec tsx "$GITHUB_WORKSPACE/scripts/verify-ai-call-consent-postgres.ts"
 
   cooldown-postgres:
     # Proves provider/credential cooldowns survive a worker restart against a

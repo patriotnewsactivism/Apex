@@ -129,7 +129,8 @@ export async function deliverQueuedEmailSend(
 ): Promise<{ success: boolean; status: string; providerId?: string; error?: string; complianceWarning?: string }> {
   const { db, emailSends } = await import('@workspace/db');
   const { eq } = await import('drizzle-orm');
-  const { appendComplianceFooter } = await import('./outbound-policy.js');
+  const { appendComplianceFooter, unsubscribeHeaders } = await import('./outbound-policy.js');
+  const { callFormUrl, unsubscribeUrl } = await import('./ai-call-consent.js');
   const email = toEmail.trim().toLowerCase();
 
   const { assertSendAllowed, currentSendCaller, openOutboundSendJob, recordOutboundSendResult, SendSafeguardError } = await import('./send-safeguard.js');
@@ -225,6 +226,12 @@ export async function deliverQueuedEmailSend(
     );
   }
 
+  // One link per email, so a signed form can be traced to the email it came from.
+  if (html.includes('{{callFormLink}}') || options.text?.includes('{{callFormLink}}')) {
+    const formLink = callFormUrl(sendId);
+    html = html.replaceAll('{{callFormLink}}', formLink.replaceAll('&', '&amp;'));
+    if (options.text) options = { ...options, text: options.text.replaceAll('{{callFormLink}}', formLink) };
+  }
   const unresolved = [...new Set([...unresolvedMergeTokens(subject), ...unresolvedMergeTokens(html)])];
   if (unresolved.length > 0) {
     return fail('failed', `Unresolved merge field${unresolved.length === 1 ? '' : 's'}: ${unresolved.join(', ')}`);
@@ -244,8 +251,12 @@ export async function deliverQueuedEmailSend(
   if (options.requireCompliance && !postal) {
     return fail('failed', 'Live email requires a postal address on the outbound policy before it can send.');
   }
+  const unsubscribeLink = unsubscribeUrl(sendId);
+  if (options.requireCompliance && !unsubscribeLink && !options.unsubscribeEmail?.trim()) {
+    return fail('failed', 'Live email needs a working unsubscribe: set APEX_LINK_SIGNING_SECRET, or an unsubscribe address on the outbound policy.');
+  }
   if (postal) {
-    const footed = appendComplianceFooter(bodyHtml, bodyText, postal, options.unsubscribeEmail ?? null);
+    const footed = appendComplianceFooter(bodyHtml, bodyText, postal, options.unsubscribeEmail ?? null, unsubscribeLink);
     bodyHtml = footed.html;
     bodyText = footed.text;
   } else if (!options.requireCompliance) {
@@ -272,7 +283,10 @@ export async function deliverQueuedEmailSend(
         html: bodyHtml,
         text: bodyText,
         ...(replyTo ? { reply_to: replyTo } : {}),
-        headers: { 'Message-ID': emailMessageId },
+        headers: {
+          'Message-ID': emailMessageId,
+          ...(postal ? unsubscribeHeaders(unsubscribeLink, options.unsubscribeEmail ?? null) : {}),
+        },
         tags: [{ name: 'apex_send_id', value: sendId }],
       }),
     });

@@ -14,6 +14,7 @@ import {
   runWithSendCaller,
   type SendChannel,
 } from '../packages/core/src/send-safeguard.ts';
+import { signedAgreement } from './ai-call-consent-fixture.ts';
 
 let failures = 0;
 
@@ -57,8 +58,10 @@ async function main(): Promise<void> {
   console.log('── channels blocked without clearance ──');
   const channels: SendChannel[] = ['email', 'phone', 'sms', 'calendar'];
   for (const channel of channels) {
-    const { safeguard } = engine();
+    const { safeguard, store } = engine();
     const destination = channel === 'phone' || channel === 'sms' ? '8325550100' : 'person@example.com';
+    // AI calls need a signed agreement first (verify-ai-call-consent.ts).
+    store.aiCallConsents.set('+18325550100', signedAgreement('+18325550100', store.now()));
     const created = await safeguard.createJob({
       caller: 'tool',
       createdBy: 'verify',
@@ -324,6 +327,7 @@ async function main(): Promise<void> {
       operatorDirect: true,
       recipients: [{ channel: 'phone', destination: '+17135550199', messageText: 'test call' }],
     });
+    store.aiCallConsents.set('+17135550199', signedAgreement('+17135550199', store.now()));
     check('operator-direct job is already sending', direct.job.status === 'sending' && direct.job.fullAuto === true);
     check('operator-direct job records both confirmations without a typed code', Boolean(direct.job.confirm1At && direct.job.confirm2At && direct.job.codeVerifiedAt));
     const cleared = await safeguard.assertSendAllowed(direct.job.id, '+17135550199', 'phone');

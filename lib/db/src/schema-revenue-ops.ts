@@ -206,6 +206,48 @@ export const consentRelations = relations(consentRecords, ({ one }) => ({
 }));
 
 // ═══════════════════════════════════════════════════════════════════════════════
+// AI CALL CONSENTS (signed agreements to AI sales calls)
+// ═══════════════════════════════════════════════════════════════════════════════
+// One row per signed form, with the exact wording the person saw. Evidence is
+// write-once and rows are never deleted (triggers in 20261227_ai_call_consent.sql).
+// The send safeguard refuses an AI sales call without a valid row for the number;
+// consent_records above stays the per-channel summary.
+
+export const aiCallConsents = pgTable('ai_call_consents', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  organizationId: text('organization_id').notNull(),
+  contactId: uuid('contact_id').notNull(), // contacts.id
+  phoneE164: varchar('phone_e164', { length: 20 }).notNull(),
+  fullName: text('full_name').notNull(),
+  signature: text('signature').notNull(),
+  businessName: text('business_name').notNull(),
+  email: text('email').notNull(),
+  timezone: text('timezone').notNull(),
+  sellerName: text('seller_name').notNull(),
+  disclosureVersion: text('disclosure_version').notNull(),
+  disclosureText: text('disclosure_text').notNull(),
+  disclosureSha256: text('disclosure_sha256').notNull(),
+  emailOptIn: boolean('email_opt_in').notNull().default(false),
+  pageUrl: text('page_url').notNull(),
+  ipAddress: text('ip_address'),
+  userAgent: text('user_agent'),
+  source: text('source').notNull().default('web'), // email | ad | web
+  campaign: text('campaign'),
+  emailSendId: text('email_send_id'), // email_sends.id when the form was opened from an email
+  leadId: text('lead_id'), // researched_leads.id
+  grantedAt: timestamp('granted_at', { withTimezone: true }).notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  revokedAt: timestamp('revoked_at', { withTimezone: true }),
+  revokedReason: text('revoked_reason'),
+  revokedBy: text('revoked_by'),
+  callJobId: text('call_job_id'), // send_jobs.id staged from this agreement
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => ({
+  phoneIdx: index('ai_call_consents_phone_idx').on(table.phoneE164, table.grantedAt.desc()),
+  contactIdx: index('ai_call_consents_contact_idx').on(table.contactId),
+}));
+
+// ═══════════════════════════════════════════════════════════════════════════════
 // SUPPRESSIONS (cross-channel DNC)
 // ═══════════════════════════════════════════════════════════════════════════════
 // Supersedes emailSuppressions for cross-channel suppression.
@@ -1157,6 +1199,8 @@ export type Company = typeof companies.$inferSelect;
 export type NewCompany = typeof companies.$inferInsert;
 export type Contact = typeof contacts.$inferSelect;
 export type NewContact = typeof contacts.$inferInsert;
+export type AiCallConsent = typeof aiCallConsents.$inferSelect;
+export type NewAiCallConsent = typeof aiCallConsents.$inferInsert;
 export type ConsentRecord = typeof consentRecords.$inferSelect;
 export type NewConsentRecord = typeof consentRecords.$inferInsert;
 export type Suppression = typeof suppressions.$inferSelect;
