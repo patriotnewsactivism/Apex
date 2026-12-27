@@ -28,6 +28,25 @@ jobs:
       - name: Verify local CLI optimizations
         run: python -m unittest discover -s tests -p test_apex_optimizations.py -v
 
+  lead-sourcer:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    defaults:
+      run:
+        working-directory: tools/lead-sourcer
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python -m pip install -r requirements.txt
+      # Uses made-up listings and a fake Apex, so it needs no network or secrets.
+      - run: python -m unittest discover -s tests
+
   production-checks:
     runs-on: ubuntu-latest
     timeout-minutes: 20

@@ -142,3 +142,46 @@ describe("lead import round trip", () => {
     expect(plan.rows.every((r) => r.reason !== "duplicate inside the file")).toBe(true);
   });
 });
+
+describe("lead import identity by phone", () => {
+  const phoneOnly = (id: string, phone: string, email: string | null = null): ExistingLeadSnapshot => ({
+    id,
+    contactEmail: email,
+    website: null,
+    decisionMakerName: null,
+    contactPhone: phone,
+    title: null,
+    linkedinUrl: null,
+    employeeCount: null,
+    outreachAngle: null,
+    enrichment: null,
+  });
+  const incoming = (phone: string, website: string | null = null) => ({ ...row(null, phone), website });
+
+  it("matches a phone-only lead already on file, however the number is written", () => {
+    const plan = planLeadImport({
+      leads: [incoming("+19012665555"), incoming("+19012667777")],
+      existing: [phoneOnly("a", "(901) 266-5555"), phoneOnly("b", "+1 901-266-7777")],
+      overwrite: false,
+    });
+    expect(plan.rows.map((r) => [r.action, r.existingId])).toEqual([["update", "a"], ["update", "b"]]);
+  });
+
+  it("adds a phone-only business once when a file repeats it", () => {
+    const plan = planLeadImport({
+      leads: [incoming("+19012665555"), incoming("+19012665555")],
+      existing: [],
+      overwrite: false,
+    });
+    expect(plan.counts).toEqual({ created: 1, updated: 0, skipped: 1 });
+  });
+
+  it("keeps the email on file when the incoming row has none", () => {
+    const plan = planLeadImport({
+      leads: [incoming("+19012665555")],
+      existing: [phoneOnly("a", "+19012665555", "office@example-plumbing.com")],
+      overwrite: true,
+    });
+    expect(plan.rows[0].lead.contactEmail).toBe("office@example-plumbing.com");
+  });
+});
