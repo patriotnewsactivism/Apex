@@ -12,12 +12,14 @@ import {
   callFormUrl,
   campaignLabel,
   consentLifetimeDays,
+  consentSellerName,
   consentSource,
   currentAiCallDisclosure,
   decideAiCallConsent,
   isOwnerPhone,
   normalizeNanpPhone,
   readEmailLink,
+  sellerLegalName,
   signEmailLink,
   unsubscribeUrl,
   validateAiCallConsentForm,
@@ -173,6 +175,10 @@ async function main(): Promise<void> {
 
   console.log('── the form ──');
   {
+    const named = { APEX_SELLER_LEGAL_NAME: 'Example Holdings LLC' };
+    check('no business is named until its registered name is set', sellerLegalName({}) === null && sellerLegalName({ APEX_SELLER_LEGAL_NAME: '  ' }) === null && consentSellerName({}) === 'BuildMyBot' && !/, from /.test(aiCallOpening({})));
+    check('the registered name goes in the agreement and the opening', consentSellerName(named) === 'BuildMyBot (Example Holdings LLC)' && /for BuildMyBot, from Example Holdings LLC\. /.test(aiCallOpening(named)));
+    check('the agreement names the registered business', /BuildMyBot \(Example Holdings LLC\)/.test(currentAiCallDisclosure(named).text), currentAiCallDisclosure(named).text);
     const wording = currentAiCallDisclosure();
     const good = {
       full_name: 'Pat Example', signature: 'pat example', business_name: 'Example Plumbing', email: 'Pat@Example.com',
@@ -194,7 +200,7 @@ async function main(): Promise<void> {
     check('only full US-style numbers count', normalizeNanpPhone('1 713 555 0142') === LEAD && normalizeNanpPhone('713555014') === null && normalizeNanpPhone('call 713 555 0142') === null && normalizeNanpPhone('0135550142') === null);
     const text = wording.text;
     for (const [what, pattern] of [
-      ['names the seller', /BuildMyBot \(Apex Work Solutions\)/],
+      ['names the seller', /BuildMyBot/],
       ['says the calls sell something', /sell them to me/],
       ['says the voice may be AI, artificial or prerecorded', /artificial voice made by AI, a prerecorded voice/],
       ['says dialing may be automatic', /dials automatically/],
@@ -211,7 +217,7 @@ async function main(): Promise<void> {
   console.log('── what the call says ──');
   {
     const opening = aiCallOpening();
-    check('the first words say it is an AI, who is calling, and how to stop', /AI assistant/.test(opening) && /BuildMyBot/.test(opening) && /Apex Work Solutions/.test(opening) && /Say "stop"/.test(opening));
+    check('the first words say it is an AI, who is calling, and how to stop', /AI assistant/.test(opening) && /BuildMyBot/.test(opening) && /Say "stop"/.test(opening));
     check('the opening is added once', withAiCallOpening(withAiCallOpening('Hi there.')) === `${opening} Hi there.`);
     const once = withAiCallRules('You are Don, a sales rep.', '+18325550100');
     check('the rules come before any campaign prompt and are added once', once.startsWith('CALL RULES') && withAiCallRules(once, '+18325550100') === once);
@@ -258,6 +264,7 @@ async function main(): Promise<void> {
     const index = read('packages/api-server/src/index.ts');
     check('the form is public and the agreement list is not', index.indexOf('app.use(createAiCallConsentPublicRouter())') < index.indexOf("app.use('/api', requireAdminAuth)") && index.indexOf("createAiCallConsentAdminRouter())") > index.indexOf("app.use('/api', requireAdminAuth)"));
     const routes = read('packages/api-server/src/routes/ai-call-consent.ts');
+    check('the form is closed until the registered name is set', (routes.match(/if \(!sellerLegalName\(\)\) return closed\(res\);/g) ?? []).length === 2);
     check('the form never ticks a box for anyone', !/type="checkbox"[^>]*\schecked/.test(routes));
     const spot = read('docs/ai-call-signup-spot.html');
     const links = [...spot.matchAll(/href="([^"]+)"/g)].map((match) => new URL(match[1]!.replace(/&amp;/g, '&')));

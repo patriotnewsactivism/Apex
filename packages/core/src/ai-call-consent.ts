@@ -10,9 +10,12 @@ import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 
 // ─── Who is asking ────────────────────────────────────────────────────────────
 
-/** Legal name of the business the person agrees to hear from. */
-export function sellerLegalName(env: NodeJS.ProcessEnv = process.env): string {
-  return env.APEX_SELLER_LEGAL_NAME?.trim() || 'Apex Work Solutions';
+/** Legal name of the business the person agrees to hear from: the name it is
+ *  registered under with its state, which an AI call has to open with. There is
+ *  no default. Until it is set the form stays closed, so nobody can agree to
+ *  calls from a business that does not exist yet. */
+export function sellerLegalName(env: NodeJS.ProcessEnv = process.env): string | null {
+  return env.APEX_SELLER_LEGAL_NAME?.trim() || null;
 }
 
 /** The name people know it by. */
@@ -23,7 +26,8 @@ export function sellerBrand(env: NodeJS.ProcessEnv = process.env): string {
 /** Name written into the agreement. An agreement made with one seller never
  *  covers calls for another, so changing this makes older agreements unusable. */
 export function consentSellerName(env: NodeJS.ProcessEnv = process.env): string {
-  return `${sellerBrand(env)} (${sellerLegalName(env)})`;
+  const legalName = sellerLegalName(env);
+  return legalName ? `${sellerBrand(env)} (${legalName})` : sellerBrand(env);
 }
 
 /** Public origin of the form and the opt-out pages, without a trailing slash. */
@@ -305,7 +309,8 @@ export function isOwnerPhone(destination: string, env: NodeJS.ProcessEnv = proce
 /** First words of every AI sales call: who is calling, that it is an AI, and
  *  how to make it stop. */
 export function aiCallOpening(env: NodeJS.ProcessEnv = process.env): string {
-  return `Hi, this is an AI assistant calling for ${sellerBrand(env)}, from ${sellerLegalName(env)}. You asked for this call on our website. Say "stop" at any time and we will not call you again.`;
+  const legalName = sellerLegalName(env);
+  return `Hi, this is an AI assistant calling for ${sellerBrand(env)}${legalName ? `, from ${legalName}` : ''}. You asked for this call on our website. Say "stop" at any time and we will not call you again.`;
 }
 
 export function withAiCallOpening(firstMessage: string, env: NodeJS.ProcessEnv = process.env): string {
