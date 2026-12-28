@@ -41,6 +41,7 @@ import { WebinarBuilder } from './components/WebinarBuilder.js';
 import { WebinarRoom } from './components/WebinarRoom.js';
 import { VerifyScalePanel } from './components/VerifyScalePanel.js';
 import { PendingSendsPanel } from './components/PendingSendsPanel.js';
+import { AiCallConsentPanel } from './components/AiCallConsentPanel.js';
 import { PilotApplicationsPanel } from './components/PilotApplicationsPanel.js';
 import { NewsroomPanel } from './components/NewsroomPanel.js';
 import {
@@ -73,6 +74,7 @@ import {
   Scale,
   BookUser,
   Send,
+  PhoneCall,
   BarChart3,
   Plug,
   Newspaper,
@@ -333,6 +335,7 @@ function Sidebar({
         { id: 'chat', label: 'Talk to APEX', icon: <MessageSquare size={16} /> },
         { id: 'approvals', label: 'Approvals', icon: <ShieldCheck size={16} /> },
         { id: 'pending-sends', label: 'Pending sends', icon: <Send size={16} /> },
+        { id: 'ai-call-consents', label: 'AI-call consents', icon: <PhoneCall size={16} /> },
         { id: 'verify-scale', label: 'Verify & Scale', icon: <Scale size={16} /> },
       ],
     },
@@ -1003,6 +1006,7 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
     ),
     approvals: <ApprovalQueue />,
     'pending-sends': <PendingSendsPanel />,
+    'ai-call-consents': <AiCallConsentPanel />,
     'pilot-applications': <PilotApplicationsPanel />,
     'verify-scale': <VerifyScalePanel />,
     health: <HealthPanel />,
@@ -1039,6 +1043,7 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
     logs: { title: 'Log Stream', kicker: 'Workforce' },
     approvals: { title: 'Approval Queue', kicker: 'Command' },
     'pending-sends': { title: 'Pending sends', kicker: 'Command' },
+    'ai-call-consents': { title: 'AI-call consents', kicker: 'Command' },
     'pilot-applications': { title: 'Pilot applications', kicker: 'Revenue' },
     'verify-scale': { title: 'Verify & Scale', kicker: 'Growth control' },
     health: { title: 'System Health', kicker: 'Systems' },

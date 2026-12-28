@@ -182,14 +182,22 @@ export async function selectVoiceProvider(
     };
   }
 
-  // 3. Policy compatibility — filter out providers that don't support the
-  //    required dialect/language. For now, this is a no-op until we model
-  //    provider capabilities. Defer to provider capability registry.
-  //    (TODO: integrate with provider capability registry)
+  // 3. Policy compatibility — drop providers whose configured languages or
+  //    dialects do not cover the requested call. An empty list means the
+  //    connection did not declare a restriction, so existing rows keep working.
+  const languageCompatible = eligible.filter((c) =>
+    providerSupportsLanguage(c.configuration, context),
+  );
+  if (languageCompatible.length === 0) {
+    return {
+      provider: null,
+      reason: `No connected telephony provider supports language=${context?.language ?? 'any'} dialect=${context?.dialect ?? 'any'}.`,
+    };
+  }
 
   // 4. If a specific provider was requested, try it first
   if (desiredProvider) {
-    const desired = eligible.find(c => c.provider === desiredProvider);
+    const desired = languageCompatible.find(c => c.provider === desiredProvider);
     if (desired && getCircuitStatus(desired.provider) !== 'open') {
       return {
         provider: mapConnectionToProvider(desired),
@@ -200,7 +208,7 @@ export async function selectVoiceProvider(
 
   // 5. Sort by priority, then health score, then latency
   //    For now, priority is the tiebreaker; health is computed from circuit state.
-  const sorted = eligible.sort((a, b) => {
+  const sorted = languageCompatible.sort((a, b) => {
     // Priority first (lower = higher priority)
     if (a.priority !== b.priority) return a.priority - b.priority;
     // Circuit state: healthy > degraded
@@ -218,6 +226,29 @@ export async function selectVoiceProvider(
     provider: mapConnectionToProvider(selected),
     selectedProviderId: selected.id,
   };
+}
+
+function asStringList(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+    .map((item) => item.trim().toLowerCase());
+}
+
+/** True when the provider declared no restriction, or the request matches it. */
+export function providerSupportsLanguage(
+  configuration: Record<string, unknown> | null | undefined,
+  context?: { dialect?: string; language?: string },
+): boolean {
+  if (!context?.language && !context?.dialect) return true;
+  const languages = asStringList(configuration?.supportedLanguages ?? configuration?.supported_languages);
+  const dialects = asStringList(configuration?.supportedDialects ?? configuration?.supported_dialects);
+  if (context.language && languages.length > 0 && !languages.includes(context.language.trim().toLowerCase())) {
+    return false;
+  }
+  if (context.dialect && dialects.length > 0 && !dialects.includes(context.dialect.trim().toLowerCase())) {
+    return false;
+  }
+  return true;
 }
 
 function mapConnectionToProvider(conn: {
@@ -266,6 +297,8 @@ export interface InitiateCallInput {
   strategyId?: string;
   steps?: Array<{ channel: string; content?: string }>;
   sendJobId?: string | null;
+  language?: string;
+  dialect?: string;
 }
 
 export interface InitiateCallResult {
@@ -281,7 +314,10 @@ export interface InitiateCallResult {
 
 export async function initiateOutboundCall(input: InitiateCallInput): Promise<InitiateCallResult> {
   // 1. Select provider
-  const selection = await selectVoiceProvider(input.organizationId, undefined, {});
+  const selection = await selectVoiceProvider(input.organizationId, undefined, {
+    language: input.language,
+    dialect: input.dialect,
+  });
   if (!selection.provider) {
     return { success: false, error: selection.reason };
   }

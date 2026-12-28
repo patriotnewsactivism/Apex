@@ -109,6 +109,10 @@ export interface TimelineRow {
   timezone: string;
   summary: string;
   meetingId: string | null;
+  /** Shared with Atlas CRM / AtlasDesk: provider event id or meeting id. */
+  externalId?: string | null;
+  /** Shared retry key so a second write of the same booking is a no-op. */
+  idempotencyKey?: string | null;
 }
 
 

@@ -1351,6 +1351,41 @@ export const api = {
     },
   },
 
+  aiCallConsents: {
+    list: () => apiFetch<{ consents: Array<{
+      id: string;
+      fullName: string;
+      phoneE164: string;
+      businessName: string;
+      email: string;
+      grantedAt: string;
+      expiresAt: string;
+      revokedAt: string | null;
+      revokedReason: string | null;
+    }> }>('/ai-call-consents'),
+    optOuts: () => apiFetch<{ optOuts: Array<{
+      id: string;
+      contactId: string | null;
+      phoneE164: string | null;
+      email: string | null;
+      channel: string;
+      reason: string;
+      source: string | null;
+      createdAt: string;
+      liftedAt: string | null;
+    }> }>('/ai-call-consents/opt-outs'),
+    readiness: () => apiFetch<{
+      sellerName: string;
+      sellerLegalNameSet: boolean;
+      formUrl: string;
+      wording: string;
+    }>('/ai-call-consents/readiness'),
+    revoke: (id: string, reason: string) => apiFetch<{ revoked: boolean }>(`/ai-call-consents/${encodeURIComponent(id)}/revoke`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    }),
+  },
+
   sendSafeguard: {
     list: () => apiFetch<{ locked: boolean; jobs: SendJobView[] }>('/send-safeguard/jobs'),
     status: () => apiFetch<{ locked: boolean }>('/send-safeguard/status'),

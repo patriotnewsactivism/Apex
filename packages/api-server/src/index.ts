@@ -28,6 +28,7 @@ import { setupLiveVoice } from './live-voice.js';
 import { createGoalsRouter } from './routes/goals.js';
 import { createMissionsRouter } from './routes/missions.js';
 import { createRevenueOpsWebhookRouter } from './routes/revenue-ops-webhooks.js';
+import { createApexStreamIngestRouter, lastStreamEventAt } from './routes/apex-stream-ingest.js';
 import { createChatRouter } from './routes/chat.js';
 import { createTranscribeRouter } from './routes/transcribe.js';
 import { createProjectsRouter } from './routes/projects.js';
@@ -566,6 +567,7 @@ async function main() {
           })(),
         };
       })(),
+      last_stream_event_at: await lastStreamEventAt(),
       timestamp: Date.now(),
     };
   }
@@ -597,6 +599,13 @@ async function main() {
   // Telnyx webhook — receives inbound call events from Telnyx (server-to-server).
   // Must be mounted BEFORE requireAdminAuth for the same reason as Vapi.
   app.use('/api/telnyx', createTelnyxWebhookRouter());
+
+  // Generic RevenueOps provider webhooks. Signature-verified, fail-closed,
+  // mounted before requireAdminAuth because providers cannot carry a Bearer token.
+  app.use('/api/revenue-ops', createRevenueOpsWebhookRouter());
+
+  // One-way APEX-Stream ingest. HMAC secret, not the admin token.
+  app.use('/api/ingest', createApexStreamIngestRouter());
 
   // Resend webhook — receives delivery/open/click/bounce/complaint events for
   // outbound sales email (server-to-server, verified via Svix signature
@@ -931,10 +940,18 @@ async function main() {
       if (req.path.startsWith('/api') || req.path.startsWith('/ws')) {
         return next();
       }
-      // The app shell still renders for any path, but only real client routes
-      // answer 200. Everything else is a 404 so crawlers and link checkers stop
-      // treating every typo URL as a copy of the homepage.
-      if (!isClientRoutePath(req.path)) res.status(404);
+      // Real client routes get the app shell. Unknown paths get a dedicated
+      // 404 page so /webinar, /booking, and /consent do not render the homepage.
+      if (!isClientRoutePath(req.path)) {
+        res.status(404);
+        const notFound = join(dashboardDist, '404.html');
+        if (existsSync(notFound)) {
+          res.sendFile(notFound);
+          return;
+        }
+        res.type('html').send('<!doctype html><title>Page not found</title><p>Page not found. <a href="/">Apex home</a></p>');
+        return;
+      }
       res.sendFile(join(dashboardDist, 'index.html'));
     });
     console.log('✅ Dashboard static files served from:', dashboardDist);

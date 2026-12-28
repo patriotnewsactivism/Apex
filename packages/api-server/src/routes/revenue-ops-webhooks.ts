@@ -11,40 +11,17 @@
 
 import { Router, type Request, type Response } from 'express';
 import crypto from 'crypto';
-import { db } from '@workspace/db';
+import { db, decrypt } from '@workspace/db';
 import { providerEvents, providerConnections, calls } from '@workspace/db';
 import { eq, and } from 'drizzle-orm';
 import { commitSendRecord } from '@workspace/core';
+import {
+  authorizeRevenueOpsWebhook,
+  bufferFromRawBody,
+  webhookSecretFromCredentials,
+} from '../revenue-ops-webhook-auth.js';
 
 const RAW_BODY_CAP = 256 * 1024; // 256 KB — webhooks are small JSON
-
-function bufferFromRawBody(req: Request): Buffer | null {
-  // Express does not retain the raw body after JSON parsing. We read from
-  // the socket on demand. If the body was already consumed (parsed), this
-  // returns null and we store a structural copy instead.
-  try {
-    const raw = (req as Request & { rawBody?: Buffer }).rawBody;
-    if (raw && raw.length > 0) return raw.length <= RAW_BODY_CAP ? raw : raw.subarray(0, RAW_BODY_CAP);
-  } catch {
-    // noop
-  }
-  return null;
-}
-
-/** HMAC-SHA256 signature verification. Returns true when the signature matches. */
-function verifySignature(
-  rawBody: Buffer,
-  signatureHeader: string | undefined,
-  secret: string,
-): boolean {
-  if (!signatureHeader) return false;
-  const expected = crypto.createHmac('sha256', secret).update(rawBody).digest('base64');
-  try {
-    return crypto.timingSafeEqual(Buffer.from(signatureHeader), Buffer.from(expected));
-  } catch {
-    return false;
-  }
-}
 
 /** Derive a stable event id for idempotency. */
 function deriveEventId(provider: string, externalEventId: string | undefined): string | null {
@@ -76,14 +53,10 @@ async function storeEvent(
   eventId: string,
   eventType: string,
   payload: unknown,
-  rawBody: Buffer | null,
-): Promise<void> {
+  _rawBody: Buffer | null,
+): Promise<'inserted' | 'duplicate'> {
   const receivedAt = new Date();
-  const payloadJson = JSON.stringify(payload);
-  // Truncate raw body to cap so we don't store multi-MB blobs
-  const rawJson = rawBody ? rawBody.length <= RAW_BODY_CAP ? rawBody.toString('base64') : null : null;
-
-  await db.insert(providerEvents).values({
+  const inserted = await db.insert(providerEvents).values({
     id: crypto.randomUUID(),
     provider,
     externalEventId: eventId,
@@ -92,7 +65,37 @@ async function storeEvent(
     receivedAt,
     status: 'received',
     attemptCount: 1,
-  }).onConflictDoNothing();
+  }).onConflictDoNothing().returning({ id: providerEvents.id });
+  return inserted.length > 0 ? 'inserted' : 'duplicate';
+}
+
+async function resolveProviderWebhookSecret(provider: string): Promise<string | undefined> {
+  if (provider === 'telnyx' || provider === 'vapi' || provider === 'retell' || provider === 'twilio') {
+    try {
+      const [conn] = await db
+        .select({ encryptedCredentials: providerConnections.encryptedCredentials, status: providerConnections.status })
+        .from(providerConnections)
+        .where(and(
+          eq(providerConnections.provider, provider),
+          eq(providerConnections.status, 'connected'),
+        ))
+        .limit(1);
+      const stored = conn?.encryptedCredentials;
+      const ciphertext = stored && typeof stored.ciphertext === 'string' ? stored.ciphertext : null;
+      const encryptionKey = process.env.APEX_ENCRYPTION_KEY?.trim();
+      if (ciphertext && encryptionKey) {
+        const plain = await decrypt(ciphertext, encryptionKey);
+        const fromStore = webhookSecretFromCredentials(plain);
+        if (fromStore) return fromStore;
+      } else if (stored) {
+        const fromStore = webhookSecretFromCredentials(stored);
+        if (fromStore) return fromStore;
+      }
+    } catch (err) {
+      console.warn(`[RevenueOps Webhook] could not decrypt stored credentials for ${provider}:`, err instanceof Error ? err.message : String(err));
+    }
+  }
+  return process.env[`${provider.toUpperCase()}_WEBHOOK_SECRET`]?.trim() || undefined;
 }
 
 export function createRevenueOpsWebhookRouter(): Router {
@@ -115,60 +118,23 @@ export function createRevenueOpsWebhookRouter(): Router {
     }
 
     // ── 2. Read raw body ─────────────────────────────────────────────────────
-    // We need the raw bytes for signature verification. Express body-parser
-    // consumes the stream; we try to retain it via a middleware that captures
-    // req.rawBody. If that didn't run, we still process but skip signature
-    // verification for this request (log a warning).
+    // Signature verification needs the exact bytes. express.json() in index.ts
+    // stashes them on req.rawBody. Missing raw body fails closed.
 
-    const rawBody = bufferFromRawBody(req);
+    const rawBody = bufferFromRawBody(req as Request & { rawBody?: Buffer }, RAW_BODY_CAP);
     const body = (req.body as Record<string, unknown>) ?? {};
 
     // ── 3. Get the provider secret ───────────────────────────────────────────
-    // Try provider_connections first, fall back to env var.
+    const secret = await resolveProviderWebhookSecret(provider);
+    const signatureHeader = req.headers['x-telnyx-signature'] as string | undefined
+      ?? req.headers['x-vapi-signature'] as string | undefined
+      ?? req.headers['x-signature'] as string | undefined
+      ?? req.headers['x-webhook-signature'] as string | undefined
+      ?? req.headers['x-apex-signature'] as string | undefined;
 
-    let secret: string | undefined;
-
-    if (provider === 'telnyx' || provider === 'vapi' || provider === 'retell' || provider === 'twilio') {
-      const [conn] = await db
-        .select({ encryptedCredentials: providerConnections.encryptedCredentials, status: providerConnections.status })
-        .from(providerConnections)
-        .where(and(
-          eq(providerConnections.provider, provider),
-          eq(providerConnections.status, 'connected'),
-        ))
-        .limit(1);
-
-      if (conn?.encryptedCredentials && Object.keys(conn.encryptedCredentials).length > 0) {
-        // The crypto helpers live in lib/db/src/crypto.js but are not yet
-        // re-exported from @workspace/db. For now, fall through to env var
-        // so a deployed webhook still works without the decryption wiring.
-        // TODO: decrypt the provider-specific webhook secret from
-        // encryptedCredentials once the crypto helper is exported.
-        console.info(`[RevenueOps Webhook] ${provider} has stored credentials in provider_connections but decryption is not wired yet; using env var fallback.`);
-      }
-    }
-
-    // Fallback env var for providers not yet in provider_connections, or when
-    // decryption fails. Do NOT require the env var — log and continue without
-    // signature verification so a missing secret doesn't drop legitimate events.
-    if (!secret) {
-      secret = process.env[`${provider.toUpperCase()}_WEBHOOK_SECRET`] as string | undefined;
-    }
-
-    if (!secret) {
-      console.warn(`[RevenueOps Webhook] No secret configured for ${provider}; skipping signature verification for this request.`);
-    }
-
-    // ── 4. Verify signature (when secret available) ─────────────────────────
-    if (secret && rawBody) {
-      const signatureHeader = req.headers['x-telnyx-signature'] as string | undefined
-        ?? req.headers['x-vapi-signature'] as string | undefined
-        ?? req.headers['x-signature'] as string | undefined
-        ?? req.headers['x-webhook-signature'] as string | undefined;
-
-      if (!verifySignature(rawBody, signatureHeader, secret)) {
-        return res.status(403).json({ error: 'Invalid signature' });
-      }
+    const auth = authorizeRevenueOpsWebhook({ secret, rawBody, signatureHeader });
+    if (!auth.ok) {
+      return res.status(auth.status).json({ error: auth.error });
     }
 
     // ── 5. Check timestamp freshness (±5 min) ───────────────────────────────
@@ -200,7 +166,16 @@ export function createRevenueOpsWebhookRouter(): Router {
 
     try {
       if (eventId) {
-        await storeEvent(provider, eventId, eventType, body, rawBody);
+        const stored = await storeEvent(provider, eventId, eventType, body, rawBody);
+        if (stored === 'duplicate') {
+          return res.status(200).json({
+            received: true,
+            duplicate: true,
+            provider,
+            event_id: eventId,
+            event_type: eventType,
+          });
+        }
       }
 
       // ── 7. Return 200 immediately ──────────────────────────────────────────
@@ -214,20 +189,12 @@ export function createRevenueOpsWebhookRouter(): Router {
       });
 
       // ── 8. Queue async processing (fire-and-forget) ────────────────────────
-      // Do NOT do AI work inline with the webhook. Queue a background job or
-      // emit an event that the revenue workforce runner picks up. For now we
-      // log and let the existing call-event machinery handle known event types.
+      // Duplicate deliveries returned above never reach this handler.
       void handleWebhookAsync(provider, eventId, eventType, body, rawBody).catch((err) => {
         console.error(`[RevenueOps Webhook] async handler failed for ${provider}:${eventId}:`, err instanceof Error ? err.message : String(err));
       });
       return;
     } catch (storeErr) {
-      // A store failure must not drop the webhook. If the insert failed because
-      // of a conflict (ON CONFLICT DO NOTHING), that's fine — it's a duplicate.
-      if (storeErr instanceof Error && storeErr.message.includes('duplicate')) {
-        res.status(200).json({ received: true, duplicate: true, provider, event_type: eventType });
-        return;
-      }
       console.error(`[RevenueOps Webhook] failed to store event for ${provider}:`, storeErr instanceof Error ? storeErr.message : String(storeErr));
       return res.status(500).json({ error: 'Webhook storage failed' });
     }

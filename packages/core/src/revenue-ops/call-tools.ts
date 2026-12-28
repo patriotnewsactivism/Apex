@@ -37,6 +37,8 @@ export const revenueCallTools: ToolDefinition<any>[] = [
       fromNumber: z.string().optional().describe('E.164 number to call from (uses provider default if omitted)'),
       providerConnectionId: z.string().optional().describe('Specific provider connection to use (let router select if omitted)'),
       strategyId: z.string().optional().describe('Outreach strategy UUID for context'),
+      language: z.string().optional().describe('BCP-47 language the provider must support, e.g. en'),
+      dialect: z.string().optional().describe('Dialect the provider must support, e.g. en-US'),
     }),
     requiresApproval: true,
     async execute(input: z.infer<typeof this.schema>, _ctx: any) {
@@ -49,6 +51,8 @@ export const revenueCallTools: ToolDefinition<any>[] = [
         fromNumber: input.fromNumber ?? undefined,
         providerConnectionId: input.providerConnectionId ?? undefined,
         strategyId: input.strategyId ?? undefined,
+        language: input.language ?? undefined,
+        dialect: input.dialect ?? undefined,
       });
 
       if (!result.success) {
@@ -81,15 +85,45 @@ export const revenueCallTools: ToolDefinition<any>[] = [
       providerConnectionId: z.string().optional().describe('Provider connection for the transfer (uses call\'s provider if omitted)'),
     }),
     requiresApproval: false,
-    async execute(_input: z.infer<typeof this.schema>, _ctx: any) {
-      // TODO: implement provider-specific transfer dispatch.
-      // For now, markers the call as transfer-pending. Real transfer requires
-      // provider adapter integration (Telnyx call-control transfer API).
-      return {
-        ok: false,
-        error: 'call_transfer is not yet wired to a provider adapter.',
-        callId: _input.callId,
-      };
+    async execute(input: z.infer<typeof this.schema>, _ctx: any) {
+      if (!callTransferConfigured()) {
+        return {
+          ok: false,
+          error: 'call_transfer is disabled because no transfer provider is configured.',
+          callId: input.callId,
+        };
+      }
+      const [call] = await db.select().from(calls).where(eq(calls.id, input.callId)).limit(1);
+      if (!call) return { ok: false, error: `Call ${input.callId} not found.`, callId: input.callId };
+      if (call.status !== 'answered' && call.status !== 'bridged') {
+        return { ok: false, error: `Call ${input.callId} is ${call.status}; transfer needs answered or bridged.`, callId: input.callId };
+      }
+      const callControlId = call.callControlId;
+      const telnyxKey = process.env.TELNYX_API_KEY?.trim();
+      if (!callControlId || !telnyxKey) {
+        return { ok: false, error: 'This call has no Telnyx call-control id to transfer.', callId: input.callId };
+      }
+      const transferRes = await fetch(
+        `https://api.telnyx.com/v2/calls/${encodeURIComponent(callControlId)}/actions/transfer`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${telnyxKey}`,
+          },
+          body: JSON.stringify({ to: input.toNumber, timeout_secs: 30 }),
+        },
+      );
+      if (!transferRes.ok) {
+        const detail = await transferRes.text().catch(() => '');
+        return {
+          ok: false,
+          error: `Telnyx transfer failed (${transferRes.status})${detail ? `: ${detail.slice(0, 200)}` : ''}`,
+          callId: input.callId,
+        };
+      }
+      await db.update(calls).set({ status: 'bridged', updatedAt: new Date() }).where(eq(calls.id, input.callId));
+      return { ok: true, callId: input.callId, transferred: true, toNumber: input.toNumber };
     },
   },
   {
@@ -199,3 +233,14 @@ export const revenueCallTools: ToolDefinition<any>[] = [
     },
   },
 ];
+
+/** Telnyx call-control transfer is available only when the API key is set. */
+export function callTransferConfigured(env: NodeJS.ProcessEnv = process.env): boolean {
+  return Boolean(env.TELNYX_API_KEY?.trim());
+}
+
+/** Agent-facing call tools. call_transfer is omitted when no transfer provider is configured. */
+export function listRevenueCallTools(env: NodeJS.ProcessEnv = process.env): ToolDefinition<any>[] {
+  if (callTransferConfigured(env)) return revenueCallTools;
+  return revenueCallTools.filter((tool) => tool.name !== 'call_transfer');
+}

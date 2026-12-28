@@ -64,6 +64,7 @@ const DRAWER = [
   { id: 'chat', label: 'Talk to APEX' },
   { id: 'newsroom', label: 'Newsroom' },
   { id: 'pending-sends', label: 'Pending sends' },
+  { id: 'ai-call-consents', label: 'AI-call consents' },
   { id: 'sales-ops', label: 'Revenue Operations' },
   { id: 'pilot-applications', label: 'Pilot applications' },
   { id: 'territories', label: 'Territories' },
@@ -100,7 +101,7 @@ const DRAWER = [
 // A clean run that skipped a view is the same lie as a clean run that could not
 // see overflow, so an unknown id is FATAL rather than a warning.
 const NAV_ID_TO_LABEL = {
-  command: 'Command Center', chat: 'Talk to APEX', newsroom: 'Newsroom', mission: 'Mission Control', approvals: 'Approvals', 'pending-sends': 'Pending sends',
+  command: 'Command Center', chat: 'Talk to APEX', newsroom: 'Newsroom', mission: 'Mission Control', approvals: 'Approvals', 'pending-sends': 'Pending sends', 'ai-call-consents': 'AI-call consents',
   agents: 'Agent Network', tasks: 'Work Queue', logs: 'Activity Log',
   'webinar-builder': 'Webinar Builder', 'atlas-crm': 'Atlas CRM',
   'sales-ops': 'Revenue Operations', 'pilot-applications': 'Pilot applications', leads: 'Prospects', contacts: 'Contacts', deals: 'Pipeline', companies: 'Companies', territories: 'Territories', webinars: 'Webinar Director', reporting: 'Reporting', integrations: 'Integrations', suggestions: 'Suggestions',

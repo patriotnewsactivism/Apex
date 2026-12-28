@@ -12,6 +12,8 @@ describe('isClientRoutePath', () => {
   it('answers 404 for anything else', () => {
     expect(isClientRoutePath('/pricing')).toBe(false);
     expect(isClientRoutePath('/webinar')).toBe(false);
+    expect(isClientRoutePath('/booking')).toBe(false);
+    expect(isClientRoutePath('/consent')).toBe(false);
     expect(isClientRoutePath('/webinar/a/b')).toBe(false);
     expect(isClientRoutePath('/wp-login.php')).toBe(false);
   });

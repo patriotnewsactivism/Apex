@@ -10,6 +10,7 @@ import {
   db,
   emailSends,
   researchedLeads,
+  suppressions,
 } from '@workspace/db';
 import { and, desc, eq, gt, isNotNull, isNull, sql } from 'drizzle-orm';
 import {
@@ -240,6 +241,35 @@ export async function revokeAiCallConsent(consentId: string, reason: string, by:
 
 export async function listAiCallConsents(limit = 100): Promise<ConsentRow[]> {
   return db.select().from(aiCallConsents).orderBy(desc(aiCallConsents.grantedAt)).limit(Math.min(Math.max(limit, 1), 500));
+}
+
+/** Recent phone and all-channel opt-outs for the consent dashboard. Read only. */
+export async function listAiCallOptOuts(limit = 100): Promise<Array<{
+  id: string;
+  contactId: string | null;
+  phoneE164: string | null;
+  email: string | null;
+  channel: string;
+  reason: string;
+  source: string | null;
+  createdAt: Date;
+  liftedAt: Date | null;
+}>> {
+  const rows = await db.select({
+    id: suppressions.id,
+    contactId: suppressions.contactId,
+    phoneE164: suppressions.phoneE164,
+    email: suppressions.email,
+    channel: suppressions.channel,
+    reason: suppressions.reason,
+    source: suppressions.source,
+    createdAt: suppressions.createdAt,
+    liftedAt: suppressions.liftedAt,
+  }).from(suppressions)
+    .where(sql`${suppressions.channel} IN ('phone', 'all')`)
+    .orderBy(desc(suppressions.createdAt))
+    .limit(Math.min(Math.max(limit, 1), 500));
+  return rows;
 }
 
 /**

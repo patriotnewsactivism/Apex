@@ -2,7 +2,7 @@ import crypto from 'crypto';
 import { Router } from 'express';
 import { eq, desc, and, ilike, sql } from 'drizzle-orm';
 import { broadcast } from '../websocket.js';
-import { mapImportRows, planLeadImport, recordsFromCsv, type ImportedLead } from '@workspace/core';
+import { mapImportRows, planLeadImport, recordsFromCsv, notifyQualifiedLead, type ImportedLead } from '@workspace/core';
 
 export function createLeadsRouter(): Router {
   const router = Router();
@@ -532,6 +532,12 @@ export function createLeadsRouter(): Router {
         pipelineState: researchedLeads.pipelineState,
         qualifiedAt: researchedLeads.qualifiedAt,
         pipelineMetadata: researchedLeads.pipelineMetadata,
+        companyName: researchedLeads.companyName,
+        website: researchedLeads.website,
+        industry: researchedLeads.industry,
+        decisionMakerName: researchedLeads.decisionMakerName,
+        contactEmail: researchedLeads.contactEmail,
+        contactPhone: researchedLeads.contactPhone,
       })
       .from(researchedLeads)
       .where(eq(researchedLeads.id, leadId))
@@ -600,6 +606,18 @@ export function createLeadsRouter(): Router {
       .from(researchedLeads)
       .where(eq(researchedLeads.id, leadId))
       .limit(1);
+
+    if (status === 'qualified' && previousStatus !== 'qualified') {
+      void notifyQualifiedLead({
+        leadId,
+        businessName: existing.companyName,
+        websiteUrl: existing.website,
+        industry: existing.industry,
+        contactName: existing.decisionMakerName,
+        contactEmail: existing.contactEmail,
+        contactPhone: existing.contactPhone,
+      });
+    }
 
     res.json({
       success: true,

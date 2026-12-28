@@ -58,6 +58,9 @@ export const goals = pgTable('goals', {
   createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
   completedAt: timestamp('completed_at', { withTimezone: true, mode: 'date' }),
   result: text('result'),
+  // Structured ingest payload (APEX-Stream events and similar). Nullable so
+  // existing goals stay valid; writers that need a source reference store it here.
+  context: jsonb('context').$type<Record<string, unknown>>(),
 });
 
 // ─── Tasks ────────────────────────────────────────────────────────────────────

@@ -24,6 +24,8 @@ import {
   type SendJobKind,
   type TimelineRow,
 } from './types.js';
+import { notifyBookedCall } from '../portfolio-webhook.js';
+import { isAtlasTimelineKind, notifyAtlasCrmTimeline } from '../atlas-crm-webhook.js';
 
 export interface SettingsPort {
   get(organizationId: string): Promise<CalendarSettings>;
@@ -463,8 +465,8 @@ export class CalendarBookingService {
   /**
    * Cal.com already emails public-link guests. APEX mirrors the booking onto
    * Google with sendUpdates="none" so it does not send a second invite.
-   * Rows are appended to `interactions` by the production repository.
-   * TODO(crm): also write these to the CRM `contact_timeline`.
+   * Rows are appended to `interactions` by the production repository and to
+   * CRM `contact_timeline` with a shared external_id and idempotency_key.
    */
   async ingestCalWebhook(organizationId: string, booking: CalWebhookBooking): Promise<{ duplicate: boolean; meetingId: string | null; conflict: boolean }> {
     const claim = await this.deps.repo.claimEvent('cal.com', `${booking.trigger}:${booking.uid}`);
@@ -651,8 +653,9 @@ export class CalendarBookingService {
     meetingId: string | null,
   ): Promise<void> {
     // Append-only calendar history (UTC occurredAt, America/Chicago shown by
-    // the API). TODO(crm): the CRM `contact_timeline` does not see these rows
-    // yet; call its writer from here as well.
+    // the API). Production also writes CRM contact_timeline with the same
+    // external_id / idempotency_key Atlas CRM and AtlasDesk expect.
+    const idempotencyKey = `calendar:${kind}:${meetingId ?? 'none'}:${occurredAt.toISOString()}`;
     await this.deps.repo.appendTimeline({
       id: randomUUID(),
       organizationId,
@@ -665,6 +668,48 @@ export class CalendarBookingService {
       timezone,
       summary,
       meetingId,
+      externalId: meetingId,
+      idempotencyKey,
+    });
+    if (kind === 'booking' && meetingId) {
+      void notifyBookedCall({
+        meetingId,
+        businessName: summary,
+        contactName: actor.name,
+      });
+    }
+    if (meetingId && isAtlasTimelineKind(kind)) {
+      void this.notifyAtlas(organizationId, contactId, kind, occurredAt, timezone, summary, meetingId, idempotencyKey);
+    }
+  }
+
+  private async notifyAtlas(
+    organizationId: string,
+    contactId: string | null,
+    kind: 'booking' | 'reschedule' | 'cancellation' | 'no_show',
+    occurredAt: Date,
+    timezone: string,
+    summary: string,
+    meetingId: string,
+    idempotencyKey: string,
+  ): Promise<void> {
+    const meeting = await this.deps.repo.getMeeting(meetingId);
+    const contact = contactId ? await this.deps.repo.getContact(organizationId, contactId) : null;
+    await notifyAtlasCrmTimeline({
+      kind,
+      meetingId,
+      idempotencyKey,
+      occurredAt,
+      summary,
+      contactId,
+      contactName: contact?.name ?? (typeof meeting?.metadata.attendeeName === 'string' ? meeting.metadata.attendeeName : null),
+      contactEmail: contact?.email ?? (typeof meeting?.metadata.attendeeEmail === 'string' ? meeting.metadata.attendeeEmail : null),
+      title: meeting?.title ?? summary,
+      start: meeting?.start ?? null,
+      end: meeting?.end ?? null,
+      status: meeting?.status ?? null,
+      meetingUrl: meeting?.meetingUrl ?? null,
+      timezone,
     });
   }
 
