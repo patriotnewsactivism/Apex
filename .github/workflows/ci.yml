@@ -123,7 +123,7 @@ jobs:
           pnpm --filter @workspace/core exec tsx "$GITHUB_WORKSPACE/scripts/verify-model-routing-policy.ts"
           pnpm --filter @workspace/core exec tsx "$GITHUB_WORKSPACE/scripts/verify-model-intelligence.ts"
           pnpm --filter @workspace/core exec tsx "$GITHUB_WORKSPACE/scripts/verify-agent-model-display.ts"
-          pnpm --filter @workspace/api-server exec vitest run src/__tests__/login-guard.test.ts src/__tests__/runtime-provenance.test.ts src/__tests__/llm-provider-health.test.ts src/__tests__/openrouter-account-exclusions.test.ts src/__tests__/public-health.test.ts src/__tests__/crm-operator-session.test.ts src/__tests__/crm-integrations.test.ts src/__tests__/lead-write-path.test.ts src/__tests__/copilot-actions.test.ts src/__tests__/client-routes.test.ts src/__tests__/webinar-rate-limit.test.ts src/__tests__/pilot-payment-link.test.ts
+          pnpm --filter @workspace/api-server exec vitest run src/__tests__/login-guard.test.ts src/__tests__/runtime-provenance.test.ts src/__tests__/llm-provider-health.test.ts src/__tests__/openrouter-account-exclusions.test.ts src/__tests__/public-health.test.ts src/__tests__/crm-operator-session.test.ts src/__tests__/crm-integrations.test.ts src/__tests__/lead-write-path.test.ts src/__tests__/copilot-actions.test.ts src/__tests__/client-routes.test.ts src/__tests__/webinar-rate-limit.test.ts src/__tests__/pilot-payment-link.test.ts src/__tests__/revenue-ops-webhooks.test.ts src/__tests__/apex-stream-ingest.test.ts
           pnpm --filter @workspace/api-server exec tsx "$GITHUB_WORKSPACE/scripts/verify-websocket-auth.ts"
           pnpm --filter @workspace/api-server exec tsx "$GITHUB_WORKSPACE/scripts/verify-websocket-lifecycle.ts"
           pnpm --filter @workspace/api-server exec tsx "$GITHUB_WORKSPACE/scripts/verify-live-voice-reconnect.ts"
@@ -162,6 +162,7 @@ jobs:
           pnpm --filter @workspace/core exec tsx "$GITHUB_WORKSPACE/scripts/verify-crm-reporting.ts"
           pnpm --filter @workspace/core exec tsx "$GITHUB_WORKSPACE/scripts/verify-briefing.ts"
           pnpm --filter @workspace/core exec tsx "$GITHUB_WORKSPACE/scripts/verify-crm-integrations.ts"
+          pnpm --filter @workspace/core exec tsx "$GITHUB_WORKSPACE/scripts/verify-portfolio-integration.ts"
 
       - name: Build dashboard
         run: pnpm --filter @workspace/dashboard run build

@@ -100,7 +100,7 @@ The one concrete, low-risk integration opportunity found: letting an Apex goal c
 3. **What Apex does with it**: create a `goals` row with a structured `context` payload carrying the Apex-Stream event, tagged so it's traceable back to the originating `anomaly`/`comment` ID — never a blind LLM summary that loses the source reference.
 4. **What this deliberately does not do**: give Apex any write access to Apex-Stream's evidence store, bypass Apex-Stream's own approval workflow for posting replies, or make Apex's uptime a dependency for Apex-Stream's core monitoring/evidence functions.
 
-This audit did not implement this contract — it did not exist before and inventing the exact route/payload shape without a concrete first use case (which finding types should actually generate which kind of goal) would be speculative. It's scoped precisely enough here that implementing it is a single, bounded follow-up task once a first use case is picked.
+This contract is implemented as `POST /api/ingest/apex-stream-event`. The route verifies HMAC-SHA256 with `APEX_STREAM_INGEST_SECRET`, accepts `anomaly.detected` and `comment.flagged` events that carry `source_event_id`, `event_type`, and `evidence_hash`, and stores that payload on `goals.context` while creating an approval task. Duplicate `source_event_id` deliveries are idempotent. Apex does not take an AWS SDK dependency or share Apex-Stream's database.
 
 ## Apex-Agent disposition
 
@@ -116,7 +116,7 @@ Apex already implements essentially the full "detected, isolated, logged, retrie
 
 ## Observability
 
-Apex: public `/health` (status and build SHA; HTTP 503 when the task queue is broken) and authenticated `GET /api/health/detail` (task-queue verdict, workforce liveness, LLM capacity, spend, workers), `/api/tokens` (spend), structured logs. Apex-Stream: `/health` (DB reachability only — the README itself is careful to say this doesn't prove the agent fleet is healthy), `/api/audit/verify` (recomputes the entire hash chain on demand), per-agent heartbeats. **Recommendation, not implemented in this audit**: if the Apex↔Apex-Stream integration above is built, Apex's own `/health` or a new `/api/status` should surface "last Apex-Stream event received at X" so an operator can tell the integration itself is alive, distinct from either system's own health.
+Apex: public `/health` (status and build SHA; HTTP 503 when the task queue is broken) and authenticated `GET /api/health/detail` (task-queue verdict, workforce liveness, LLM capacity, spend, workers), `/api/tokens` (spend), structured logs. Apex-Stream: `/health` (DB reachability only — the README itself is careful to say this doesn't prove the agent fleet is healthy), `/api/audit/verify` (recomputes the entire hash chain on demand), per-agent heartbeats. Authenticated `GET /api/health/detail` includes `last_stream_event_at` so an operator can tell the Apex-Stream ingest path is alive, distinct from either system's own health. Public `GET /health` stays status and build only.
 
 ## Deployment model
 

@@ -9,6 +9,7 @@ import {
   currentAiCallDisclosure,
   isOwnerPhone,
   listAiCallConsents,
+  listAiCallOptOuts,
   loadOutboundPolicy,
   markDoNotContactByDestination,
   normalizeNanpPhone,
@@ -234,6 +235,14 @@ export function createAiCallConsentAdminRouter(): Router {
       res.json({ consents: await listAiCallConsents() });
     } catch (error) {
       res.status(500).json({ error: error instanceof Error ? error.message : 'Could not read the agreements.' });
+    }
+  });
+
+  router.get('/opt-outs', async (_req, res) => {
+    try {
+      res.json({ optOuts: await listAiCallOptOuts() });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : 'Could not read opt-outs.' });
     }
   });
 

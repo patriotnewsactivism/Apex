@@ -14,6 +14,8 @@ import {
   suppressions,
 } from '@workspace/db';
 import { loadOutboundPolicy } from '../outbound-policy-store.js';
+import { insertTimelineEvent } from '../crm/store.js';
+import { CRM_ORGANIZATION_ID } from '../crm/pure.js';
 import { CalendarBookingService, type SettingsPort } from './booking-service.js';
 import { sendSafeguardInviteGate } from './invite-gate.js';
 import { isCalendarExclusionError } from './errors.js';
@@ -240,6 +242,8 @@ export class PostgresCalendarRepository implements CalendarRepository {
   }
 
   async appendTimeline(row: TimelineRow): Promise<void> {
+    const externalId = row.externalId ?? row.meetingId;
+    const idempotencyKey = row.idempotencyKey ?? `calendar:${row.kind}:${row.meetingId ?? row.id}`;
     await db.insert(interactions).values({
       id: row.id,
       organizationId: row.organizationId,
@@ -248,7 +252,7 @@ export class PostgresCalendarRepository implements CalendarRepository {
       direction: 'internal',
       type: row.kind,
       provider: 'google',
-      externalId: row.meetingId,
+      externalId,
       status: row.kind,
       subject: row.summary,
       bodySummary: row.summary,
@@ -260,8 +264,37 @@ export class PostgresCalendarRepository implements CalendarRepository {
         actorId: row.actorId,
         timezone: row.timezone,
         meetingId: row.meetingId,
+        external_id: externalId,
+        idempotency_key: idempotencyKey,
       },
     });
+    try {
+      await insertTimelineEvent(db, {
+        organizationId: row.organizationId || CRM_ORGANIZATION_ID,
+        contactId: row.contactId,
+        createContact: false,
+        channel: 'calendar',
+        direction: 'internal',
+        actorType: row.actorKind === 'operator' ? 'operator' : 'agent',
+        actorName: row.actorName,
+        eventKind: row.kind,
+        occurredAt: row.occurredAt,
+        subject: row.summary,
+        bodyText: row.summary,
+        provider: 'apex-calendar',
+        providerMessageId: idempotencyKey,
+        sendRecordTable: 'meetings',
+        sendRecordId: row.meetingId,
+        metadata: {
+          external_id: externalId,
+          idempotency_key: idempotencyKey,
+          meetingId: row.meetingId,
+          timezone: row.timezone,
+        },
+      });
+    } catch (err) {
+      console.warn('[calendar] CRM contact_timeline write failed:', err instanceof Error ? err.message : String(err));
+    }
   }
 
   async timelineForContact(organizationId: string, contactId: string): Promise<TimelineRow[]> {

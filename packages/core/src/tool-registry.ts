@@ -15,6 +15,7 @@ import { caseBuddyConfigured, createCaseBuddyTools } from './casebuddy-connector
 import { createOrchestrationTools } from './orchestration-tools.js';
 import { createDurableWorkTools } from './durable-work-tools.js';
 import { createRevenueOpsTools } from './revenue-ops/tools.js';
+import { listRevenueCallTools } from './revenue-ops/call-tools.js';
 import { createCampaignTools } from './revenue-ops/campaign-engine.js';
 import { tubeScribeConfigured, createTubeScribeTools } from './tubescribe-connector.js';
 import { getConfiguredProviders, getDegradedToolCallingReport, llmCapacityAvailableNow } from './llm-client.js';
@@ -4991,6 +4992,11 @@ export function getToolRegistry(_workspaceRoot?: string): ToolRegistry {
     // cancel/expire missions, request approvals, execute mission steps.
     // Always registered — operates on goals/tasks/approvals, no external creds.
     for (const tool of createRevenueOpsTools()) {
+      _registry.register(tool);
+    }
+    // Call lifecycle tools. call_transfer is registered only when Telnyx is
+    // configured, so agents never see an always-failing transfer tool.
+    for (const tool of listRevenueCallTools()) {
       _registry.register(tool);
     }
     // Revenue-ops campaign engine tools (Phase 3): create campaign, enroll contacts,
