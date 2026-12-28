@@ -40,32 +40,50 @@ export interface PortfolioWebhookConfig {
 
 const DEFAULT_PATH = '/api/webhooks/apex';
 
+const CONFIG_PAIRS: Array<[string, string]> = [
+  ['BUILDMYBOT_WEBHOOK_URL', 'BUILDMYBOT_WEBHOOK_SECRET'],
+  ['APEX_BUILDMYBOT_WEBHOOK_URL', 'APEX_BUILDMYBOT_WEBHOOK_SECRET'],
+  ['APEX_PORTFOLIO_WEBHOOK_URL', 'APEX_PORTFOLIO_WEBHOOK_SECRET'],
+  ['APEX_OUTBOUND_WEBHOOK_URL', 'APEX_OUTBOUND_WEBHOOK_SECRET'],
+];
+
+function firstCompletePair(
+  env: Record<string, string | undefined>,
+): { url: string; secret: string } | null {
+  for (const [urlKey, secretKey] of CONFIG_PAIRS) {
+    const url = env[urlKey]?.trim() || '';
+    const secret = env[secretKey]?.trim() || '';
+    if (url && secret) return { url, secret };
+  }
+  return null;
+}
+
+function resolveWebhookUrl(rawUrl: string): string {
+  const parsed = new URL(rawUrl);
+  const path = parsed.pathname.replace(/\/+$/, '');
+  if (!path) return `${parsed.origin}${DEFAULT_PATH}`;
+  if (path.endsWith(DEFAULT_PATH)) {
+    parsed.pathname = path;
+    return parsed.toString();
+  }
+  return parsed.toString();
+}
+
 export function portfolioWebhookConfig(
   env: Record<string, string | undefined> = process.env,
 ): PortfolioWebhookConfig {
-  const rawUrl = env.BUILDMYBOT_WEBHOOK_URL?.trim()
-    || env.APEX_BUILDMYBOT_WEBHOOK_URL?.trim()
-    || env.APEX_PORTFOLIO_WEBHOOK_URL?.trim()
-    || null;
-  const secret = env.BUILDMYBOT_WEBHOOK_SECRET?.trim()
-    || env.APEX_BUILDMYBOT_WEBHOOK_SECRET?.trim()
-    || env.APEX_PORTFOLIO_WEBHOOK_SECRET?.trim()
-    || null;
-  if (!rawUrl || !secret) {
-    return { url: rawUrl, secret, disabledReason: 'BuildMyBot webhook URL or secret is unset' };
+  const pair = firstCompletePair(env);
+  if (!pair) {
+    return { url: null, secret: null, disabledReason: 'BuildMyBot webhook URL or secret is unset' };
   }
   try {
-    const parsed = new URL(rawUrl);
+    const parsed = new URL(pair.url);
     if (parsed.protocol !== 'https:' && parsed.hostname !== 'localhost' && parsed.hostname !== '127.0.0.1') {
-      return { url: rawUrl, secret, disabledReason: 'BuildMyBot webhook URL must be https' };
+      return { url: pair.url, secret: pair.secret, disabledReason: 'BuildMyBot webhook URL must be https' };
     }
-    const path = parsed.pathname.replace(/\/+$/, '');
-    const url = path.endsWith(DEFAULT_PATH)
-      ? parsed.toString().replace(/\/+$/, '')
-      : `${parsed.origin}${DEFAULT_PATH}`;
-    return { url, secret, disabledReason: null };
+    return { url: resolveWebhookUrl(pair.url), secret: pair.secret, disabledReason: null };
   } catch {
-    return { url: rawUrl, secret, disabledReason: 'BuildMyBot webhook URL is invalid' };
+    return { url: pair.url, secret: pair.secret, disabledReason: 'BuildMyBot webhook URL is invalid' };
   }
 }
 
@@ -127,7 +145,7 @@ export async function emitPortfolioWebhook(
   const rawBody = JSON.stringify(payload);
   const timestamp = String(Math.floor((opts.now ?? new Date()).getTime() / 1000));
   const fetchFn = opts.fetchFn ?? (async (url, init) => {
-    const res = await fetch(url, { ...init, signal: AbortSignal.timeout(8_000) });
+    const res = await fetch(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(8_000) });
     return { status: res.status };
   });
   try {
