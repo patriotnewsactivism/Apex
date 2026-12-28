@@ -8,6 +8,7 @@ import {
   buildPortfolioWebhookPayload,
   emitPortfolioWebhook,
   portfolioWebhookConfig,
+  signBuildMyBotPayload,
 } from '../packages/core/src/portfolio-webhook.ts';
 import { providerSupportsLanguage } from '../packages/core/src/revenue-ops/voice-router.ts';
 import { callTransferConfigured, listRevenueCallTools } from '../packages/core/src/revenue-ops/call-tools.ts';
@@ -42,6 +43,12 @@ const payload = buildPortfolioWebhookPayload({
   contactPhone: '+15125550100',
 });
 check('payload carries shared ids', payload.idempotency_key === 'lead.qualified:lead_1' && payload.external_id === 'lead_1');
+check('payload includes BuildMyBot optional fields', payload.source === 'apex' && payload.event_type === 'lead.qualified');
+check('unset BuildMyBot env is a no-op', portfolioWebhookConfig({}).disabledReason !== null);
+check('BuildMyBot origin resolves to /api/webhooks/apex', portfolioWebhookConfig({
+  BUILDMYBOT_WEBHOOK_URL: 'https://www.buildmybot.app',
+  BUILDMYBOT_WEBHOOK_SECRET: 'bmb-secret',
+}).url === 'https://www.buildmybot.app/api/webhooks/apex');
 check('ICP vertical is flagged', payload.icp === true);
 check('off-ICP is not flagged as ICP', buildPortfolioWebhookPayload({
   event: 'lead.qualified', externalId: 'x', businessName: 'Cafe', industry: 'Restaurant',
@@ -53,15 +60,22 @@ async function main() {
 
   let posted: { url: string; headers: Record<string, string>; body: string } | null = null;
   const sent = await emitPortfolioWebhook(payload, {
-    config: { url: 'https://hooks.example.test/apex', secret: 'portfolio-secret', disabledReason: null },
+    config: { url: 'https://www.buildmybot.app/api/webhooks/apex', secret: 'portfolio-secret', disabledReason: null },
+    now: new Date('2026-12-28T15:00:00.000Z'),
     fetchFn: async (url, init) => {
       posted = { url, headers: init.headers, body: init.body };
       return { status: 202 };
     },
   });
+  const bmbExpectedTs = String(Math.floor(Date.parse('2026-12-28T15:00:00.000Z') / 1000));
+  const bmbExpectedSig = signBuildMyBotPayload('portfolio-secret', bmbExpectedTs, posted?.body ?? '');
   check('signed POST is sent when configured', sent.sent === true && posted !== null);
-  check('signature header is present', Boolean(posted?.headers['x-apex-signature']?.startsWith('sha256=')));
+  check('BuildMyBot timestamp header is unix seconds', posted?.headers['X-Apex-Timestamp'] === bmbExpectedTs);
+  check('BuildMyBot signature matches timestamp.rawBody', posted?.headers['X-Apex-Signature'] === bmbExpectedSig);
   check('body includes contact block', Boolean(posted?.body.includes('"business_name":"Hill Country HVAC"')));
+  check('booked payload includes booked_at', Boolean(buildPortfolioWebhookPayload({
+    event: 'lead.booked', externalId: 'meet_1', businessName: 'Hill Country HVAC', bookedAt: '2026-12-28T15:00:00.000Z',
+  }).booked_at === '2026-12-28T15:00:00.000Z'));
 
   console.log('── atlas crm webhook ──');
   check('atlas unset is a no-op', atlasCrmWebhookConfig({}).disabledReason !== null);

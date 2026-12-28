@@ -676,6 +676,7 @@ export class CalendarBookingService {
         meetingId,
         businessName: summary,
         contactName: actor.name,
+        bookedAt: occurredAt,
       });
     }
     if (meetingId && isAtlasTimelineKind(kind)) {
