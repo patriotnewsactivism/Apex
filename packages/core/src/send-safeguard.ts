@@ -14,6 +14,14 @@ import {
   type AiCallConsentRecord,
   type CallLeg,
 } from './ai-call-consent.js';
+import {
+  NEWSROOM_CALL_COUNT_DAYS,
+  NEWSROOM_CALL_KIND,
+  decideNewsroomCall,
+  isNewsroomCallType,
+  type NewsroomCallOk,
+  type NewsroomCallType,
+} from './newsroom-calls.js';
 
 const scryptAsync = promisify(scrypt);
 
@@ -282,6 +290,21 @@ export function operatorAlertDailyCap(env: NodeJS.ProcessEnv = process.env): num
   return Math.min(raw, 50);
 }
 
+// ─── Newsroom calls ───────────────────────────────────────────────────────────
+//
+// Marcus Cole or Hank Vance phoning people the operator picked in the Newsroom.
+// These do not use the signed sales form. Each person needs their own recorded
+// OK instead (newsroom-calls.ts), checked again at the moment of dialing. A job
+// takes this path only when ALL of these hold:
+//   1. the operator dashboard created it with newsroomCall set;
+//   2. every recipient is a phone number with the newsroom_call kind and the id
+//      of the OK recorded for that person.
+// The marker is written by createJob only. The kill switch, the lockout, stop,
+// do-not-contact, confirmations and the volume code apply as to any other send.
+
+/** Recipient payload key naming the call type and the person's OK. */
+export const NEWSROOM_CALL_PAYLOAD_KEY = 'newsroomCall';
+
 export interface OperatorCodeRecord {
   codeHash: string | null;
   salt: string | null;
@@ -323,6 +346,10 @@ export interface SendSafeguardStore {
   /** Newest signed agreement to AI calls for this number, or null. A store
    *  without it never clears an AI sales call. */
   aiCallConsent?(destination: string): Promise<AiCallConsentRecord | null>;
+  /** One recorded newsroom OK. A store without it never clears a newsroom call. */
+  newsroomCallOk?(okId: string): Promise<NewsroomCallOk | null>;
+  /** Newsroom calls already placed to this number since `since`. */
+  countNewsroomCallsSince?(destination: string, since: Date): Promise<number>;
 }
 
 export interface SendStatusEvent {
@@ -498,7 +525,18 @@ export class MemorySendSafeguardStore implements SendSafeguardStore {
   rehearsal: RehearsalDestinations = { phone: null, email: null };
   rehearsalAudit: Array<RehearsalBypassAuditEntry & { at: string }> = [];
   aiCallConsents = new Map<string, AiCallConsentRecord>();
+  newsroomOks = new Map<string, NewsroomCallOk>();
+  newsroomDials: Array<{ destination: string; at: Date }> = [];
   clock = new Date();
+
+  async newsroomCallOk(okId: string): Promise<NewsroomCallOk | null> {
+    return this.newsroomOks.get(okId) ?? null;
+  }
+
+  async countNewsroomCallsSince(destination: string, since: Date): Promise<number> {
+    const phone = normalizeDestination('phone', destination);
+    return this.newsroomDials.filter((dial) => dial.destination === phone && dial.at >= since).length;
+  }
 
   async aiCallConsent(destination: string): Promise<AiCallConsentRecord | null> {
     return this.aiCallConsents.get(normalizeDestination('phone', destination)) ?? null;
@@ -605,12 +643,20 @@ export interface CreateSendJobInput {
    * means a leg to Apex's own line or the operator's own phone.
    */
   callLeg?: CallLeg;
+  /**
+   * Newsroom calls by Marcus or Hank. Honored only for caller
+   * `operator-dashboard`, and only when every recipient carries the id of its
+   * own recorded OK. Any mismatch is refused. See "Newsroom calls" above.
+   */
+  newsroomCall?: { callType: NewsroomCallType };
   createdBy: string;
   recipients: Array<{
     channel: SendChannel;
     destination: string;
     messageText: string;
     payload?: Record<string, unknown>;
+    /** newsroom_call_oks.id. Only read together with newsroomCall. */
+    newsroomOkId?: string;
   }>;
 }
 
@@ -722,6 +768,7 @@ export class SendSafeguard {
     }
     const alert = input.operatorAlert !== undefined;
     if (alert) await this.assertOperatorAlertJob(input);
+    if (input.newsroomCall) this.assertNewsroomCallJob(input);
     const direct = input.operatorDirect === true;
     const rehearsal = direct
       && input.caller === 'operator-dashboard'
@@ -734,11 +781,16 @@ export class SendSafeguard {
         [OPERATOR_REHEARSAL_PAYLOAD_KEY]: _ignored,
         [OPERATOR_ALERT_PAYLOAD_KEY]: _ignoredAlert,
         [CALL_LEG_PAYLOAD_KEY]: _ignoredLeg,
+        [NEWSROOM_CALL_PAYLOAD_KEY]: _ignoredNewsroom,
         ...payload
       } = recipient.payload ?? {};
       void _ignored;
       void _ignoredAlert;
       void _ignoredLeg;
+      void _ignoredNewsroom;
+      if (input.newsroomCall) {
+        payload[NEWSROOM_CALL_PAYLOAD_KEY] = { callType: input.newsroomCall.callType, okId: recipient.newsroomOkId };
+      }
       if (input.callLeg && recipient.channel === 'phone') payload[CALL_LEG_PAYLOAD_KEY] = input.callLeg;
       if (alert) payload[OPERATOR_ALERT_PAYLOAD_KEY] = input.operatorAlert;
       if (rehearsal && (recipient.channel === 'phone' || recipient.channel === 'email')) {
@@ -838,6 +890,7 @@ export class SendSafeguard {
       delete (recipient.payload as Record<string, unknown>)[OPERATOR_ALERT_PAYLOAD_KEY];
       // Edited wording counts as an AI sales call again.
       delete (recipient.payload as Record<string, unknown>)[CALL_LEG_PAYLOAD_KEY];
+      delete (recipient.payload as Record<string, unknown>)[NEWSROOM_CALL_PAYLOAD_KEY];
     }
     const nextHash = hashSendContent(normalized);
     if (nextHash === job.contentHash) return job;
@@ -1188,7 +1241,8 @@ export class SendSafeguard {
       throw new SendSafeguardError('Recipient is on a do-not-contact list.', 'suppressed', jobId, channel);
     }
     if (channel === 'phone' && !rehearsal.ok) {
-      await this.assertAiCallConsent(jobId, match);
+      if (match.payload?.[NEWSROOM_CALL_PAYLOAD_KEY] !== undefined) await this.assertNewsroomOk(jobId, match);
+      else await this.assertAiCallConsent(jobId, match);
     }
     if (!job.confirm1At || !job.confirm2At) {
       throw new SendSafeguardError('Both operator confirmations are required before sending.', 'awaiting_confirm', jobId, channel);
@@ -1242,6 +1296,44 @@ export class SendSafeguard {
     match.updatedAt = this.iso();
     await this.store.saveRecipient(match);
     throw new SendSafeguardError(decision.message, 'no_ai_call_consent', jobId, 'phone');
+  }
+
+  /** Every condition in "Newsroom calls". Throws when any one fails. */
+  private assertNewsroomCallJob(input: CreateSendJobInput): void {
+    const reject = (why: string): never => {
+      throw new SendSafeguardError(`Newsroom call refused: ${why}.`, 'newsroom_call_rejected');
+    };
+    if (input.caller !== 'operator-dashboard') reject('only the signed-in operator can line one up');
+    if (!isNewsroomCallType(input.newsroomCall?.callType)) reject('unknown kind of call');
+    if (input.callLeg || input.operatorRehearsal || input.operatorAlert) reject('it cannot be another kind of send as well');
+    for (const recipient of input.recipients) {
+      if (recipient.channel !== 'phone' || recipient.payload?.kind !== NEWSROOM_CALL_KIND) reject('it can only be a phone call');
+      if (!recipient.newsroomOkId) reject('a person on it is not marked as OK to call');
+    }
+  }
+
+  /** The person's own OK, read again right before dialing. A lookup that fails is a no. */
+  private async assertNewsroomOk(jobId: string, match: SendRecipientRecord): Promise<void> {
+    const marker = match.payload[NEWSROOM_CALL_PAYLOAD_KEY] as { callType?: unknown; okId?: unknown } | null;
+    const now = this.store.now();
+    let ok: NewsroomCallOk | null = null;
+    let recentCalls = Number.POSITIVE_INFINITY;
+    try {
+      if (typeof marker?.okId === 'string') ok = (await this.store.newsroomCallOk?.(marker.okId)) ?? null;
+      const since = new Date(now.getTime() - NEWSROOM_CALL_COUNT_DAYS * 24 * 60 * 60 * 1000);
+      recentCalls = (await this.store.countNewsroomCallsSince?.(match.destination, since)) ?? Number.POSITIVE_INFINITY;
+    } catch {
+      throw new SendSafeguardError('The OK for this person could not be checked. Nothing was dialed.', 'newsroom_ok_unavailable', jobId, 'phone');
+    }
+    const decision = decideNewsroomCall({ destination: match.destination, callType: marker?.callType, ok, recentCalls, now });
+    if (decision.ok) return;
+    if (decision.reason === 'outside_calling_hours') {
+      throw new SendSafeguardError(decision.message, 'outside_calling_hours', jobId, 'phone');
+    }
+    match.status = 'blocked';
+    match.updatedAt = this.iso();
+    await this.store.saveRecipient(match);
+    throw new SendSafeguardError(decision.message, 'no_newsroom_ok', jobId, 'phone');
   }
 
   /** Every condition in "Operator alerts". Throws when any one fails. */

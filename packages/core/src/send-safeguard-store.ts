@@ -5,6 +5,7 @@ import { db, operatorSendCode, sendJobRecipients, sendJobs, sendSafeguardEvents 
 import { randomUUID } from 'crypto';
 import { eq } from 'drizzle-orm';
 import type { AiCallConsentRecord } from './ai-call-consent.js';
+import type { NewsroomCallOk } from './newsroom-calls.js';
 import { loadOutboundPolicy } from './outbound-policy-store.js';
 import {
   SendSafeguard,
@@ -169,6 +170,16 @@ class PostgresSendSafeguardStore implements SendSafeguardStore {
   async aiCallConsent(destination: string): Promise<AiCallConsentRecord | null> {
     const { loadAiCallConsent } = await import('./ai-call-consent-store.js');
     return loadAiCallConsent(destination);
+  }
+
+  async newsroomCallOk(okId: string): Promise<NewsroomCallOk | null> {
+    const { loadNewsroomOk } = await import('./newsroom-calls-store.js');
+    return loadNewsroomOk(okId);
+  }
+
+  async countNewsroomCallsSince(destination: string, since: Date): Promise<number> {
+    const { countNewsroomCallsTo } = await import('./newsroom-calls-store.js');
+    return countNewsroomCallsTo(destination, since);
   }
 
   async isSuppressed(channel: SendChannel, destination: string): Promise<boolean> {

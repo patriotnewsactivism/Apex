@@ -67,6 +67,8 @@ import { createCampaignsRouter } from './routes/campaigns.js';
 import { createTerritoriesRouter } from './routes/territories.js';
 import { createEmailCampaignsRouter } from './routes/email-campaigns.js';
 import { createNewsroomRouter } from './routes/newsroom.js';
+import { createNewsroomCallsRouter, createNewsroomCallsWebhookRouter } from './routes/newsroom-calls.js';
+import { startNewsroomCallRunner } from './newsroom-caller.js';
 import { createArtifactsRouter } from './routes/artifacts.js';
 import { createAutonomyRouter } from './routes/autonomy.js';
 import { createGovernanceRouter } from './routes/governance.js';
@@ -645,6 +647,10 @@ async function main() {
   // Telnyx-originated. Must be mounted BEFORE requireAdminAuth.
   app.use('/api/telnyx-assistant', createCallBridgeWebhookRouter());
 
+  // Newsroom calls: what Telnyx reports about calls Marcus and Hank place.
+  // Checked with the same shared key as the front desk above.
+  app.use('/api/newsroom-calls', createNewsroomCallsWebhookRouter());
+
   // Hank Live Monitor — silent read-only transcript mirror for Hank Vance calls.
   // Secret-gated (?key=) so it must mount BEFORE requireAdminAuth like webhooks.
   app.use('/api/hank-live', createHankLiveRouter());
@@ -704,6 +710,7 @@ async function main() {
   app.use('/api/send-safeguard', createSendSafeguardRouter());
   // Newsroom is owner-private (Manual Phase 0): admin credential only,
   // never a commercial/non-owner workspace. See requireOwnerPrivate.
+  app.use('/api/newsroom/calls', requireOwnerPrivate, createNewsroomCallsRouter());
   app.use('/api/newsroom', requireOwnerPrivate, createNewsroomRouter());
   app.use('/api/artifacts', createArtifactsRouter());
   app.use('/api/autonomy', createAutonomyRouter());
@@ -1080,6 +1087,8 @@ async function main() {
       console.warn('⚠️  AI approval sweep failed:', err instanceof Error ? err.message : String(err)),
     );
   }, 30_000);
+  // Newsroom call campaigns the operator started. Idle when there are none.
+  const stopNewsroomCalls = startNewsroomCallRunner();
   // Run an immediate initial health check after 5s
   setTimeout(runHealthPoll, 5_000);
 
@@ -1090,6 +1099,7 @@ async function main() {
     clearInterval(healthInterval);
     clearInterval(escalationSweepInterval);
     clearInterval(aiApprovalSweepInterval);
+    stopNewsroomCalls();
     bootstrap.shutdown(signal).finally(() => {
       server.close(() => {
         console.log('✅ APEX shut down gracefully');

@@ -289,6 +289,13 @@ for (const width of WIDTHS) {
       {id:'company-1',name:'Baton Rouge Investigative Desk And Publishing Cooperative',domain:'baton-rouge-investigative-desk.example',website:'https://baton-rouge-investigative-desk.example',industry:'Investigative publishing',employeeCount:24,contactCount:3,openDeals:1,openValueUsd:12500,wonValueUsd:24000},
       {id:'company-2',name:'Gulf Coast Records Cooperative',domain:'gulf-coast-records.example',website:null,industry:'Archival services',employeeCount:8,contactCount:1,openDeals:0,openValueUsd:0,wonValueUsd:0},
     ]});
+    if(u.includes('/newsroom/calls')) return j({
+      callers:['Marcus Cole','Hank Vance'].map((name,i)=>({id:i?'hank':'marcus',name,role:'AI news anchor',greeting:`Hi, this is ${name}, an AI news anchor with We The People News, on a recorded line.`,fromNumber:i?null:'+15555550100'})),
+      callTypes:['Fundraising or selling','News alert','Dig for a story','Something else'].map((label,i)=>({id:['fundraising','news_alert','investigative','custom'][i],label,opening:'I have a short news update for you.',brief:NASTY[1],okText:'This person gave us this number or said it is OK to call them.'})),
+      limits:{atOnce:2,dayCents:1000,spentCents:140,centsPerMinute:7,maxMinutes:5,people:500},
+      campaigns:['ready','running','paused','done'].map((status,i)=>({id:`campaign-${i}`,name:NASTY[0],caller:'hank',callType:'investigative',status,statusNote:i===2?NASTY[1]:null,atOnce:2,maxMinutes:5,capCents:1000,spentCents:140,counts:{queued:4,done:3,no_answer:2},createdAt:new Date().toISOString()})),
+      calls:['talking','done','no_answer','blocked'].map((status,i)=>({id:`call-${i}`,campaignId:null,caller:'marcus',callType:'news_alert',personName:i?NASTY[0]:null,phoneE164:'+15555550142',opening:'',brief:'',status,note:i===3?NASTY[1]:null,notBefore:null,conversationId:'c',dialedAt:new Date().toISOString(),seconds:i===1?95:null,costCents:14,optedOut:i===1,summary:NASTY[1],createdAt:new Date().toISOString(),hasTranscript:i===1})),
+    });
     if(u.includes('/crm/unmatched')) return j([{id:'unmatched-1',fromAddress:'tips@baton-rouge-investigative-desk.example',subject:NASTY[0],bodyText:'Unmatched inbound note',receivedAt:new Date().toISOString()}]);
     if(u.includes('/crm/duplicates')) return j([{kind:'domain',value:'baton-rouge-investigative-desk.example',contactIds:['contact-1','contact-2']}]);
     if(u.includes('/crm/contacts/') && !u.includes('/export')) return j({
