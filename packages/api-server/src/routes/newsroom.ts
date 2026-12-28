@@ -120,7 +120,7 @@ function channelReadiness() {
       channel: 'phone',
       configured: Boolean(process.env.CARTESIA_API_KEY),
       provider: 'Cartesia outbound calls',
-      note: 'Staged in Pending sends, released through the send safeguard.',
+      note: 'Uses the sales voice and needs a signed form for each person. For Marcus or Hank, use Calls from the newsroom.',
     },
     {
       channel: 'social',

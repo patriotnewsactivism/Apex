@@ -1187,6 +1187,73 @@ export interface NewsroomStagedResult {
   reason?: string;
 }
 
+// Newsroom calls: Marcus Cole and Hank Vance.
+export type NewsroomCallerId = 'marcus' | 'hank';
+export type NewsroomCallTypeId = 'fundraising' | 'news_alert' | 'investigative' | 'custom';
+
+export interface NewsroomCall {
+  id: string;
+  campaignId: string | null;
+  caller: NewsroomCallerId;
+  callType: NewsroomCallTypeId;
+  personName: string | null;
+  phoneE164: string;
+  opening: string;
+  brief: string;
+  status: 'queued' | 'dialing' | 'talking' | 'done' | 'no_answer' | 'machine' | 'failed' | 'unknown' | 'blocked' | 'cancelled';
+  note: string | null;
+  notBefore: string | null;
+  conversationId: string | null;
+  dialedAt: string | null;
+  seconds: number | null;
+  costCents: number;
+  optedOut: boolean;
+  summary: string | null;
+  createdAt: string;
+  hasTranscript?: boolean;
+  transcript?: Array<{ who: 'caller' | 'person'; text: string }> | null;
+}
+
+export interface NewsroomCallCampaign {
+  id: string;
+  name: string;
+  caller: NewsroomCallerId;
+  callType: NewsroomCallTypeId;
+  status: 'ready' | 'running' | 'paused' | 'stopped' | 'done';
+  statusNote: string | null;
+  atOnce: number;
+  maxMinutes: number;
+  capCents: number;
+  spentCents: number;
+  counts: Partial<Record<NewsroomCall['status'], number>>;
+  createdAt: string;
+}
+
+export interface NewsroomCallsOverview {
+  callers: Array<{ id: NewsroomCallerId; name: string; role: string; greeting: string; fromNumber: string | null }>;
+  callTypes: Array<{ id: NewsroomCallTypeId; label: string; opening: string; brief: string; okText: string }>;
+  limits: { atOnce: number; dayCents: number; spentCents: number; centsPerMinute: number; maxMinutes: number; people: number };
+  campaigns: NewsroomCallCampaign[];
+  calls: NewsroomCall[];
+}
+
+export interface NewsroomCallPitch {
+  caller: NewsroomCallerId;
+  callType: NewsroomCallTypeId;
+  opening: string;
+  brief: string;
+  maxMinutes: number;
+}
+
+export interface NewsroomListPerson {
+  line: number;
+  name: string | null;
+  phone: string;
+  timezone: string | null;
+  ok: boolean;
+  problem: string | null;
+}
+
 export interface NewsroomSegment {
   id: string;
   name: string;
@@ -1485,6 +1552,34 @@ export const api = {
         method: 'POST',
         body: JSON.stringify({}),
       }),
+    calls: {
+      overview: () => apiFetch<NewsroomCallsOverview>('/newsroom/calls'),
+      one: (id: string) => apiFetch<{ call: NewsroomCall }>(`/newsroom/calls/calls/${encodeURIComponent(id)}`),
+      readList: (text: string) =>
+        apiFetch<{ people: NewsroomListPerson[] }>('/newsroom/calls/list', { method: 'POST', body: JSON.stringify({ text }) }),
+      setup: (caller: NewsroomCallerId, fromNumber: string) =>
+        apiFetch<{ fromNumber: string }>('/newsroom/calls/setup', { method: 'POST', body: JSON.stringify({ caller, fromNumber }) }),
+      limits: (body: { atOnce?: number; dayCents?: number }) =>
+        apiFetch<{ atOnce: number; dayCents: number }>('/newsroom/calls/limits', { method: 'PATCH', body: JSON.stringify(body) }),
+      place: (body: NewsroomCallPitch & { phone: string; name?: string; ok: boolean; okNote?: string }) =>
+        apiFetch<{ callId: string }>('/newsroom/calls/calls', { method: 'POST', body: JSON.stringify(body) }),
+      act: (id: string, action: 'hang-up' | 'do-not-call') =>
+        apiFetch<{ ok: boolean }>(`/newsroom/calls/calls/${encodeURIComponent(id)}/${action}`, { method: 'POST', body: '{}' }),
+      createCampaign: (body: NewsroomCallPitch & {
+        name: string;
+        people: Array<{ phone: string; name: string | null; ok: boolean }>;
+        okNote?: string;
+        atOnce: number;
+        capCents: number;
+      }) =>
+        apiFetch<{ campaignId: string; people: number; skipped: Array<{ phone: string; name: string | null; why: string }>; mostCents: number }>(
+          '/newsroom/calls/campaigns', { method: 'POST', body: JSON.stringify(body) }),
+      startCampaign: (id: string, body: { step?: 1 | 2; code?: string }) =>
+        apiFetch<{ status: 'running' | 'waiting'; needs?: 'first_confirm' | 'second_confirm' | 'code' }>(
+          `/newsroom/calls/campaigns/${encodeURIComponent(id)}/start`, { method: 'POST', body: JSON.stringify(body) }),
+      endCampaign: (id: string, action: 'pause' | 'stop') =>
+        apiFetch<{ status: string }>(`/newsroom/calls/campaigns/${encodeURIComponent(id)}/${action}`, { method: 'POST', body: '{}' }),
+    },
   },
 
 

@@ -23,7 +23,7 @@ The check covers every phone send that is not marked otherwise. Two kinds are ma
 
 Practice calls to the saved rehearsal phone and the owner's line are exempt. Nothing in a caller's own payload can claim any of these.
 
-This also stops AI calls that worked before without an agreement on file, such as newsroom AI calls and the AI-first bridge. The agreement names BuildMyBot's sales calls only. Client campaigns and news calls need their own wording and their own agreement.
+This also stops AI calls that worked before without an agreement on file, such as the newsroom's sales-voice call channel and the AI-first bridge. The agreement names BuildMyBot's sales calls only. Client campaigns need their own wording and their own agreement. Calls by Marcus Cole and Hank Vance from the Newsroom have theirs: a recorded OK for each person, described in `NEWSROOM_CALLS.md`.
 
 Every AI call opens by saying it is an AI, who is calling, and how to stop. `withAiCallOpening` and `withAiCallRules` add this in the calling client, so a campaign prompt cannot leave it out.
 

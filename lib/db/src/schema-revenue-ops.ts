@@ -248,6 +248,85 @@ export const aiCallConsents = pgTable('ai_call_consents', {
 }));
 
 // ═══════════════════════════════════════════════════════════════════════════════
+// NEWSROOM CALLS (Marcus Cole and Hank Vance)
+// ═══════════════════════════════════════════════════════════════════════════════
+// One row per person the operator marked as OK to call, with the words of the
+// tap. Write-once, never deleted, and revoked by any opt-out (triggers in
+// 20261228_newsroom_calls.sql). See docs/NEWSROOM_CALLS.md.
+
+export const newsroomCallOks = pgTable('newsroom_call_oks', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  phoneE164: varchar('phone_e164', { length: 20 }).notNull(),
+  personName: text('person_name'),
+  basis: text('basis').notNull(), // gave_or_said | written
+  note: text('note'),
+  wordingVersion: text('wording_version').notNull(),
+  wordingText: text('wording_text').notNull(),
+  timezones: text('timezones').notNull(),
+  source: text('source').notNull(), // single | list
+  recordedBy: text('recorded_by').notNull(),
+  grantedAt: timestamp('granted_at', { withTimezone: true }).notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  revokedAt: timestamp('revoked_at', { withTimezone: true }),
+  revokedReason: text('revoked_reason'),
+}, (table) => ({
+  phoneIdx: index('newsroom_call_oks_phone_idx').on(table.phoneE164, table.grantedAt.desc()),
+}));
+
+export const newsroomCallCampaigns = pgTable('newsroom_call_campaigns', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  name: text('name').notNull(),
+  caller: text('caller').notNull(), // marcus | hank
+  callType: text('call_type').notNull(),
+  opening: text('opening').notNull(),
+  brief: text('brief').notNull(),
+  status: text('status').notNull().default('ready'), // ready | running | paused | stopped | done
+  statusNote: text('status_note'),
+  sendJobId: text('send_job_id'), // send_jobs.id
+  atOnce: integer('at_once').notNull(),
+  maxMinutes: integer('max_minutes').notNull(),
+  capCents: integer('cap_cents').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const newsroomCalls = pgTable('newsroom_calls', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  campaignId: uuid('campaign_id'), // newsroom_call_campaigns.id; null for a single call
+  okId: uuid('ok_id').notNull(), // newsroom_call_oks.id
+  sendJobId: text('send_job_id'),
+  caller: text('caller').notNull(),
+  callType: text('call_type').notNull(),
+  personName: text('person_name'),
+  phoneE164: varchar('phone_e164', { length: 20 }).notNull(),
+  opening: text('opening').notNull(),
+  brief: text('brief').notNull(),
+  maxMinutes: integer('max_minutes').notNull(),
+  status: text('status').notNull().default('queued'),
+  note: text('note'), // why it was blocked, failed or put off, in plain words
+  notBefore: timestamp('not_before', { withTimezone: true }),
+  providerCallId: text('provider_call_id'),
+  providerAccountId: text('provider_account_id'),
+  conversationId: text('conversation_id'),
+  dialedAt: timestamp('dialed_at', { withTimezone: true }),
+  answeredAt: timestamp('answered_at', { withTimezone: true }),
+  endedAt: timestamp('ended_at', { withTimezone: true }),
+  seconds: integer('seconds'),
+  /** Longest it could cost while running, then the estimate once it ends. */
+  costCents: integer('cost_cents').notNull().default(0),
+  optedOut: boolean('opted_out').notNull().default(false),
+  summary: text('summary'),
+  transcript: jsonb('transcript').$type<Array<{ who: 'caller' | 'person'; text: string }>>(),
+  transcriptTries: integer('transcript_tries').notNull().default(0),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => ({
+  campaignIdx: index('newsroom_calls_campaign_idx').on(table.campaignId, table.status),
+  phoneIdx: index('newsroom_calls_phone_idx').on(table.phoneE164, table.dialedAt),
+  recentIdx: index('newsroom_calls_recent_idx').on(table.createdAt.desc()),
+}));
+
+// ═══════════════════════════════════════════════════════════════════════════════
 // SUPPRESSIONS (cross-channel DNC)
 // ═══════════════════════════════════════════════════════════════════════════════
 // Supersedes emailSuppressions for cross-channel suppression.

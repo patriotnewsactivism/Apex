@@ -239,6 +239,10 @@ An AI sales call needs a signed agreement for that exact number (`ai_call_consen
 
 The operator Newsroom (`/api/newsroom`, dashboard → Newsroom) writes a story once and pushes it out over email, SMS, outbound calls, and social. It never sends directly: each email/SMS/call channel stages a full-auto send-safeguard job (`campaignKey`/`storyKey` are the story id), so nothing leaves until the operator confirms twice in Pending sends, plus the four-digit code once a story passes five sends in 24 hours. Email rows are pre-created in `email_sends` so a released job can deliver through Resend; SMS and call rows carry the `telnyx_sms` / `cartesia_call` payloads the registered transports expect. Social rows are prepared copy (`status: ready`) because no social account is connected — never describe them as published. Audience filters (tag, state, lifecycle stage) only ever include active contacts without do-not-contact. Tables are `newsroom_stories` and `newsroom_disseminations` (additive DDL in `lib/db/src/client.ts`).
 
+### Newsroom calls
+
+Marcus Cole and Hank Vance place calls from `/api/newsroom/calls` (one person or a campaign). They do not use the signed sales form. Each person needs a recorded OK in `newsroom_call_oks`, written for asking for money or selling, and `assertSendAllowed` reads it again at the moment of dialing. Only the signed-in operator can create one: never pass `newsroomCall` from an agent, a tool or a background job, never record an OK the operator did not tick, and never use this path for sales calls. Every call opens by saying it is an AI on a recorded line. Dialing uses two dedicated Telnyx assistants made by the setup button; never point it at, or edit, the assistants that answer live lines. See `docs/NEWSROOM_CALLS.md`.
+
 ## Turn Economy
 
 `docs/TURN_ECONOMY.md` describes opt-in durable queue bundles, the read-only
@@ -392,6 +396,7 @@ Production CI currently includes:
 - cron-governor guard (Phase 5: frequency floor, dynamic-ceiling constants, schedule_task enum);
 - approval-policy guard (Phase 5.5: hard-gated tools never auto-approvable; unset auto-approve fails closed);
 - send-safeguard guard (every channel blocked without clearance, dual confirm, 5+ code + 24h aggregation, bot code rejected, lockout, Stop, kill switch, suppression);
+- newsroom-calls guard (a recorded OK per person checked at dialing, a written one to ask for money, hours, three calls in 30 days, operator-only, do-not-contact and kill switch still win, AI and recording said first, stop sticks, spending limits); its database half runs in the `crm-postgres` job with a stand-in for Telnyx;
 - calendar booking guard (free/busy and every booking rule, one winner when bookings race, hold expiry, invites staged in the send safeguard with operator-only confirm, code, and release, kill switch at staging and at send, no invite for a meeting cancelled since, do-not-contact, Cal.com signatures);
 - BuildMyBot lead-ingest guard (authenticated HTTP handoff: not-configured, dry-run default, live-push approval gate, chunking, 401/503);
 - lead-search capacity-pause guard (the 2026-10-03 incident's shape replayed with Serper, the keyed web source in use since Tavily left the stack on 2026-10-05: an outage pauses instead of closing, attempts handed back, backoff and single test search, honest empties and keyless flakiness still retry or close, a Serper 429 trips the webSearch breaker and the next search skips Serper, a 502 naming an upstream status is classified by that status, Yelp/Google HTTP failures are reported as failures);

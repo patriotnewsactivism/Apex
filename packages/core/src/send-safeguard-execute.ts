@@ -7,6 +7,7 @@ import { deliverQueuedEmailSend } from './email-delivery.js';
 import { startCartesiaSalesCall } from './cartesia-sales-client.js';
 import { deliverCalendarInvite } from './calendar-invite.js';
 import { GOOGLE_INVITE_KIND } from './calendar/invite-gate.js';
+import { NEWSROOM_CALL_KIND } from './newsroom-calls.js';
 import {
   getSendSafeguard,
   recordOutboundSendResult,
@@ -26,6 +27,8 @@ export async function dispatchClearedSendJob(jobId: string): Promise<{ attempted
     let failed = 0;
     for (const recipient of recipients) {
       if (recipient.status !== 'queued' && recipient.status !== 'released') continue;
+      // The newsroom runner paces these itself, inside its own limits.
+      if (recipient.payload.kind === NEWSROOM_CALL_KIND) continue;
       const ok = await deliverRecipient(jobId, recipient);
       if (ok) sent += 1;
       else failed += 1;
@@ -39,7 +42,7 @@ export async function dispatchReleasedRecipient(jobId: string, recipientId: stri
     const engine = await getSendSafeguard();
     const { recipients } = await engine.describe(jobId);
     const recipient = recipients.find((row) => row.id === recipientId);
-    if (!recipient) return { sent: false };
+    if (!recipient || recipient.payload.kind === NEWSROOM_CALL_KIND) return { sent: false };
     return { sent: await deliverRecipient(jobId, recipient) };
   });
 }
