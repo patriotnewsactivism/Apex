@@ -1,0 +1,13 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "flask",
+  "git": { "deploymentEnabled": false },
+  "regions": ["sfo1"],
+  "functions": {
+    "app.py": {
+      "maxDuration": 300,
+      "includeFiles": "{lead_sourcer/data/**,static/**}",
+      "excludeFiles": "{tests/**,leads/**}"
+    }
+  }
+}
