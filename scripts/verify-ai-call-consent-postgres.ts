@@ -91,6 +91,17 @@ async function main(): Promise<void> {
 
     // ── The form ────────────────────────────────────────────────────────────
     const visitor = phoneIn(206);
+    delete process.env.APEX_SELLER_LEGAL_NAME;
+    const closedForm = await fetch(`${base}/call-me`);
+    const closedHtml = await closedForm.text();
+    assert.ok(closedForm.status === 503 && closedHtml.includes('Not open yet') && !closedHtml.includes('<form'), 'the form is closed until a registered name is set');
+    const closedWording = currentAiCallDisclosure();
+    assert.equal((await post('/call-me', {
+      full_name: 'Pat Example', signature: 'Pat Example', business_name: 'Example Plumbing', email: `form-${run}@example.com`,
+      phone: visitor, timezone: 'America/Chicago', wording: closedWording.sha256, src: 'ad', c: 'spring', agree: 'yes',
+    })).status, 503, 'a complete form is refused while closed');
+    assert.equal((await consentsFor(visitor)).length, 0, 'a closed form records nothing');
+    process.env.APEX_SELLER_LEGAL_NAME = 'Example Holdings LLC';
     const wording = currentAiCallDisclosure();
     const formHtml = await (await fetch(`${base}/call-me?src=ad&c=spring"><script>`)).text();
     assert.ok(formHtml.includes(wording.sha256) && formHtml.includes('type="checkbox" name="agree"'), 'the form shows the current wording');

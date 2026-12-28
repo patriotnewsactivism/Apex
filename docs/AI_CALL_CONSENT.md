@@ -31,7 +31,8 @@ Every AI call opens by saying it is an AI, who is calling, and how to stop. `wit
 
 | Setting | Meaning |
 | --- | --- |
-| `APEX_SELLER_LEGAL_NAME`, `APEX_SELLER_BRAND` | Names in the agreement. Changing either makes older agreements unusable. |
+| `APEX_SELLER_LEGAL_NAME` | The registered name of the business, exactly as the state shows it. No default: until it is set the form stays closed. Changing it makes older agreements unusable. |
+| `APEX_SELLER_BRAND` | The name people know it by. Default BuildMyBot. Changing it makes older agreements unusable. |
 | `APEX_PUBLIC_SITE_URL` | Where the form lives. Default `https://apexwork.org`. |
 | `APEX_LINK_SIGNING_SECRET` | At least 32 characters. Turns on one-click unsubscribe and email tracing. |
 | `APEX_AI_CALL_CONSENT_DAYS` | How long an agreement lasts. Default 90, at most 365. |
@@ -77,7 +78,7 @@ Playbook `ai-call-optin` in `packages/core/src/sales-playbooks.ts` holds both. S
 
 1. **Sending route for cold email:** the owner's own sites come first. Cold email needs a separate domain and a paid inbox before Hunter can send from it.
 2. **Postal address** for the email footer. It is public in every email.
-3. **Seller name:** the form says "BuildMyBot (Apex Work Solutions)", the name the owner gave on December 27, 2026. Confirm that "Apex Work Solutions" is the exact registered legal name. The privacy policy and terms still name Outlawed Productions LLC, and all three should name the same business before the form goes live.
+3. **Seller name:** set `APEX_SELLER_LEGAL_NAME` to the exact name the business is registered under, and publish a privacy policy and terms that name the same business. Until then the form stays closed. A DBA alone is not enough: an AI call has to open with the registered or legal name, and a DBA can only be added to it ([47 CFR 64.1200](https://www.law.cornell.edu/cfr/text/47/64.1200)(b)(1); [FCC, April 13, 2005](https://www.federalregister.gov/documents/2005/04/13/05-7346/rules-and-regulations-implementing-the-telephone-consumer-protection-act-of-1991)).
 4. **A lawyer's read** of the wording and the open questions below.
 5. **Link secret and mail DNS:** `APEX_LINK_SIGNING_SECRET`, and SPF, DKIM and DMARC on the sending domain.
 6. **Calling limits:** each call waits for the operator's confirmations. Whether that should change is a separate decision.

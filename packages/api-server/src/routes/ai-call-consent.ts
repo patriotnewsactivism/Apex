@@ -47,6 +47,7 @@ button{margin-top:24px;width:100%;font:inherit;font-weight:600;padding:14px;bord
 .trap{position:absolute;left:-9999px}footer{margin-top:40px;font-size:14px;color:#55524c}a{color:#1f4f9f}`;
 
 function page(res: Response, status: number, title: string, body: string): void {
+  const legalName = sellerLegalName();
   res.status(status)
     .set({
       'Content-Type': 'text/html; charset=utf-8',
@@ -55,7 +56,7 @@ function page(res: Response, status: number, title: string, body: string): void 
       'X-Content-Type-Options': 'nosniff',
       'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
     })
-    .send(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><style>${STYLE}</style></head><body><main>${body}<footer>${esc(sellerBrand())} is a service of ${esc(sellerLegalName())}. <a href="/privacy.html">Privacy</a> &middot; <a href="/stop">Stop calls and email</a></footer></main></body></html>`);
+    .send(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><style>${STYLE}</style></head><body><main>${body}<footer>${legalName ? `${esc(sellerBrand())} is a service of ${esc(legalName)}. ` : ''}<a href="/privacy.html">Privacy</a> &middot; <a href="/stop">Stop calls and email</a></footer></main></body></html>`);
 }
 
 const field = (input: Record<string, unknown>, name: string): string =>
@@ -96,6 +97,9 @@ function allowed(req: Request, kind: string, limit: number): boolean {
 
 const busy = (res: Response): void => page(res, 429, 'Please try again later', '<h1>Please try again later</h1><p>There have been too many requests from your connection. Try again in an hour.</p>');
 
+/** Nobody can sign until the business has a registered legal name to agree with. */
+const closed = (res: Response): void => page(res, 503, 'Not open yet', '<h1>Not open yet</h1><p>Sign-up for a call from our AI is not open yet. Nothing was saved.</p>');
+
 function failed(res: Response, where: string, error: unknown): void {
   console.error(`[ai-call-form] ${where} failed:`, error instanceof Error ? error.message : 'error');
   page(res, 500, 'Something went wrong', '<h1>Something went wrong</h1><p>Nothing was saved. Please try again in a few minutes.</p>');
@@ -113,6 +117,7 @@ export function createAiCallConsentPublicRouter(): Router {
   const body = express.urlencoded({ extended: false, limit: '20kb', parameterLimit: 30 });
 
   router.get('/call-me', (req, res) => {
+    if (!sellerLegalName()) return closed(res);
     // A link in an email or an ad may say where the person came from. It never
     // fills in the form or ticks the box for them.
     formPage(res, 200, { src: req.query.src, c: req.query.c, t: req.query.t }, {});
@@ -120,6 +125,7 @@ export function createAiCallConsentPublicRouter(): Router {
 
   router.post('/call-me', body, async (req, res) => {
     try {
+      if (!sellerLegalName()) return closed(res);
       if (!allowed(req, 'form', 5)) return busy(res);
       const input = (req.body ?? {}) as Record<string, unknown>;
       const result = validateAiCallConsentForm(input);
@@ -236,6 +242,7 @@ export function createAiCallConsentAdminRouter(): Router {
     const policy = await loadOutboundPolicy();
     res.json({
       sellerName: consentSellerName(),
+      sellerLegalNameSet: sellerLegalName() !== null,
       formUrl: callFormUrl(null),
       wording: currentAiCallDisclosure().text,
       linkSigningSecretSet: signEmailLink('unsubscribe', 'check') !== null,
