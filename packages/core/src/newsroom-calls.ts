@@ -431,7 +431,10 @@ export type NewsroomCallStatus =
 export const NEWSROOM_ACTIVE_STATUSES: readonly NewsroomCallStatus[] = ['dialing', 'talking'];
 
 /** Telnyx call status to ours. Null means nothing to change. */
-export function newsroomStatusFromProvider(status: unknown, answeredBy: unknown): NewsroomCallStatus | null {
+export function newsroomStatusFromProvider(
+  status: unknown,
+  answeredBy: unknown,
+): 'talking' | 'done' | 'no_answer' | 'machine' | 'failed' | null {
   const machine = typeof answeredBy === 'string' && /machine|fax/i.test(answeredBy);
   switch (typeof status === 'string' ? status.toLowerCase() : '') {
     case 'answered':
