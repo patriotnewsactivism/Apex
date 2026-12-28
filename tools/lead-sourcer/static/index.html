@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#172540">
+  <title>Apex Lead Sourcer</title>
+  <link rel="stylesheet" href="/static/styles.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="frame brand">
+      <span class="brand-name">APEX</span>
+      <span class="brand-divider" aria-hidden="true"></span>
+      <span>Lead Sourcer</span>
+    </div>
+  </header>
+
+  <main class="frame">
+    <div class="intro">
+      <h1>Find business leads</h1>
+      <p>Search US businesses by location and industry, then download a CSV for Apex.</p>
+    </div>
+
+    <div class="workspace">
+      <form id="search-form" class="panel filters" method="post" action="/api/search" enctype="multipart/form-data">
+        <h2>Search criteria</h2>
+        <div class="fields">
+          <div class="location-type">
+            <label for="region-type">Region type</label>
+            <select id="region-type" name="region_type">
+              <option value="metro">Metro area</option>
+              <option value="county">County</option>
+              <option value="state">State</option>
+              <option value="city">City</option>
+              <option value="zip">ZIP codes</option>
+              <option value="near">Radius around a city</option>
+            </select>
+          </div>
+          <div>
+            <label for="location">Location</label>
+            <input id="location" name="location" value="Memphis" maxlength="120" list="location-options" required>
+            <datalist id="location-options"></datalist>
+            <small id="location-example" class="hint">Example: Memphis</small>
+          </div>
+
+          <fieldset>
+            <legend>Industries</legend>
+            <p class="hint" id="industry-hint">Select up to 6 industries.</p>
+            <div id="industries" class="industry-list" aria-describedby="industry-hint"></div>
+          </fieldset>
+
+          <div class="row">
+            <div>
+              <label for="grade">Lead grade</label>
+              <select id="grade" name="grade">
+                <option value="AB">A and B</option>
+                <option value="A">A only</option>
+                <option value="ABC">A, B and C</option>
+              </select>
+            </div>
+            <div>
+              <label for="limit">Maximum leads</label>
+              <input id="limit" name="limit" type="number" value="100" min="1" max="500" required>
+            </div>
+          </div>
+
+          <fieldset class="contact-options">
+            <legend>Contact details</legend>
+            <label><input type="checkbox" name="need_email"> Require an email</label>
+            <label><input type="checkbox" name="need_website"> Require a website</label>
+          </fieldset>
+
+          <div>
+            <label for="exclusions">Exclude businesses <span class="optional">Optional</span></label>
+            <input id="exclusions" name="exclusions" type="file" accept=".csv,text/csv" aria-describedby="exclusion-hint">
+            <small id="exclusion-hint" class="hint">Upload a customer or opt-out CSV, up to 512 KB.</small>
+          </div>
+          <button class="button primary" id="search-button" type="submit" disabled>Find leads</button>
+          <p class="hint" id="search-help">Larger searches can take several minutes.</p>
+          <noscript><p>Enable JavaScript to run searches and download results.</p></noscript>
+        </div>
+      </form>
+
+      <section class="panel results" aria-labelledby="results-title">
+        <div class="results-heading">
+          <div>
+            <h2 id="results-title">Results</h2>
+            <p id="result-detail" class="hint" hidden></p>
+          </div>
+          <a class="button download" id="download" hidden>Download CSV</a>
+        </div>
+        <div id="result-state" class="result-state" role="status" aria-live="polite">
+          <span class="state-mark" aria-hidden="true">↳</span>
+          <p id="state-title">Your leads will appear here</p>
+          <p id="state-detail" class="hint">Choose a location and industries to start a search.</p>
+        </div>
+        <div id="result-data" hidden>
+          <dl class="metrics" id="metrics"></dl>
+          <div class="table-frame" tabindex="0" role="region" aria-label="Lead preview table">
+            <table>
+              <thead><tr><th scope="col">Business</th><th scope="col">Industry</th><th scope="col">Contact</th><th scope="col">Grade</th></tr></thead>
+              <tbody id="lead-rows"></tbody>
+            </table>
+          </div>
+          <p id="preview-note" class="hint preview-note"></p>
+        </div>
+      </section>
+    </div>
+
+    <footer class="footer">
+      <span>Business listings from <a href="https://docs.overturemaps.org/attribution/" target="_blank" rel="noopener noreferrer">Overture Maps</a></span>
+      <span>CSV export only. Searches do not contact businesses or write to Apex.</span>
+    </footer>
+  </main>
+</body>
+</html>
