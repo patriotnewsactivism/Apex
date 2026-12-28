@@ -8,7 +8,6 @@ import {
   buildPortfolioWebhookPayload,
   emitPortfolioWebhook,
   portfolioWebhookConfig,
-  signBuildMyBotPayload,
 } from '../packages/core/src/portfolio-webhook.ts';
 import { providerSupportsLanguage } from '../packages/core/src/revenue-ops/voice-router.ts';
 import { callTransferConfigured, listRevenueCallTools } from '../packages/core/src/revenue-ops/call-tools.ts';
@@ -49,6 +48,18 @@ check('BuildMyBot origin resolves to /api/webhooks/apex', portfolioWebhookConfig
   BUILDMYBOT_WEBHOOK_URL: 'https://www.buildmybot.app',
   BUILDMYBOT_WEBHOOK_SECRET: 'bmb-secret',
 }).url === 'https://www.buildmybot.app/api/webhooks/apex');
+check('legacy outbound pair still enables the hook', portfolioWebhookConfig({
+  APEX_OUTBOUND_WEBHOOK_URL: 'https://hooks.example.test/tenant/apex?route=test',
+  APEX_OUTBOUND_WEBHOOK_SECRET: 'legacy-secret',
+}).url === 'https://hooks.example.test/tenant/apex?route=test');
+check('explicit legacy path and query are preserved', portfolioWebhookConfig({
+  APEX_PORTFOLIO_WEBHOOK_URL: 'https://hooks.example.test/tenant/apex?route=test',
+  APEX_PORTFOLIO_WEBHOOK_SECRET: 'legacy-secret',
+}).url === 'https://hooks.example.test/tenant/apex?route=test');
+check('mixed URL and secret families stay disabled', portfolioWebhookConfig({
+  BUILDMYBOT_WEBHOOK_URL: 'https://www.buildmybot.app',
+  APEX_PORTFOLIO_WEBHOOK_SECRET: 'legacy-secret',
+}).disabledReason !== null);
 check('ICP vertical is flagged', payload.icp === true);
 check('off-ICP is not flagged as ICP', buildPortfolioWebhookPayload({
   event: 'lead.qualified', externalId: 'x', businessName: 'Cafe', industry: 'Restaurant',
@@ -68,7 +79,7 @@ async function main() {
     },
   });
   const bmbExpectedTs = String(Math.floor(Date.parse('2026-12-28T15:00:00.000Z') / 1000));
-  const bmbExpectedSig = signBuildMyBotPayload('portfolio-secret', bmbExpectedTs, posted?.body ?? '');
+  const bmbExpectedSig = `sha256=${createHmac('sha256', 'portfolio-secret').update(`${bmbExpectedTs}.${posted?.body ?? ''}`).digest('hex')}`;
   check('signed POST is sent when configured', sent.sent === true && posted !== null);
   check('BuildMyBot timestamp header is unix seconds', posted?.headers['X-Apex-Timestamp'] === bmbExpectedTs);
   check('BuildMyBot signature matches timestamp.rawBody', posted?.headers['X-Apex-Signature'] === bmbExpectedSig);
