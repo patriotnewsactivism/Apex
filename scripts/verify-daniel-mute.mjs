@@ -13,7 +13,7 @@ const write=(name,text)=>writeFileSync(join(dir,name),text,{mode:0o600});
 try {
   const core=read('packages/core/src/outbound-call-campaign.ts').replaceAll("from './ai-call-consent.js'","from './ai-call-consent.ts'").replaceAll("from './campaign-followup-email.js'","from './campaign-followup-email.ts'").replaceAll("from './newsroom-calls.js'","from './newsroom-calls.ts'");
   const dialer=read('packages/api-server/src/outbound-call-campaign-dialer.ts').replaceAll("'@workspace/core'","'./test-core.ts'").replaceAll("'./outbound-call-campaign-crm.js'","'./mock-crm.ts'").replaceAll("'./outbound-call-campaign-followup.js'","'./mock-followup.ts'").replaceAll("'./outbound-call-campaign-store.js'","'./mock-store.ts'").replaceAll("'./outbound-call-campaign-brain.js'","'./outbound-call-campaign-brain.ts'").replaceAll("'./outbound-call-campaign-stream.js'","'./outbound-call-campaign-stream.ts'");
-  write('candidate.ts',core);write('dialer.ts',dialer.replaceAll("'./outbound-call-campaign-mute.js'","'./outbound-call-campaign-mute.ts'"));
+  write('candidate.ts',core);write('dialer.ts',dialer.replaceAll("'./outbound-call-campaign-mute.js'","'./outbound-call-campaign-mute.ts'").replaceAll("'./outbound-call-campaign-qa.js'","'./mock-qa.ts'"));
   write('outbound-call-campaign-mute.ts',read('packages/api-server/src/outbound-call-campaign-mute.ts'));
   write('outbound-call-campaign-brain.ts',read('packages/api-server/src/outbound-call-campaign-brain.ts'));
   write('outbound-call-campaign-stream.ts',read('packages/api-server/src/outbound-call-campaign-stream.ts'));
@@ -318,6 +318,7 @@ console.log(passed+' mute checks passed.');
 process.exit(0);
 `,
 };
+  mocks["mock-qa.ts"]="export function queuePostCallQa(){}\nexport function recordQaTranscriptTurn(){}\nexport function coachAfterTurn(){}\nexport async function waitForCampaignQa(){return false}\nexport async function getCampaignQa(){return {}}\n";
   for(const [name,content] of Object.entries(mocks))write(name,content);
   write('outbound-call-campaign-brain.ts',read('packages/api-server/src/outbound-call-campaign-brain.ts').replace('export async function generateBrainReply','async function unusedGenerateBrainReply')+"\nexport const calls=[];\nexport const control={gate:null};\nexport async function generateBrainReply(input){\n calls.push(input);\n if(control.gate) await control.gate;\n return {reply:'We can help you with your website.',provider:'mock',latencyMs:0};\n}\n");
   write('routes.ts',read('packages/api-server/src/routes/outbound-call-campaigns.ts')
@@ -325,6 +326,7 @@ process.exit(0);
     .replaceAll("'../operator-session.js'","'./operator-session.ts'")
     .replaceAll("'../outbound-call-campaign-store.js'","'./mock-store.ts'")
     .replaceAll("'../outbound-call-campaign-dialer.js'","'./dialer.ts'")
+    .replaceAll("'../outbound-call-campaign-qa.js'","'./mock-qa.ts'")
     .replaceAll("'express'","'./fake-express.ts'"));
   write('routes.mjs',"export * from './routes.ts';");
   // Copy additional core/campaign modules introduced on main, retaining the mocked dependencies.
