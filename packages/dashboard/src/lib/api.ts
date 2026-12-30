@@ -2547,6 +2547,46 @@ export const api = {
       }),
     stats: () => apiFetch<MissionStats>('/missions/stats'),
   },
+
+  outboundCampaigns: {
+    list: () => apiFetch<{ campaigns: Array<{ id: string; name: string; status: string; killSwitch: boolean }> }>('/outbound-campaigns'),
+    meta: () => apiFetch<{ fields: string[]; states: string[]; allPartyConsentStates: string[]; defaultAllowedStates: string[]; aiDisclosureDefaults: Record<string, boolean>; defaults: unknown }>('/outbound-campaigns/meta'),
+    voices: () => apiFetch<{ voices: Array<{ provider: string; id: string; name: string; preview: boolean }> }>('/outbound-campaigns/voices'),
+    previewVoice: async (body: { voiceId: string; text: string; speed: number; emotion: string; volume: number }) => {
+      const token = localStorage.getItem('apex_token');
+      const operatorSession = localStorage.getItem('apex_operator_session');
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (token) headers.Authorization = `Bearer ${token}`;
+      if (operatorSession) headers['X-Apex-Operator-Session'] = operatorSession;
+      const res = await fetch('/api/outbound-campaigns/voices/preview', { method: 'POST', headers, body: JSON.stringify(body) });
+      if (!res.ok) throw new Error('Voice preview failed');
+      return res.blob();
+    },
+    create: (name: string) => apiFetch<{ campaign: { id: string; name: string; status: string } }>('/outbound-campaigns', { method: 'POST', body: JSON.stringify({ name }) }),
+    get: (id: string) => apiFetch<{
+      campaign: { id: string; name: string; status: string; killSwitch: boolean; config: any };
+      leads: Array<Record<string, any>>;
+      live: Array<Record<string, any>>;
+      recent: Array<Record<string, any>>;
+      events: Array<{ id: string; kind: string; message: string; createdAt: string }>;
+      funnel: { dialed: number; answered: number; reachedDecisionMaker: number; interested: number; quoteSent: number; closed: number; rates: Record<string, number | null> };
+      agents: Array<{ agentId: string; spokenName: string; dialed: number; answered: number; testCalls: number }>;
+    }>(`/outbound-campaigns/${encodeURIComponent(id)}`),
+    patch: (id: string, body: unknown) => apiFetch(`/outbound-campaigns/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(body) }),
+    previewImport: (id: string, csv: string, mapping: Record<string, string | null>) =>
+      apiFetch<{ headers: string[]; mapping: Record<string, string | null>; sample: unknown[]; total: number }>(`/outbound-campaigns/${encodeURIComponent(id)}/import/preview`, { method: 'POST', body: JSON.stringify({ csv, mapping }) }),
+    importCsv: (id: string, csv: string, mapping: Record<string, string | null>) =>
+      apiFetch<{ imported: number; duplicates: number; invalid: number; flagged: number }>(`/outbound-campaigns/${encodeURIComponent(id)}/import`, { method: 'POST', body: JSON.stringify({ csv, mapping }) }),
+    start: (id: string) => apiFetch(`/outbound-campaigns/${encodeURIComponent(id)}/start`, { method: 'POST' }),
+    pause: (id: string) => apiFetch(`/outbound-campaigns/${encodeURIComponent(id)}/pause`, { method: 'POST' }),
+    resume: (id: string) => apiFetch(`/outbound-campaigns/${encodeURIComponent(id)}/resume`, { method: 'POST' }),
+    kill: (id: string, on: boolean) => apiFetch(`/outbound-campaigns/${encodeURIComponent(id)}/kill`, { method: 'POST', body: JSON.stringify({ on }) }),
+    testCall: (id: string, phone: string, leadId: string) => apiFetch(`/outbound-campaigns/${encodeURIComponent(id)}/test-call`, { method: 'POST', body: JSON.stringify({ phone, leadId }) }),
+    join: (id: string, callId: string, role: 'monitor' | 'whisper' | 'barge') =>
+      apiFetch(`/outbound-campaigns/${encodeURIComponent(id)}/calls/${encodeURIComponent(callId)}/join`, { method: 'POST', body: JSON.stringify({ role }) }),
+    takeover: (id: string, callId: string) =>
+      apiFetch(`/outbound-campaigns/${encodeURIComponent(id)}/calls/${encodeURIComponent(callId)}/takeover`, { method: 'POST' }),
+  },
 };
 
 // ─── Sales Ops Types ───────────────────────────────────────────────────────

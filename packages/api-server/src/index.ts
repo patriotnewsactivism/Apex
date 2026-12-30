@@ -22,7 +22,7 @@ import { HealthMonitor } from '@workspace/health-monitor';
 import { capacityPauseRemainingMs, configureHealthMonitorRuntimeDeps, getConfiguredProviders, getDegradedToolCallingReport, getToolRegistry, getSharedAlertManager, emitApexEvent, getTokenLedgerSnapshot, getRequestLedgerSnapshot, getSpendLedgerSnapshot, getEmbeddingPipelineState, getProviderCreditSnapshot, getOpenRouterBalanceMonitorStatus, getDequeueHealth, isTaskQueueBroken, getBuildInfo, getProviderRoster, getProviderBackpressureSnapshot, resetTokenLedger, getWorkforceLiveness, getWorkerHeartbeatSummary, getAutonomyCounters, llmCapacityAvailableNow, getLastCapacityDiagnostics, paidLLMFallbackEnabled, paidSpendCapacityWindow, PAID_FALLBACK_MODEL, PAID_FALLBACK_PROVIDER_NAMES, aiApprovalMode, sweepPendingApprovalsWithAiGates } from '@workspace/core';
 import { bootstrapApexRuntime } from './runtime-bootstrap.js';
 import { setupWebSocket, getConnectedClientCount } from './websocket.js';
-import { getWebSocketTicketStats } from './websocket-auth.js';
+import { consumeWebSocketTicket, getWebSocketTicketStats } from './websocket-auth.js';
 import { directoryUsageBytes } from './tmp-usage.js';
 import { setupLiveVoice } from './live-voice.js';
 import { createGoalsRouter } from './routes/goals.js';
@@ -64,6 +64,8 @@ import { createLeadsRouter } from './routes/leads.js';
 import { createCrmRouter } from './routes/crm.js';
 import { createBriefingRouter } from './routes/briefing.js';
 import { createCampaignsRouter } from './routes/campaigns.js';
+import { createOutboundCampaignPublicRouter, createOutboundCampaignRouter } from './routes/outbound-call-campaigns.js';
+import { startOutboundCampaignRunner, fanoutMedia, addListenClient } from './outbound-call-campaign-dialer.js';
 import { createTerritoriesRouter } from './routes/territories.js';
 import { createEmailCampaignsRouter } from './routes/email-campaigns.js';
 import { createNewsroomRouter } from './routes/newsroom.js';
@@ -651,6 +653,10 @@ async function main() {
   // Checked with the same shared key as the front desk above.
   app.use('/api/newsroom-calls', createNewsroomCallsWebhookRouter());
 
+  // Outbound web-design campaign webhooks and short-lived Cartesia playback files.
+  // Telnyx cannot send the admin bearer token.
+  app.use('/api/outbound-campaigns', createOutboundCampaignPublicRouter());
+
   // Hank Live Monitor — silent read-only transcript mirror for Hank Vance calls.
   // Secret-gated (?key=) so it must mount BEFORE requireAdminAuth like webhooks.
   app.use('/api/hank-live', createHankLiveRouter());
@@ -705,6 +711,7 @@ async function main() {
   app.use('/api/crm', createCrmRouter());
   app.use('/api/briefing', createBriefingRouter());
   app.use('/api/campaigns', createCampaignsRouter());
+  app.use('/api/outbound-campaigns', createOutboundCampaignRouter());
   app.use('/api/territories', createTerritoriesRouter());
   app.use('/api/email-campaigns', createEmailCampaignsRouter());
   app.use('/api/send-safeguard', createSendSafeguardRouter());
@@ -893,6 +900,46 @@ async function main() {
     try {
       const host = request.headers.host ?? 'localhost';
       const url = new URL(request.url ?? '/', `http://${host}`);
+
+      if (url.pathname === '/api/outbound-campaigns/media') {
+        const key = url.searchParams.get('key');
+        const expected = process.env.TELNYX_CALL_BRIDGE_WEBHOOK_SECRET || process.env.OUTBOUND_CAMPAIGN_WEBHOOK_SECRET || process.env.TELNYX_ASSISTANT_WEBHOOK_SECRET;
+        const callControlId = url.searchParams.get('call_control_id');
+        if (!expected || key !== expected || !callControlId) {
+          socket.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
+          return;
+        }
+        telnyxVoiceWss.handleUpgrade(request, socket, head, (ws) => {
+          ws.on('message', (data) => {
+            fanoutMedia(callControlId, typeof data === 'string' ? data : data.toString());
+          });
+        });
+        return;
+      }
+
+      if (url.pathname === '/api/outbound-campaigns/listen') {
+        const callId = url.searchParams.get('callId');
+        const ticket = url.searchParams.get('ticket');
+        if (!callId || !ticket) {
+          socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n');
+          return;
+        }
+        void consumeWebSocketTicket(ticket).then((ok) => {
+          if (!ok) {
+            socket.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
+            return;
+          }
+          telnyxVoiceWss.handleUpgrade(request, socket, head, (ws) => {
+            const stop = addListenClient(callId, (payload) => {
+              if (ws.readyState === ws.OPEN) ws.send(payload);
+            });
+            ws.on('close', stop);
+          });
+        }).catch(() => {
+          socket.destroy();
+        });
+        return;
+      }
 
       if (url.pathname !== '/api/voice/telnyx-media') {
         // Not our path — the shared router will handle it (or reject it).
@@ -1089,6 +1136,7 @@ async function main() {
   }, 30_000);
   // Newsroom call campaigns the operator started. Idle when there are none.
   const stopNewsroomCalls = startNewsroomCallRunner();
+  const stopOutboundCampaigns = startOutboundCampaignRunner();
   // Run an immediate initial health check after 5s
   setTimeout(runHealthPoll, 5_000);
 
@@ -1100,6 +1148,7 @@ async function main() {
     clearInterval(escalationSweepInterval);
     clearInterval(aiApprovalSweepInterval);
     stopNewsroomCalls();
+    stopOutboundCampaigns();
     bootstrap.shutdown(signal).finally(() => {
       server.close(() => {
         console.log('✅ APEX shut down gracefully');

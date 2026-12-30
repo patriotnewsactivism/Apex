@@ -1,0 +1,22 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+test('Campaigns nav entry is separate from Atlas CRM', () => {
+  const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
+  assert.match(app, /id: 'call-campaigns', label: 'Campaigns'/);
+  assert.match(app, /OutboundCampaignsPanel/);
+});
+
+test('live monitor exposes listen, takeover, test call, and Start', () => {
+  const panel = readFileSync(new URL('../src/components/OutboundCampaignsPanel.tsx', import.meta.url), 'utf8');
+  assert.match(panel, /Place test call/);
+  assert.match(panel, /Listen in browser/);
+  assert.match(panel, /Join \/ Take over/);
+  assert.match(panel, /never auto-starts/);
+  assert.match(panel, /Wait for them to say hello first/);
+  assert.match(panel, /Archie/);
+  assert.match(panel, /Jameson/);
+  assert.match(panel, /Corey/);
+  assert.doesNotMatch(panel, /Tyler/);
+});

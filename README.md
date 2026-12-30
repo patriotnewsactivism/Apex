@@ -23,6 +23,7 @@ See:
 - `docs/APEX_CLI_OPTIMIZATIONS.md` — local preflight exit codes, Python CLI stagnation guards, and output compression.
 - `docs/LEAD_SOURCER.md` — free bulk business leads by region and industry, how to import them, and the rules on contacting them.
 - `docs/CARTESIA_SALES_TOOLS.md` — optional Cartesia sales-agent tools, APEX call-event ingestion, calendar/SMS configuration, and phone transfer setup.
+- `docs/OUTBOUND_CALL_CAMPAIGNS.md` — web-design AI call campaigns, test calls, live monitor, and the env vars those calls need.
 
 ## Intelligence stack
 

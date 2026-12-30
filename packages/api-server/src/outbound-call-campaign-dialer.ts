@@ -1,0 +1,715 @@
+// Places outbound campaign calls on Telnyx, speaks with Cartesia Sonic, and
+// keeps the live monitor current. Campaigns never auto-start: the runner only
+// dials a campaign whose status is "running" after the operator presses Start.
+
+import { randomUUID } from 'node:crypto';
+import {
+  CARTESIA_DANIEL_VOICE_ID,
+  CARTESIA_SONIC_MODEL,
+  buildCallScript,
+  decideDial,
+  detectSentiment,
+  detectStage,
+  isMachineGreeting,
+  leadTemplateVars,
+  looksLikeHello,
+  nextConversationTurn,
+  normalizeNanpPhone,
+  renderCampaignTemplate,
+  CARTESIA_VOICE_PRESETS,
+  summarizeTranscript,
+  timezoneForLead,
+  localClock,
+  type OutboundCampaignConfig,
+  type ParsedLeadRow,
+} from '@workspace/core';
+import {
+  activeCallCount,
+  addDnc,
+  appendEvent,
+  callsInLastHour,
+  campaignConfig,
+  getCampaign,
+  getLead,
+  getSession,
+  getSessionByControlId,
+  insertSession,
+  isDnc,
+  listCampaigns,
+  nextDialableLeads,
+  patchLead,
+  updateSession,
+  type LeadRow,
+  type SessionRow,
+} from './outbound-call-campaign-store.js';
+
+const TELNYX = 'https://api.telnyx.com/v2';
+const CARTESIA = 'https://api.cartesia.ai';
+const CARTESIA_VERSION = '2026-08-14';
+
+type LiveRuntime = {
+  speaking: boolean;
+  waitingForHello: boolean;
+  helloTimer: ReturnType<typeof setTimeout> | null;
+  lastSpeakText: string;
+};
+
+const runtime = new Map<string, LiveRuntime>();
+const audioCache = new Map<string, { bytes: Uint8Array; contentType: string; expiresAt: number }>();
+const listenClients = new Map<string, Set<(payload: string) => void>>();
+
+let fetchImpl: typeof fetch = (...args) => fetch(...args);
+export function setOutboundCampaignFetchForTests(replacement: typeof fetch | null): void {
+  fetchImpl = replacement ?? ((...args) => fetch(...args));
+}
+
+function publicBase(): string {
+  return (process.env.PUBLIC_URL || 'https://apex.donmatthews.live').replace(/\/$/, '');
+}
+
+function webhookUrl(): string | null {
+  const key = process.env.TELNYX_CALL_BRIDGE_WEBHOOK_SECRET || process.env.OUTBOUND_CAMPAIGN_WEBHOOK_SECRET || process.env.TELNYX_ASSISTANT_WEBHOOK_SECRET;
+  return key ? `${publicBase()}/api/outbound-campaigns/webhook?key=${encodeURIComponent(key)}` : null;
+}
+
+function streamUrl(callControlId: string): string | null {
+  const key = process.env.TELNYX_CALL_BRIDGE_WEBHOOK_SECRET || process.env.OUTBOUND_CAMPAIGN_WEBHOOK_SECRET || process.env.TELNYX_ASSISTANT_WEBHOOK_SECRET;
+  if (!key) return null;
+  const base = publicBase().replace(/^http/, 'ws');
+  return `${base}/api/outbound-campaigns/media?call_control_id=${encodeURIComponent(callControlId)}&key=${encodeURIComponent(key)}`;
+}
+
+async function telnyx(method: string, path: string, body?: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const key = process.env.TELNYX_API_KEY;
+  if (!key) throw new Error('TELNYX_API_KEY is not set.');
+  const res = await fetchImpl(`${TELNYX}${path}`, {
+    method,
+    headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+    signal: AbortSignal.timeout(15_000),
+  });
+  const json = await res.json().catch(() => ({})) as Record<string, unknown>;
+  if (!res.ok) {
+    const errors = json.errors as Array<{ detail?: string }> | undefined;
+    throw new Error(errors?.[0]?.detail || `Telnyx ${method} ${path} failed (${res.status})`);
+  }
+  return json;
+}
+
+export function rememberAudio(bytes: Uint8Array, contentType: string): string {
+  const id = randomUUID();
+  audioCache.set(id, { bytes, contentType, expiresAt: Date.now() + 10 * 60_000 });
+  return id;
+}
+
+export function readAudio(id: string): { bytes: Uint8Array; contentType: string } | null {
+  const row = audioCache.get(id);
+  if (!row || row.expiresAt < Date.now()) {
+    audioCache.delete(id);
+    return null;
+  }
+  return row;
+}
+
+export async function listCampaignVoices(): Promise<Array<{ provider: string; id: string; name: string; preview: boolean }>> {
+  const voices: Array<{ provider: string; id: string; name: string; preview: boolean }> = CARTESIA_VOICE_PRESETS.map((preset) => ({
+    provider: 'cartesia',
+    id: preset.voiceId,
+    name: preset.key === 'daniel' ? `${preset.name} (Cartesia default)` : `${preset.name} · ${preset.tagline}`,
+    preview: true,
+  }));
+  const key = process.env.CARTESIA_API_KEY;
+  if (key) {
+    try {
+      const res = await fetchImpl(`${CARTESIA}/voices?limit=50`, {
+        headers: { Authorization: `Bearer ${key}`, 'Cartesia-Version': CARTESIA_VERSION, Accept: 'application/json' },
+        signal: AbortSignal.timeout(10_000),
+      });
+      const json = await res.json().catch(() => ({})) as { data?: Array<{ id?: string; name?: string; status?: string }> };
+      for (const voice of json.data ?? []) {
+        if (!voice.id || !voice.name) continue;
+        if (voices.some((row) => row.id === voice.id)) continue;
+        voices.push({ provider: 'cartesia', id: voice.id, name: voice.name, preview: true });
+      }
+    } catch {
+      // Keep the documented Daniel default if the catalog cannot be listed.
+    }
+  }
+  voices.push(
+    { provider: 'telnyx', id: 'Telnyx.NaturalHD.andromeda', name: 'Telnyx NaturalHD Andromeda', preview: false },
+    { provider: 'telnyx', id: 'female', name: 'Telnyx female', preview: false },
+    { provider: 'telnyx', id: 'male', name: 'Telnyx male', preview: false },
+  );
+  return voices;
+}
+
+export async function previewCartesiaVoice(input: {
+  voiceId: string;
+  text: string;
+  speed: number;
+  emotion: string;
+  volume: number;
+  modelId?: string;
+}): Promise<{ bytes: Uint8Array; contentType: string }> {
+  const key = process.env.CARTESIA_API_KEY;
+  if (!key) throw new Error('CARTESIA_API_KEY is not set.');
+  const res = await fetchImpl(`${CARTESIA}/tts/bytes`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${key}`,
+      'Cartesia-Version': CARTESIA_VERSION,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      model_id: input.modelId || CARTESIA_SONIC_MODEL,
+      transcript: input.text.slice(0, 400),
+      voice: input.voiceId || CARTESIA_DANIEL_VOICE_ID,
+      language: 'en',
+      output_format: { container: 'wav', encoding: 'pcm_s16le', sample_rate: 24000 },
+      generation_config: {
+        speed: input.speed,
+        volume: input.volume,
+        ...(input.emotion ? { emotion: input.emotion } : {}),
+      },
+    }),
+    signal: AbortSignal.timeout(20_000),
+  });
+  if (!res.ok) {
+    const body = await res.text().catch(() => '');
+    throw new Error(`Cartesia preview failed (${res.status})${body ? `: ${body.slice(0, 180)}` : ''}`);
+  }
+  return { bytes: new Uint8Array(await res.arrayBuffer()), contentType: 'audio/wav' };
+}
+
+function leadAsParsed(lead: LeadRow): ParsedLeadRow {
+  return {
+    businessName: lead.businessName,
+    industry: lead.industry ?? '',
+    whatTheyDo: lead.whatTheyDo ?? '',
+    city: lead.city ?? '',
+    state: lead.state ?? '',
+    websiteUrl: lead.websiteUrl ?? '',
+    websiteProblem: lead.websiteProblem ?? '',
+    problemVerifiedOn: lead.problemVerifiedOn ?? '',
+    mainPhone: lead.mainPhone ?? '',
+    phoneE164: lead.phoneE164,
+    phoneLineType: lead.phoneLineType ?? '',
+    businessEmail: lead.businessEmail ?? '',
+    decisionMakerName: lead.decisionMakerName ?? '',
+    decisionMakerTitle: lead.decisionMakerTitle ?? '',
+    decisionMakerDirectContact: lead.decisionMakerDirectContact ?? '',
+    yearsInBusiness: lead.yearsInBusiness ?? '',
+    googleRating: lead.googleRating ?? '',
+    googleReviews: lead.googleReviews ?? '',
+    callOpener: lead.callOpener ?? '',
+    sources: lead.sources ?? '',
+    notes: lead.notes ?? '',
+    consentRecorded: lead.consentRecorded,
+  };
+}
+
+async function speakOnCall(session: SessionRow, text: string, config: OutboundCampaignConfig): Promise<void> {
+  if (!session.customerCallControlId) return;
+  const state = runtime.get(session.id) ?? { speaking: false, waitingForHello: false, helloTimer: null, lastSpeakText: '' };
+  state.speaking = true;
+  state.lastSpeakText = text;
+  runtime.set(session.id, state);
+  try {
+    if (config.agent.voiceProvider === 'cartesia' && process.env.CARTESIA_API_KEY) {
+      const audio = await previewCartesiaVoice({
+        voiceId: config.agent.voiceId || CARTESIA_DANIEL_VOICE_ID,
+        text,
+        speed: config.agent.speakingRate,
+        emotion: config.agent.emotion,
+        volume: config.agent.volume,
+        modelId: config.agent.modelId,
+      });
+      const audioId = rememberAudio(audio.bytes, audio.contentType);
+      const key = process.env.TELNYX_CALL_BRIDGE_WEBHOOK_SECRET || process.env.OUTBOUND_CAMPAIGN_WEBHOOK_SECRET || process.env.TELNYX_ASSISTANT_WEBHOOK_SECRET || '';
+      await telnyx('POST', `/calls/${encodeURIComponent(session.customerCallControlId)}/actions/playback_start`, {
+        audio_url: `${publicBase()}/api/outbound-campaigns/audio/${audioId}?key=${encodeURIComponent(key)}`,
+      });
+    } else {
+      await telnyx('POST', `/calls/${encodeURIComponent(session.customerCallControlId)}/actions/speak`, {
+        payload: text,
+        voice: config.agent.voiceProvider === 'telnyx' ? config.agent.voiceId || 'female' : 'female',
+        language: 'en-US',
+      });
+    }
+    if (!session.firstWordAt && session.helloAt) {
+      const firstWordAt = new Date();
+      await updateSession(session.id, {
+        firstWordAt,
+        helloToFirstWordMs: firstWordAt.getTime() - session.helloAt.getTime(),
+      });
+      if (session.testCall) {
+        await appendEvent(session.campaignId, 'latency', `Test call hello-to-first-word ${firstWordAt.getTime() - session.helloAt.getTime()} ms.`, {
+          callId: session.id,
+          leadId: session.leadId,
+          detail: { helloToFirstWordMs: firstWordAt.getTime() - session.helloAt.getTime() },
+        });
+      }
+    } else if (!session.firstWordAt) {
+      await updateSession(session.id, { firstWordAt: new Date() });
+    }
+  } finally {
+    state.speaking = false;
+  }
+}
+
+async function stopSpeaking(session: SessionRow): Promise<void> {
+  if (!session.customerCallControlId) return;
+  try {
+    await telnyx('POST', `/calls/${encodeURIComponent(session.customerCallControlId)}/actions/playback_stop`, {});
+  } catch {
+    try {
+      await telnyx('POST', `/calls/${encodeURIComponent(session.customerCallControlId)}/actions/speak`, {
+        payload: ' ',
+        voice: 'female',
+        stop: 'current',
+      });
+    } catch {
+      // Best-effort barge-in.
+    }
+  }
+  const state = runtime.get(session.id);
+  if (state) state.speaking = false;
+}
+
+export async function placeCampaignCall(input: {
+  campaignId: string;
+  lead: LeadRow;
+  toNumber: string;
+  testCall: boolean;
+}): Promise<SessionRow> {
+  const campaign = await getCampaign(input.campaignId);
+  if (!campaign) throw new Error('Campaign not found.');
+  const config = campaignConfig(campaign);
+  const connectionId = process.env.TELNYX_CALL_BRIDGE_CONNECTION_ID;
+  const from = process.env.APEX_FRONT_DESK_NUMBER || process.env.TELNYX_FROM_NUMBER || '+18323071234';
+  const hook = webhookUrl();
+  if (!process.env.TELNYX_API_KEY || !connectionId || !hook) {
+    throw new Error('TELNYX_API_KEY, TELNYX_CALL_BRIDGE_CONNECTION_ID, and a Telnyx webhook secret are required to dial.');
+  }
+  const sessionId = randomUUID();
+  const session = await insertSession({
+    id: sessionId,
+    campaignId: input.campaignId,
+    leadId: input.lead.id,
+    agentId: config.agent.agentId || 'RT01',
+    spokenName: config.agent.spokenName || 'Daniel',
+    testCall: input.testCall,
+    status: 'dialing',
+    stage: 'opening',
+    sentiment: 'unknown',
+    toNumber: input.toNumber,
+    fromNumber: from,
+    conferenceName: `occ-${sessionId}`,
+    transcript: '',
+  });
+  runtime.set(sessionId, { speaking: false, waitingForHello: config.agent.waitForHello, helloTimer: null, lastSpeakText: '' });
+  const json = await telnyx('POST', '/calls', {
+    connection_id: connectionId,
+    from,
+    to: input.toNumber,
+    webhook_url: hook,
+    timeout_secs: 30,
+    answering_machine_detection: 'detect',
+    conference_config: {
+      conference_name: session.conferenceName,
+      start_conference_on_enter: true,
+      end_conference_on_exit: true,
+    },
+    client_state: Buffer.from(JSON.stringify({ sessionId, role: 'customer' })).toString('base64'),
+  });
+  const data = json.data as { call_control_id?: string } | undefined;
+  const updated = await updateSession(sessionId, {
+    customerCallControlId: data?.call_control_id ?? null,
+    status: 'ringing',
+  });
+  if (!input.testCall) {
+    await patchLead(input.lead.id, {
+      callStatus: 'ringing',
+      attempts: input.lead.attempts + 1,
+      lastAttemptAt: new Date(),
+    });
+  }
+  await appendEvent(input.campaignId, input.testCall ? 'test_dial' : 'dial', `${config.agent.agentId} (${config.agent.spokenName}) ${input.testCall ? 'test-called' : 'dialed'} ${input.lead.businessName} at ${input.toNumber}.`, {
+    leadId: input.lead.id,
+    callId: sessionId,
+    detail: { agentId: config.agent.agentId, spokenName: config.agent.spokenName, voiceId: config.agent.voiceId },
+  });
+  if (input.lead.contactId) {
+    try {
+      const { db } = await import('@workspace/db');
+      const { sql } = await import('drizzle-orm');
+      const found = await db.execute(sql`select organization_id from contacts where id = ${input.lead.contactId}::uuid limit 1`);
+      const rows = (found as unknown as { rows?: Array<{ organization_id: string }> }).rows ?? [];
+      const organizationId = rows[0]?.organization_id;
+      if (organizationId) {
+        await db.execute(sql`
+          insert into contact_timeline (
+            organization_id, contact_id, channel, direction, actor_type, actor_name, event_kind, subject, body_text, provider, send_record_table, send_record_id
+          ) values (
+            ${organizationId}, ${input.lead.contactId}::uuid, 'call', 'outbound', 'agent', ${config.agent.agentId}, 'call',
+            ${`${config.agent.agentId} calling as ${config.agent.spokenName}`},
+            ${`${config.agent.agentId} placed a ${input.testCall ? 'test ' : ''}call as ${config.agent.spokenName}.`},
+            'telnyx', 'outbound_call_sessions', ${sessionId}
+          )
+        `);
+      }
+    } catch {
+      // Campaign events still record the agent if the CRM timeline write is unavailable.
+    }
+  }
+  return updated ?? session;
+}
+
+export async function startTestCall(campaignId: string, toNumber: string, leadId: string): Promise<SessionRow> {
+  const phone = normalizeNanpPhone(toNumber);
+  if (!phone) throw new Error('Enter a 10-digit US number for the test call.');
+  const lead = await getLead(leadId);
+  if (!lead || lead.campaignId !== campaignId) throw new Error('Pick a sample lead from this campaign.');
+  return placeCampaignCall({ campaignId, lead, toNumber: phone, testCall: true });
+}
+
+async function onAnswered(session: SessionRow): Promise<void> {
+  const campaign = await getCampaign(session.campaignId);
+  if (!campaign) return;
+  const config = campaignConfig(campaign);
+  await updateSession(session.id, { status: 'connected', answeredAt: new Date() });
+  if (session.customerCallControlId) {
+    try {
+      await telnyx('POST', `/calls/${encodeURIComponent(session.customerCallControlId)}/actions/transcription_start`, {
+        language: 'en',
+        transcription_engine: 'Telnyx',
+      });
+    } catch {
+      // Transcription is best-effort; AMD and the conversation can still run.
+    }
+    const media = streamUrl(session.customerCallControlId);
+    if (media) {
+      try {
+        await telnyx('POST', `/calls/${encodeURIComponent(session.customerCallControlId)}/actions/streaming_start`, {
+          stream_url: media,
+          stream_track: 'both_tracks',
+          stream_codec: 'PCMU',
+        });
+      } catch {
+        // Browser listen-in falls back to phone join if streaming is unavailable.
+      }
+    }
+    if (config.compliance.recordingEnabled) {
+      try {
+        await telnyx('POST', `/calls/${encodeURIComponent(session.customerCallControlId)}/actions/record_start`, {
+          format: 'mp3',
+          channels: 'dual',
+          play_beep: false,
+        });
+      } catch {
+        // Recording is optional.
+      }
+    }
+  }
+  const state = runtime.get(session.id) ?? { speaking: false, waitingForHello: true, helloTimer: null, lastSpeakText: '' };
+  state.waitingForHello = config.agent.waitForHello;
+  runtime.set(session.id, state);
+  if (config.agent.waitForHello) {
+    state.helloTimer = setTimeout(() => {
+      void beginConversation(session.id, '(silence)');
+    }, config.agent.helloTimeoutMs);
+  } else {
+    await beginConversation(session.id, 'Hello?');
+  }
+  await appendEvent(session.campaignId, 'answered', `${session.testCall ? 'Test call' : 'Call'} answered. Waiting for the other party to speak first.`, {
+    callId: session.id,
+    leadId: session.leadId,
+  });
+}
+
+async function beginConversation(sessionId: string, hello: string): Promise<void> {
+  const session = await getSession(sessionId);
+  if (!session || session.status === 'ended' || session.firstWordAt) return;
+  const campaign = await getCampaign(session.campaignId);
+  const lead = session.leadId ? await getLead(session.leadId) : null;
+  if (!campaign || !lead) return;
+  const config = campaignConfig(campaign);
+  const state = runtime.get(sessionId);
+  if (state?.helloTimer) clearTimeout(state.helloTimer);
+  if (state) state.waitingForHello = false;
+  const helloAt = session.helloAt ?? new Date();
+  await updateSession(sessionId, { helloAt, transcript: `${session.transcript}\nThem: ${hello}`.trim() });
+  if (isMachineGreeting(hello)) {
+    await handleVoicemail(sessionId);
+    return;
+  }
+  await new Promise((resolve) => setTimeout(resolve, config.agent.pauseMs));
+  const fresh = await getSession(sessionId);
+  if (!fresh || fresh.status === 'ended') return;
+  const parsed = leadAsParsed(lead);
+  const built = buildCallScript(parsed, config, new Date());
+  const ask = parsed.decisionMakerName ? ` Hi, is ${parsed.decisionMakerName} available?` : '';
+  await speakOnCall(fresh, `${built.opening}${ask}`.trim(), config);
+  await appendTranscript(sessionId, 'Agent', `${built.opening}${ask}`.trim());
+}
+
+async function handleVoicemail(sessionId: string): Promise<void> {
+  const session = await getSession(sessionId);
+  if (!session) return;
+  const campaign = await getCampaign(session.campaignId);
+  const lead = session.leadId ? await getLead(session.leadId) : null;
+  if (!campaign || !lead) return;
+  const config = campaignConfig(campaign);
+  const parsed = leadAsParsed(lead);
+  const built = buildCallScript(parsed, config, new Date());
+  const message = renderCampaignTemplate(config.agent.voicemailTemplate, leadTemplateVars(parsed, config.agent, built.opening));
+  await updateSession(sessionId, { status: 'voicemail', stage: 'voicemail' });
+  await speakOnCall(session, message, config);
+  await appendTranscript(sessionId, 'Agent', message);
+  if (session.customerCallControlId) {
+    setTimeout(() => {
+      void telnyx('POST', `/calls/${encodeURIComponent(session.customerCallControlId!)}/actions/hangup`, {}).catch(() => undefined);
+    }, 12_000);
+  }
+  if (!session.testCall) await patchLead(lead.id, { callStatus: 'voicemail', outcome: 'voicemail' });
+  await appendEvent(session.campaignId, 'voicemail', `Left a short voicemail for ${lead.businessName}.`, { callId: session.id, leadId: lead.id });
+}
+
+async function appendTranscript(sessionId: string, who: string, text: string): Promise<void> {
+  const session = await getSession(sessionId);
+  if (!session) return;
+  const transcript = `${session.transcript}\n${who}: ${text}`.trim();
+  const stage = detectStage(text, session.stage as never);
+  const sentiment = detectSentiment(text);
+  await updateSession(sessionId, { transcript, stage, sentiment });
+}
+
+async function onTranscript(session: SessionRow, text: string, isFinal: boolean): Promise<void> {
+  if (!text.trim()) return;
+  const campaign = await getCampaign(session.campaignId);
+  const lead = session.leadId ? await getLead(session.leadId) : null;
+  if (!campaign || !lead) return;
+  const config = campaignConfig(campaign);
+  const state = runtime.get(session.id);
+  if (state?.speaking && config.agent.interruptionHandling === 'barge_in') {
+    await stopSpeaking(session);
+  }
+  if (state?.waitingForHello) {
+    if (!isFinal && !looksLikeHello(text) && !isMachineGreeting(text)) return;
+    await beginConversation(session.id, text);
+    return;
+  }
+  if (!isFinal) return;
+  await appendTranscript(session.id, 'Them', text);
+  const fresh = await getSession(session.id);
+  if (!fresh || fresh.status === 'ended') return;
+  await new Promise((resolve) => setTimeout(resolve, config.agent.silenceEndpointMs));
+  const turn = nextConversationTurn({
+    transcript: fresh.transcript,
+    lastUtterance: text,
+    stage: fresh.stage as never,
+    lead: leadAsParsed(lead),
+    config,
+    opening: buildCallScript(leadAsParsed(lead), config, new Date()).opening,
+    at: new Date(),
+  });
+  await speakOnCall(fresh, turn.reply, config);
+  await appendTranscript(session.id, 'Agent', turn.reply);
+  await updateSession(session.id, { stage: turn.stage, outcome: turn.outcome ?? fresh.outcome });
+  if (turn.stage === 'dnc' && lead.phoneE164) {
+    await addDnc(lead.phoneE164, text, 'spoken_opt_out', session.campaignId);
+    if (!session.testCall) await patchLead(lead.id, { callStatus: 'dnc', outcome: 'dnc' });
+    await appendEvent(session.campaignId, 'dnc', `${lead.businessName} asked not to be called. Number added to the internal DNC list.`, {
+      callId: session.id,
+      leadId: lead.id,
+    });
+  }
+  if (turn.hangup && session.customerCallControlId) {
+    setTimeout(() => {
+      void telnyx('POST', `/calls/${encodeURIComponent(session.customerCallControlId!)}/actions/hangup`, {}).catch(() => undefined);
+    }, 2500);
+  }
+}
+
+async function onHangup(session: SessionRow, recordingUrl?: string | null): Promise<void> {
+  const ended = await updateSession(session.id, {
+    status: 'ended',
+    endedAt: new Date(),
+    recordingUrl: recordingUrl ?? session.recordingUrl,
+    summary: summarizeTranscript(session.transcript, session.outcome),
+  });
+  const state = runtime.get(session.id);
+  if (state?.helloTimer) clearTimeout(state.helloTimer);
+  runtime.delete(session.id);
+  if (session.leadId && !session.testCall) {
+    const lead = await getLead(session.leadId);
+    if (lead && !['dnc', 'completed'].includes(lead.callStatus)) {
+      const outcome = ended?.outcome || session.outcome || (session.answeredAt ? 'no_decision' : 'no_answer');
+      const retry = !session.answeredAt || outcome === 'no_answer' || outcome === 'voicemail';
+      await patchLead(lead.id, {
+        callStatus: retry && lead.attempts < 3 ? 'retry' : 'completed',
+        outcome,
+      });
+    }
+  }
+  await appendEvent(session.campaignId, 'ended', `${session.testCall ? 'Test call' : 'Call'} ended${session.outcome ? ` (${session.outcome})` : ''}.`, {
+    callId: session.id,
+    leadId: session.leadId,
+  });
+}
+
+export async function handleCampaignWebhook(body: Record<string, unknown>): Promise<void> {
+  const data = (body.data ?? body) as Record<string, unknown>;
+  const eventType = String(data.event_type ?? body.event_type ?? '');
+  const payload = (data.payload ?? data) as Record<string, unknown>;
+  const callControlId = String(payload.call_control_id ?? '');
+  if (!callControlId) return;
+  const session = await getSessionByControlId(callControlId);
+  if (!session) return;
+  if (eventType === 'call.answered' && session.customerCallControlId === callControlId) {
+    await onAnswered(session);
+    return;
+  }
+  if (eventType === 'call.machine.detection.ended' || eventType === 'call.machine.premium.detection.ended') {
+    const result = String(payload.result ?? '');
+    if (/machine|fax/i.test(result)) await handleVoicemail(session.id);
+    return;
+  }
+  if (eventType === 'call.transcription') {
+    const transcription = payload.transcription_data as { transcript?: string; is_final?: boolean } | undefined;
+    await onTranscript(session, String(transcription?.transcript ?? payload.transcript ?? ''), Boolean(transcription?.is_final ?? true));
+    return;
+  }
+  if (eventType === 'call.recording.saved') {
+    const urls = payload.recording_urls as { mp3?: string; wav?: string } | undefined;
+    await updateSession(session.id, { recordingUrl: urls?.mp3 || urls?.wav || session.recordingUrl });
+    return;
+  }
+  if (eventType === 'call.hangup') {
+    await onHangup(session);
+  }
+}
+
+export async function joinLiveCall(sessionId: string, role: 'monitor' | 'whisper' | 'barge'): Promise<void> {
+  const session = await getSession(sessionId);
+  if (!session || ['ended', 'failed'].includes(session.status)) throw new Error('That call is not live.');
+  const operator = process.env.TELNYX_OWNER_NUMBER || process.env.OUTBOUND_CAMPAIGN_OPERATOR_NUMBER;
+  if (!operator) throw new Error('Set TELNYX_OWNER_NUMBER so Apex can ring your phone into the call.');
+  const connectionId = process.env.TELNYX_CALL_BRIDGE_CONNECTION_ID;
+  const from = session.fromNumber || '+18323071234';
+  const hook = webhookUrl();
+  if (!connectionId || !hook) throw new Error('Call bridge connection is not configured.');
+  const json = await telnyx('POST', '/calls', {
+    connection_id: connectionId,
+    from,
+    to: operator,
+    webhook_url: hook,
+    timeout_secs: 30,
+    conference_config: {
+      conference_name: session.conferenceName,
+      start_conference_on_enter: false,
+      end_conference_on_exit: false,
+      supervisor_role: role,
+      mute: role === 'monitor',
+      ...(role === 'whisper' && session.customerCallControlId ? { whisper_call_control_ids: [session.customerCallControlId] } : {}),
+    },
+    client_state: Buffer.from(JSON.stringify({ sessionId, role })).toString('base64'),
+  });
+  const data = json.data as { call_control_id?: string } | undefined;
+  await updateSession(sessionId, { operatorCallControlId: data?.call_control_id ?? null, operatorJoinRole: role });
+  await appendEvent(session.campaignId, 'join', `Operator joined as ${role}.`, { callId: sessionId, leadId: session.leadId });
+}
+
+export async function takeoverCall(sessionId: string): Promise<void> {
+  const session = await getSession(sessionId);
+  if (!session) throw new Error('Call not found.');
+  await stopSpeaking(session);
+  if (session.customerCallControlId) {
+    try {
+      await telnyx('POST', `/calls/${encodeURIComponent(session.customerCallControlId)}/actions/speak`, {
+        payload: 'Hold on a moment, I am bringing Don on the line.',
+        voice: 'female',
+      });
+    } catch {
+      // Warm handoff line is best-effort.
+    }
+  }
+  await joinLiveCall(sessionId, 'barge');
+  await updateSession(sessionId, { stage: 'decision_maker' });
+  await appendEvent(session.campaignId, 'takeover', 'Operator took over. The AI stopped speaking.', { callId: sessionId, leadId: session.leadId });
+}
+
+export function addListenClient(callId: string, send: (payload: string) => void): () => void {
+  const set = listenClients.get(callId) ?? new Set();
+  set.add(send);
+  listenClients.set(callId, set);
+  return () => {
+    set.delete(send);
+    if (set.size === 0) listenClients.delete(callId);
+  };
+}
+
+export function fanoutMedia(callControlId: string, payload: string): void {
+  void getSessionByControlId(callControlId).then((session) => {
+    if (!session) return;
+    const listeners = listenClients.get(session.id);
+    if (!listeners) return;
+    for (const send of listeners) send(payload);
+  });
+}
+
+export async function runOutboundCampaignsOnce(): Promise<void> {
+  const campaigns = await listCampaigns();
+  for (const campaign of campaigns) {
+    if (campaign.status !== 'running' || campaign.killSwitch) continue;
+    const config = campaignConfig(campaign);
+    const live = await activeCallCount(campaign.id);
+    const hour = await callsInLastHour(campaign.id);
+    const slots = Math.max(0, Math.min(config.cadence.concurrency - live, config.cadence.callsPerHour - hour));
+    if (slots <= 0) continue;
+    const leads = await nextDialableLeads(campaign.id, slots);
+    for (const lead of leads) {
+      const parsed = leadAsParsed(lead);
+      const decision = decideDial({
+        lead: parsed,
+        config,
+        at: new Date(),
+        dncHit: lead.phoneE164 ? await isDnc(lead.phoneE164) : true,
+        attempts: lead.attempts,
+        lastAttemptAt: lead.lastAttemptAt,
+        lastAttemptLocalDay: lead.lastAttemptLocalDay,
+        lastAttemptLocalHour: lead.lastAttemptLocalHour,
+      });
+      if (!decision.ok) {
+        if (decision.skipStatus && decision.skipStatus !== 'retry') {
+          await patchLead(lead.id, { callStatus: decision.skipStatus, skipReason: decision.reason });
+          await appendEvent(campaign.id, decision.skipStatus === 'dnc' ? 'dnc' : 'skipped', `${lead.businessName}: ${decision.reason}`, { leadId: lead.id });
+        }
+        continue;
+      }
+      const tz = decision.timezone || timezoneForLead(lead.state, lead.phoneE164);
+      const clock = tz ? localClock(new Date(), tz) : null;
+      try {
+        await placeCampaignCall({ campaignId: campaign.id, lead, toNumber: lead.phoneE164!, testCall: false });
+        if (clock) await patchLead(lead.id, { lastAttemptLocalDay: clock.day, lastAttemptLocalHour: clock.hour });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'Dial failed';
+        await patchLead(lead.id, { callStatus: 'retry', skipReason: message });
+        await appendEvent(campaign.id, 'dial_failed', `${lead.businessName}: ${message}`, { leadId: lead.id });
+      }
+    }
+  }
+}
+
+export function startOutboundCampaignRunner(everyMs = 5_000): () => void {
+  let busy = false;
+  const timer = setInterval(() => {
+    if (busy) return;
+    busy = true;
+    runOutboundCampaignsOnce()
+      .catch((error) => console.error('[outbound-campaigns] round failed', error instanceof Error ? error.message : 'error'))
+      .finally(() => { busy = false; });
+  }, everyMs);
+  timer.unref?.();
+  return () => clearInterval(timer);
+}
