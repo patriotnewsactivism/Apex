@@ -134,8 +134,8 @@ describe('Title skipping (New Life Temple of Praise: Bishop Ronald B. Dewberry)'
     expect(decisionMakerFirstName('Dr. Rodriguez')).toBe('Dr. Rodriguez');
     const cfg = defaultCampaignConfig();
     const g = callGreeting(cfg.agent, false, 'Bishop Ronald B. Dewberry', 'account suspended');
-    expect(g).toContain("I'm looking for Ronald.");
-    expect(g).not.toContain('looking for Bishop');
+    expect(g).toBe('Hi, this is Daniel with Don Matthews Design. Is Ronald available?');
+    expect(g).not.toContain('Bishop');
   });
 });
 

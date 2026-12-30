@@ -19,6 +19,7 @@ import {
   extractCallbackDay,
   resolveCallbackTimestamp,
   isHoldRequest,
+  isUnintelligibleTranscript,
   plainEnglishWebsiteProblem,
   possessiveName,
   proposeAppointmentSlots,
@@ -595,10 +596,78 @@ export function decisionMakerFirstName(decisionMakerName: string | null | undefi
 
 export const WEBSITE_HANDLER_ASK = "Who up there handles everything in regards to y'all's website?";
 
-export function lookingForLine(decisionMakerName: string | null | undefined, businessName?: string | null): string {
+const SELF_INTRO_STOP = new Set([
+  'hello', 'hi', 'hey', 'yes', 'yeah', 'yep', 'no', 'nope', 'not', 'the', 'our', 'my', 'your',
+  'speaking', 'here', 'office', 'service', 'services', 'desk', 'front', 'salon', 'bar', 'pizza',
+  'auto', 'body', 'law', 'church', 'flowers', 'bridal', 'motor', 'lock', 'grill', 'cafe', 'shop',
+  'store', 'company', 'inc', 'llc', 'pc', 'cooperate', 'corporate', 'good', 'morning', 'afternoon',
+  'evening', 'thanks', 'thank', 'calling', 'help', 'you', 'me', 'him', 'her', 'she', 'he', 'they',
+  'who', 'what', 'how', 'please', 'hold', 'one', 'second', 'minute', 'moment', 'voicemail',
+]);
+
+/**
+ * Full "First Last" name for a decision maker (skipping titles/honorifics and single-letter
+ * middle initials, e.g. "Daniel J. Dasovick" -> "Daniel Dasovick").
+ */
+export function decisionMakerFullName(decisionMakerName: string | null | undefined, businessName?: string | null): string {
+  if (businessName && isBusinessNameFragment(decisionMakerName, businessName)) return '';
+  const name = cleanContactName(decisionMakerName);
+  if (!name || /^(?:not\b|unknown\b|none\b|n\/?a$|the owner$)/i.test(name)) return '';
+  const parts = name
+    .split(/\s+/)
+    .map((p) => cleanContactName(p))
+    .filter((p) => p.length >= 2 && !HONORIFIC_RE.test(p) && !FULL_TITLE_RE.test(p));
+  if (parts.length >= 2) return `${parts[0]} ${parts[parts.length - 1]}`;
+  return parts[0] ?? '';
+}
+
+/**
+ * Extract a person's first name when they introduce themselves in their pickup greeting
+ * (e.g. "This is Barry Steele.", "Brent, it's Tony.", "Cooperate, Tony.", "Sarah speaking.").
+ */
+export function extractSelfIntroName(callerHello: string | null | undefined, businessName?: string | null): string {
+  const raw = (callerHello ?? '').trim();
+  if (!raw || raw.startsWith('(')) return '';
+  const bizTokens = new Set(
+    (businessName ?? '')
+      .toLowerCase()
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .split(/\s+/)
+      .filter((w) => w.length >= 2),
+  );
+  const patterns: Array<{ re: RegExp; explicit: boolean }> = [
+    { re: /\b(?:this\s+is|it['’]s|its|my\s+name\s+is|i['’]m|i\s+am)\s+([A-Z]?[a-z][a-z'’-]{1,})\b/i, explicit: true },
+    { re: /\b([A-Z]?[a-z][a-z'’-]{1,})\s+(?:speaking|here)\b/i, explicit: true },
+    { re: /^[^,.!?]{2,30},\s*([A-Z][a-z'’-]{1,})[.!?\s]*$/, explicit: false },
+  ];
+  for (const { re, explicit } of patterns) {
+    const m = raw.match(re);
+    const candidate = cleanContactName(m?.[1]);
+    if (!candidate || candidate.length < 2) continue;
+    const lower = candidate.toLowerCase().replace(/[^a-z]/g, '');
+    if (!lower || SELF_INTRO_STOP.has(lower)) continue;
+    if (!explicit && bizTokens.has(lower)) continue;
+    return candidate.charAt(0).toUpperCase() + candidate.slice(1);
+  }
+  return '';
+}
+
+/** Choose the safe contact label to ask for: use full name when the contact shares the caller's first name. */
+function contactAskName(decisionMakerName: string | null | undefined, businessName?: string | null, spokenName = 'Daniel'): string {
   const first = decisionMakerFirstName(decisionMakerName, businessName);
-  if (first) return `I'm looking for ${first}.`;
-  return WEBSITE_HANDLER_ASK;
+  if (!first) return '';
+  if (first.toLowerCase() === spokenName.trim().toLowerCase()) {
+    const full = decisionMakerFullName(decisionMakerName, businessName);
+    if (full.includes(' ')) return full;
+    return '';
+  }
+  return first;
+}
+
+export function lookingForLine(decisionMakerName: string | null | undefined, businessName?: string | null, spokenName = 'Daniel'): string {
+  const askName = contactAskName(decisionMakerName, businessName, spokenName);
+  if (askName) return `Is ${askName} available?`;
+  return 'Who handles your website?';
 }
 
 export function callerAlreadyNamedSelf(
@@ -611,6 +680,11 @@ export function callerAlreadyNamedSelf(
   return new RegExp(`\\b${escaped}\\b`, 'i').test(callerHello);
 }
 
+/**
+ * Short ~2-second live opener: introduce Daniel and ask for the contact (or who handles
+ * the website). The website reason is given only after the person answers, so prospects
+ * do not hang up during an 8-9 second monologue.
+ */
 export function callGreeting(
   config: CampaignAgentConfig,
   discloseAi: boolean,
@@ -622,17 +696,21 @@ export function callGreeting(
   const who = config.spokenName?.trim() || config.callerName.trim() || 'Daniel';
   const seller = spokenSellerName(config);
   void discloseAi;
+  void websiteProblem;
   const first = decisionMakerFirstName(decisionMakerName, businessName);
-  const problem = websiteProblem?.trim() ? plainEnglishWebsiteProblem(websiteProblem) : '';
-  const problemLine = problem ? ` I was checking your site and noticed ${problem}.` : '';
   if (first && callerAlreadyNamedSelf(callerHello, decisionMakerName)) {
-    return `Hey ${first}, this is ${who} with ${seller}.${problemLine} Are you the one who handles the website?`;
+    return `Hi ${first}, this is ${who} with ${seller}. Are you the one who handles the website?`;
   }
-  if (first) return `Hey, this is ${who} with ${seller}.${problemLine} I'm looking for ${first}.`;
-  return `Hey, this is ${who} with ${seller}.${problemLine} ${WEBSITE_HANDLER_ASK}`;
+  const introName = extractSelfIntroName(callerHello, businessName);
+  if (introName) {
+    return `Hi ${introName}, this is ${who} with ${seller}. Are you the one who handles the website?`;
+  }
+  const askName = contactAskName(decisionMakerName, businessName, who);
+  if (askName) return `Hi, this is ${who} with ${seller}. Is ${askName} available?`;
+  return `Hi, this is ${who} with ${seller}. Who handles your website?`;
 }
 
-const FORBIDDEN_OPENER = /\b(is the owner there|is the owner available|i'?m looking for the owner|is [a-z]+ available|is [a-z]+ around)\b/i;
+const FORBIDDEN_OPENER = /\b(is the owner there|is the owner available|i'?m looking for the owner)\b/i;
 
 export function spokenLineIsForbidden(text: string): boolean {
   return FORBIDDEN_OPENER.test(text);
@@ -935,7 +1013,7 @@ export function looksLikeWrongContact(text: string): boolean {
 export function confirmsDecisionMaker(text: string, decisionMakerName: string | null | undefined): boolean {
   if (looksLikeWrongContact(text)) return false;
   const value = text.toLowerCase();
-  if (/\b(speaking|that'?s me|this is (she|he|me)|i am the owner|i'?m the owner|yes,? (this is|speaking)|you('ve| have) got (him|her|me))\b/.test(value)) return true;
+  if (/\b(speaking|that'?s me|it'?s me|this is (she|he|me)|i am (?:the owner|him|her|he|she)|i'?m the owner|yes,? (?:this is|speaking|that'?s me)|(?:yeah|yep),? that'?s me|you('ve| have) got (him|her|me)|you(?:'re| are) talking to (?:him|her|me))\b/.test(value)) return true;
   const name = (decisionMakerName ?? '').trim().toLowerCase();
   if (!name || name === 'the owner') return false;
   const parts = name.split(/\s+/).filter((part) => part.length > 1);
@@ -1141,6 +1219,17 @@ export interface ConversationTurn {
   callbackAt?: string | null;
 }
 
+export function isUnavailableContactUtterance(text: string): boolean {
+  return /\b(not available|unavailable|isn'?t available|is not available|not here|isn'?t here|is not here|isnt here|not in(?:\s+(?:today|right now|at the moment))?|isn'?t in|is not in|out of the office|out right now|stepped out|away from|in a meeting|busy right now|on another call|not around|off today|gone for the day|call over|other location|another number|try calling)\b/i.test(text);
+}
+
+export function isClarificationOrPurposeQuestion(text: string): boolean {
+  const t = text.trim();
+  if (!t) return false;
+  return /^\s*what\??\s*$/i.test(t)
+    || /\b(what(?:'d| did) you say|what do you want|what are you (?:gonna|going to) do|what are you calling (?:about|for)|what is this (?:about|regarding)|what'?s this (?:about|regarding)|who is this|come again|say that again|pardon\??|excuse me\??)\b/i.test(t);
+}
+
 export function nextConversationTurn(input: {
   transcript: string;
   lastUtterance: string;
@@ -1167,6 +1256,14 @@ export function nextConversationTurn(input: {
   }
   if (agentTurnCount(input.transcript) >= 14) {
     return wrap('loop_ended', 'I do not want to keep you. Thanks for your time. Goodbye.');
+  }
+  if (isUnintelligibleTranscript(utterance)) {
+    return {
+      reply: "Sorry, you broke up on me — what was that?",
+      stage: input.stage,
+      hangup: false,
+      outcome: null,
+    };
   }
   if (isFarewellUtterance(utterance) && agentTurnCount(input.transcript) >= 2) {
     return wrap(input.stage === 'booking' ? 'appointment_set' : 'no_decision', 'Thanks so much, have a great day. Goodbye.');
@@ -1219,7 +1316,16 @@ export function nextConversationTurn(input: {
   const stage = detectStage(utterance, input.stage);
   const inboundOrOutreachRef = Boolean(input.isInbound) || referencesOurOutreach(utterance);
   const confirmedOwner = inboundOrOutreachRef || confirmsDecisionMaker(utterance, input.lead.decisionMakerName);
-  if (inboundOrOutreachRef && !/2027|internet and on their phone|i noticed/i.test(input.transcript)) {
+  const isUnmatchedInbound = Boolean(input.isInbound) && (!input.lead.businessName?.trim() || /^(inbound caller|unknown caller|unknown)$/i.test(input.lead.businessName.trim()));
+  if (isUnmatchedInbound && referencesOurOutreach(utterance) && !/which business|what business|what was it about/i.test(input.transcript)) {
+    return {
+      reply: "Oh awesome, glad you reached out! Which business are you calling from, and what was the email about so I can pull up your details?",
+      stage: 'decision_maker',
+      hangup: false,
+      outcome: null,
+    };
+  }
+  if (inboundOrOutreachRef && !isUnmatchedInbound && !/2027|internet and on their phone|i noticed/i.test(input.transcript)) {
     const problem = spokenWebsiteProblem(input.lead.websiteProblem);
     return {
       reply: `Oh awesome, glad you got that! Don's worked with businesses all over the country on high-end websites and web apps. I noticed ${problem}, and would love to see if you'd be interested in getting that fixed up for 2027 so customers find you on the internet and on their phone?`,
@@ -1244,7 +1350,7 @@ export function nextConversationTurn(input: {
   }
   const mentionedDay = extractCallbackDay(utterance);
   const alreadyAskedCallbackTime = callbackAlreadyAsked(input.transcript)
-    || /what time (?:on |suits |would be best)|convenient time to call|good time to (?:reach|call)/i.test(input.transcript);
+    || /what time (?:on |suits |would be best)|convenient time to call|(?:good|best) time (?:or number )?to (?:reach|call)|best number or time to reach/i.test(input.transcript);
   if (stage === 'callback' || (mentionedDay && alreadyAskedCallbackTime)) {
     const savedDay = mentionedDay || extractCallbackDay(input.transcript);
     if (alreadyAskedCallbackTime) {
@@ -1262,6 +1368,36 @@ export function nextConversationTurn(input: {
       hangup: false,
       outcome: 'callback_requested',
       ...(savedDay ? { callbackAt: savedDay } : {}),
+    };
+  }
+  if (isClarificationOrPurposeQuestion(utterance) && !confirmedOwner) {
+    const problem = spokenWebsiteProblem(input.lead.websiteProblem);
+    const plainReason = `I build websites for local businesses and noticed ${problem}. Who handles that for you?`;
+    if (!/build websites for local businesses/i.test(input.transcript)) {
+      return { reply: plainReason, stage: 'gatekeeper', hangup: false, outcome: null };
+    }
+    return {
+      reply: `Sorry about that — I'm calling from ${spokenSellerName(input.config.agent)} because ${problem}. Are you the right person for that, or should I ask for someone else?`,
+      stage: 'gatekeeper',
+      hangup: false,
+      outcome: null,
+    };
+  }
+  if (isUnavailableContactUtterance(utterance) && !alreadyAskedCallbackTime) {
+    const relMatch = utterance.match(/\bmy\s+(daughter|son|wife|husband|partner|brother|sister|dad|mom|manager|boss)\b/i);
+    if (relMatch) {
+      return {
+        reply: `Gotcha — what's the best time or number to reach your ${relMatch[1]!.toLowerCase()}?`,
+        stage: 'callback',
+        hangup: false,
+        outcome: 'callback_requested',
+      };
+    }
+    return {
+      reply: "Gotcha — what's the best time or number to reach them?",
+      stage: 'callback',
+      hangup: false,
+      outcome: 'callback_requested',
     };
   }
   const wrongContact = !confirmedOwner && !onlineHandler && (looksLikeWrongContact(utterance) || input.stage === 'gatekeeper' || stage === 'gatekeeper');
@@ -1325,8 +1461,20 @@ export function nextConversationTurn(input: {
     if (!decisionMakerFirstName(name, input.lead.businessName) && !websiteHandlerAsked(input.transcript)) {
       return { reply: WEBSITE_HANDLER_ASK, stage: 'opening', hangup: false, outcome: null };
     }
+    // After asking for a named contact, treat a short ambiguous reply as a possible confirmation.
+    const askName = contactAskName(name, input.lead.businessName, input.config.agent.spokenName || 'Daniel');
+    const utteranceWords = utterance.replace(/[^A-Za-z0-9'\s]/g, ' ').trim().split(/\s+/).filter(Boolean);
+    if (
+      askName
+      && /^Agent:.*\b(?:I['’]m looking for|I am looking for|Is [A-Za-z]+(?:\s+[A-Za-z]+)? available)\b/im.test(input.transcript)
+      && !/am i speaking with/i.test(input.transcript)
+      && utteranceWords.length > 0
+      && utteranceWords.length <= 4
+    ) {
+      return { reply: `Am I speaking with ${askName}?`, stage: 'opening', hangup: false, outcome: null };
+    }
     // The named opener is a one-shot question, not a fallback after every acknowledgment.
-    if (/^Agent:.*\b(?:I['’]m looking for|I am looking for)\b/im.test(input.transcript) && !websiteHandlerAsked(input.transcript)) {
+    if (/^Agent:.*\b(?:I['’]m looking for|I am looking for|Is [A-Za-z]+(?:\s+[A-Za-z]+)? available)\b/im.test(input.transcript) && !websiteHandlerAsked(input.transcript)) {
       return { reply: WEBSITE_HANDLER_ASK, stage: 'gatekeeper', hangup: false, outcome: null };
     }
     if (saysYes(utterance) && decisionMakerFirstName(name, input.lead.businessName) && !websiteHandlerAsked(input.transcript)) {
@@ -1386,7 +1534,7 @@ export function nextConversationTurn(input: {
   if (stage === 'objection') {
     if (/\b(too expensive|too much|no way|can'?t afford|budget|money|cost|price|afford)\b/i.test(utterance)) {
       return {
-        reply: "Totally get it — we do have a $500 one-page option, or I can check back in a few months. What's the best email to send you a quick overview with zero pressure?",
+        reply: "Totally hear you — zero pressure right now. Would you like me to email you a quick overview for later, or check back in a couple months?",
         stage,
         hangup: false,
         outcome: null,
@@ -1406,6 +1554,14 @@ export function nextConversationTurn(input: {
       reply: sawIt
         ? "Oh good, glad it came through. I sent y'all an email earlier, not sure if you saw it or not..."
         : "I sent y'all an email earlier, not sure if you saw it or not...",
+      stage: 'decision_maker',
+      hangup: false,
+      outcome: null,
+    };
+  }
+  if (confirmedOwner && !/2027|internet and on their phone|i noticed/i.test(input.transcript)) {
+    return {
+      reply: pitchReply({ lead: input.lead, config: input.config, at }),
       stage: 'decision_maker',
       hangup: false,
       outcome: null,

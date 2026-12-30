@@ -135,10 +135,9 @@ describe('Daniel audit fixes: opener includes plain-English site problem', () =>
       websiteProblem: 'Online ordering link is broken',
     });
     const greeting = callGreeting(cfg.agent, false, lead.decisionMakerName, lead.websiteProblem);
-    expect(greeting).toContain('your online ordering link is broken');
-    expect(greeting).toContain("I'm looking for LaJuane.");
+    expect(greeting).toBe('Hi, this is Daniel with Don Matthews Design. Is LaJuane available?');
     expect(greeting).not.toContain("LaJuane'");
-    expect(greeting.indexOf('online ordering link is broken')).toBeLessThan(greeting.indexOf('looking for LaJuane'));
+    expect(greeting).not.toContain('online ordering link is broken');
 
     const built = buildCallScript(lead, cfg, new Date());
     expect(built.opening).toBe(greeting);
@@ -214,7 +213,7 @@ describe('Daniel audit fixes: inbound context & gatekeeper stall', () => {
       opening: '',
     });
     expect(turn.hangup).toBe(false);
-    expect(turn.reply).toMatch(/20-second rundown/i);
+    expect(turn.reply).toMatch(/best time or number/i);
   });
 });
 
@@ -445,7 +444,7 @@ describe('Daniel audit fixes: title-only names & hold queue vs voicemail', () =>
     const cfg = defaultCampaignConfig({});
     const greeting = callGreeting(cfg.agent, false, 'Dr.', 'your website is slow on mobile');
     expect(greeting).not.toContain('looking for Dr');
-    expect(greeting).toContain("Who up there handles everything in regards to y'all's website?");
+    expect(greeting).toBe('Hi, this is Daniel with Don Matthews Design. Who handles your website?');
   });
 
   it('classifies "Please hold for the next available representative" as human hold, NOT voicemail or IVR', () => {
