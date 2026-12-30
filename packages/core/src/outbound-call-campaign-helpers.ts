@@ -446,6 +446,92 @@ export function isRingbackOrToneJunk(text: string): boolean {
   return false;
 }
 
+const SPOKEN_HOUR: Record<string, number> = {
+  one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12,
+};
+
+function localParts(at: Date, timeZone: string): { year: number; month: number; day: number; weekday: number } {
+  const fmt = new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit', weekday: 'short' });
+  const parts = Object.fromEntries(fmt.formatToParts(at).map((p) => [p.type, p.value]));
+  const weekdayMap: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+  return { year: Number(parts.year), month: Number(parts.month), day: Number(parts.day), weekday: weekdayMap[parts.weekday ?? ''] ?? 0 };
+}
+
+function zoneOffsetMs(at: Date, timeZone: string): number {
+  const fmt = new Intl.DateTimeFormat('en-US', {
+    timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
+  });
+  const p = Object.fromEntries(fmt.formatToParts(at).map((x) => [x.type, x.value]));
+  const asUtc = Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day), Number(p.hour), Number(p.minute), Number(p.second));
+  return asUtc - at.getTime();
+}
+
+function zonedLocalToDate(year: number, month: number, day: number, hour: number, minute: number, timeZone: string): Date {
+  const guess = Date.UTC(year, month - 1, day, hour, minute, 0);
+  const offset = zoneOffsetMs(new Date(guess), timeZone);
+  return new Date(guess - offset);
+}
+
+function formatOffset(date: Date, timeZone: string): string {
+  const offsetMin = Math.round(zoneOffsetMs(date, timeZone) / 60_000);
+  const sign = offsetMin >= 0 ? '+' : '-';
+  const abs = Math.abs(offsetMin);
+  const hh = String(Math.floor(abs / 60)).padStart(2, '0');
+  const mm = String(abs % 60).padStart(2, '0');
+  const local = localParts(date, timeZone);
+  const timeFmt = new Intl.DateTimeFormat('en-US', { timeZone, hourCycle: 'h23', hour: '2-digit', minute: '2-digit' });
+  const tp = Object.fromEntries(timeFmt.formatToParts(date).map((x) => [x.type, x.value]));
+  return `${local.year}-${String(local.month).padStart(2, '0')}-${String(local.day).padStart(2, '0')}T${tp.hour}:${tp.minute}:00${sign}${hh}:${mm}`;
+}
+
+/** Resolve a spoken callback time ("tomorrow at noon") to an ISO timestamp in the lead's local time zone. */
+export function resolveCallbackTimestamp(
+  text: string,
+  at: Date,
+  timeZone: string,
+): { iso: string; spoken: string } | null {
+  const t = text.toLowerCase();
+  const dayMatch = t.match(/\b(today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/);
+  let hour: number | null = null;
+  let minute = 0;
+  let spokenTime = '';
+  if (/\bnoon\b/.test(t)) { hour = 12; spokenTime = 'noon'; }
+  else if (/\bmidnight\b/.test(t)) { hour = 0; spokenTime = 'midnight'; }
+  else {
+    const m = t.match(/\b(\d{1,2})(?::(\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)?\b/) || t.match(/\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s*(am|pm|o'?clock)?\b/);
+    if (m) {
+      const rawHour = /^\d/.test(m[1]!) ? Number(m[1]) : SPOKEN_HOUR[m[1]!]!;
+      const meridiem = (m[3] || m[2] || '').replace(/\./g, '');
+      hour = rawHour;
+      if (m[2] && /^\d{2}$/.test(m[2]) && /^\d/.test(m[1]!)) minute = Number(m[2]);
+      if (meridiem.startsWith('p') && hour < 12) hour += 12;
+      if (meridiem.startsWith('a') && hour === 12) hour = 0;
+      if (!meridiem && hour >= 1 && hour <= 7) hour += 12; // business callback default PM
+      spokenTime = meridiem ? `${rawHour}${minute ? ':' + String(minute).padStart(2, '0') : ''} ${meridiem.startsWith('p') ? 'PM' : 'AM'}` : `${rawHour}${minute ? ':' + String(minute).padStart(2, '0') : ''}`;
+    }
+  }
+  if (!dayMatch && hour === null) return null;
+  const local = localParts(at, timeZone);
+  let addDays = 0;
+  const dayWord = dayMatch?.[1] ?? 'today';
+  if (dayWord === 'tomorrow') addDays = 1;
+  else if (dayWord !== 'today') {
+    const names = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+    const target = names.indexOf(dayWord);
+    addDays = (target - local.weekday + 7) % 7;
+    if (addDays === 0) addDays = 7;
+  }
+  const base = new Date(Date.UTC(local.year, local.month - 1, local.day + addDays));
+  const y = base.getUTCFullYear();
+  const mo = base.getUTCMonth() + 1;
+  const d = base.getUTCDate();
+  const useHour = hour ?? 12;
+  const instant = zonedLocalToDate(y, mo, d, useHour, minute, timeZone);
+  const daySpoken = dayMatch ? dayWord : 'today';
+  const spoken = spokenTime ? `${daySpoken} at ${spokenTime}` : daySpoken;
+  return { iso: formatOffset(instant, timeZone), spoken };
+}
+
 /** Extract a callback day mentioned by the caller (e.g. "Monday", "tomorrow"). */
 export function extractCallbackDay(text: string): string | null {
   const m = text.match(/\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|next\s+week)\b/i);

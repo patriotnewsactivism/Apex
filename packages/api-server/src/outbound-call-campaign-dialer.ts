@@ -138,6 +138,13 @@ export function resolveDanielEmotion(emotion: string | null | undefined): string
 }
 
 /** Exact playback duration (ms) of a PCM RIFF/WAVE buffer. */
+
+const MAILBOX_UNAVAILABLE_RE = /\b(mailbox (?:is )?full|voice ?mail (?:box )?(?:is )?full|not accepting (?:messages|voice ?mail)|cannot accept (?:messages|voice ?mail)|can'?t accept (?:messages|voice ?mail)|mailbox (?:has )?not been set up|hasn'?t been set up|is not set up)\b/i;
+
+export function isMailboxUnavailable(text: string | null | undefined): boolean {
+  return MAILBOX_UNAVAILABLE_RE.test(text ?? '');
+}
+
 export function wavDurationMs(bytes: Uint8Array | null | undefined): number | null {
   if (!bytes || bytes.length <= 44) return null;
   if (bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46) {
@@ -209,6 +216,8 @@ type LiveRuntime = {
   ringbackJunkSeen?: boolean;
   onPlaybackEnded?: () => void;
   lastPlaybackDurationMs?: number | null;
+  voicemailPlaybackStarted?: boolean;
+  voicemailPlaybackComplete?: boolean;
   transferAttempted?: boolean;
   transferPhase?: 'handoff' | 'ringing' | 'connected' | 'done';
   transferTimer?: ReturnType<typeof setTimeout> | null;
@@ -1318,7 +1327,15 @@ async function handleVoicemail(sessionId: string): Promise<void> {
     if (!mute.muted) void handleVoicemail(sessionId).catch((error) => console.error('[campaign] voicemail after unmute failed:', error));
     return;
   }
-  await updateSession(sessionId, { status: 'voicemail', stage: 'voicemail', outcome: 'voicemail', voicemailLeft: true, amdDecision: 'machine' });
+  state.voicemailPlaybackStarted = true;
+  state.voicemailPlaybackComplete = !state.speaking;
+  await updateSession(sessionId, {
+    status: 'voicemail',
+    stage: 'voicemail',
+    outcome: state.voicemailPlaybackComplete ? 'voicemail' : 'voicemail_no_message',
+    voicemailLeft: Boolean(state.voicemailPlaybackComplete),
+    amdDecision: 'machine',
+  });
   await appendTranscript(sessionId, 'Agent', message);
   if (session.customerCallControlId) {
     const ccid = session.customerCallControlId;
@@ -1334,7 +1351,12 @@ async function handleVoicemail(sessionId: string): Promise<void> {
     };
     // Hang up ~1 s after Telnyx playback.ended / speak.ended fires, with exact WAV-duration fallback so
     // a missed webhook never leaves 45 s of dead air and never cuts off the message.
-    state.onPlaybackEnded = hangupAfterTail;
+    state.onPlaybackEnded = () => {
+      const live = runtime.get(sessionId);
+      if (live) live.voicemailPlaybackComplete = true;
+      void updateSession(sessionId, { outcome: 'voicemail', voicemailLeft: true }).catch(() => undefined);
+      hangupAfterTail();
+    };
     if (!state.speaking) {
       hangupAfterTail();
     } else {
@@ -1396,6 +1418,18 @@ async function onTranscript(session: SessionRow, text: string, isFinal: boolean,
   state.silencePrompted = false;
   if (state.waitingForBeep) {
     resetVoicemailSilenceTimer(session.id, state);
+    return;
+  }
+  if (isMailboxUnavailable(text)) {
+    clearHelloTimers(state);
+    clearWatchdogTimers(state);
+    if (state.turnTimer) clearTimeout(state.turnTimer);
+    state.amd = { ...state.amd, machineReported: true, voicemailLeft: false };
+    await updateSession(session.id, { outcome: 'voicemail_no_message', voicemailLeft: false, amdDecision: 'machine' });
+    await appendEvent(session.campaignId, 'voicemail', 'Mailbox full or not accepting messages; no voicemail left.', { callId: session.id, leadId: session.leadId });
+    if (session.customerCallControlId) {
+      await telnyx('POST', `/calls/${encodeURIComponent(session.customerCallControlId)}/actions/hangup`, {}).catch(() => undefined);
+    }
     return;
   }
   if (classifyMachineTranscript(text) === 'ai_receptionist') {
@@ -1988,7 +2022,11 @@ async function onHangup(session: SessionRow, recordingUrl?: string | null, hangu
   const ringMs = answeredAt ? Math.max(0, answeredAt.getTime() - session.createdAt.getTime()) : Math.max(0, endedAt.getTime() - session.createdAt.getTime());
   const durationMs = answeredAt ? Math.max(0, endedAt.getTime() - answeredAt.getTime()) : 0;
   const liveState = runtime.get(session.id);
-  const finalOutcome = session.voicemailLeft
+  const voicemailCutOff = Boolean(liveState?.voicemailPlaybackStarted) && !liveState?.voicemailPlaybackComplete;
+  const mailboxBlocked = isMailboxUnavailable(session.transcript);
+  const finalOutcome = voicemailCutOff || mailboxBlocked
+    ? 'voicemail_no_message'
+    : session.voicemailLeft
     ? 'voicemail'
     : ((liveState?.amd.machineReported || liveState?.waitingForBeep) && !['appointment_set', 'dnc'].includes(session.outcome ?? ''))
       ? 'voicemail_no_message'
@@ -2003,6 +2041,7 @@ async function onHangup(session: SessionRow, recordingUrl?: string | null, hangu
     durationMs,
     recordingUrl: recordingUrl ?? session.recordingUrl,
     summary: summarizeTranscript(session.transcript, finalOutcome),
+    ...((voicemailCutOff || mailboxBlocked) ? { voicemailLeft: false, outcome: 'voicemail_no_message' } : {}),
     outcome: finalOutcome,
   });
   queuePostCallQa(ended ?? session);

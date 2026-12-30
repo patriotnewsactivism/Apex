@@ -17,6 +17,7 @@ import {
   cleanContactName,
   classifyMachineTranscript,
   extractCallbackDay,
+  resolveCallbackTimestamp,
   isHoldRequest,
   plainEnglishWebsiteProblem,
   possessiveName,
@@ -535,7 +536,44 @@ export function callerOpening(config: CampaignAgentConfig, _discloseAi = false):
 const HONORIFIC_RE = /^(?:dr|mr|mrs|ms|miss|prof|rev|fr|sr|br|hon|capt|sgt|sir|madam)$/i;
 const FULL_TITLE_RE = /^(?:bishop|pastor|reverend|elder|deacon|father|rabbi|imam|minister|apostle|prophet|archbishop|cardinal|monsignor|chaplain|sister|brother|mother|professor|coach|chef|judge|honorable|sheriff|chief|captain|officer)$/i;
 
-export function decisionMakerFirstName(decisionMakerName: string | null | undefined): string {
+function lettersOnly(value: string): string {
+  return value.toLowerCase().replace(/[^a-z]/g, '');
+}
+
+function editDistance(a: string, b: string): number {
+  const dp: number[][] = Array.from({ length: a.length + 1 }, () => Array(b.length + 1).fill(0));
+  for (let i = 0; i <= a.length; i++) dp[i]![0] = i;
+  for (let j = 0; j <= b.length; j++) dp[0]![j] = j;
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      dp[i]![j] = Math.min(
+        dp[i - 1]![j]! + 1,
+        dp[i]![j - 1]! + 1,
+        dp[i - 1]![j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1),
+      );
+    }
+  }
+  return dp[a.length]![b.length]!;
+}
+
+/** True when a stored "contact name" is really a fragment of the business name (e.g. "Ang-Ray" from "Art+Ray"). */
+export function isBusinessNameFragment(contactName: string | null | undefined, businessName: string | null | undefined): boolean {
+  const contact = lettersOnly(contactName ?? '');
+  const business = lettersOnly(businessName ?? '');
+  if (contact.length < 4 || !business) return false;
+  if (!/[-+]/.test(contactName ?? '') && !/[+&]/.test(businessName ?? '')) return false;
+  if (business.includes(contact) && /[+&]/.test(businessName ?? '') && /[-+]/.test(contactName ?? '')) return true;
+  if (!/[-+]/.test(contactName ?? '')) return false;
+  for (let len = Math.max(4, contact.length - 1); len <= contact.length + 1; len++) {
+    for (let i = 0; i + len <= business.length; i++) {
+      if (editDistance(contact, business.slice(i, i + len)) <= 2) return true;
+    }
+  }
+  return false;
+}
+
+export function decisionMakerFirstName(decisionMakerName: string | null | undefined, businessName?: string | null): string {
+  if (businessName && isBusinessNameFragment(decisionMakerName, businessName)) return '';
   const name = cleanContactName(decisionMakerName);
   if (!name || /^(?:not\b|unknown\b|none\b|n\/?a$|the owner$)/i.test(name)) return '';
   const parts = name.split(/\s+/).map((p) => cleanContactName(p)).filter(Boolean);
@@ -557,8 +595,8 @@ export function decisionMakerFirstName(decisionMakerName: string | null | undefi
 
 export const WEBSITE_HANDLER_ASK = "Who up there handles everything in regards to y'all's website?";
 
-export function lookingForLine(decisionMakerName: string | null | undefined): string {
-  const first = decisionMakerFirstName(decisionMakerName);
+export function lookingForLine(decisionMakerName: string | null | undefined, businessName?: string | null): string {
+  const first = decisionMakerFirstName(decisionMakerName, businessName);
   if (first) return `I'm looking for ${first}.`;
   return WEBSITE_HANDLER_ASK;
 }
@@ -579,11 +617,12 @@ export function callGreeting(
   decisionMakerName: string | null | undefined,
   websiteProblem?: string | null,
   callerHello?: string | null,
+  businessName?: string | null,
 ): string {
   const who = config.spokenName?.trim() || config.callerName.trim() || 'Daniel';
   const seller = spokenSellerName(config);
   void discloseAi;
-  const first = decisionMakerFirstName(decisionMakerName);
+  const first = decisionMakerFirstName(decisionMakerName, businessName);
   const problem = websiteProblem?.trim() ? plainEnglishWebsiteProblem(websiteProblem) : '';
   const problemLine = problem ? ` I was checking your site and noticed ${problem}.` : '';
   if (first && callerAlreadyNamedSelf(callerHello, decisionMakerName)) {
@@ -816,7 +855,7 @@ export function activeOfferSpeech(config: OutboundCampaignConfig, at: Date): str
 
 export function buildCallScript(lead: ParsedLeadRow, config: OutboundCampaignConfig, at: Date, callerHello?: string | null): { opening: string; script: string; aiDisclosure: boolean; timezone: string | null } {
   const timezone = timezoneForLead(lead.state, lead.phoneE164);
-  const opening = stripStageDirections(callGreeting(config.agent, false, lead.decisionMakerName, lead.websiteProblem, callerHello));
+  const opening = stripStageDirections(callGreeting(config.agent, false, lead.decisionMakerName, lead.websiteProblem, callerHello, lead.businessName));
   const vars = leadTemplateVars(lead, config.agent, opening, config.offer);
   vars.offer = activeOfferSpeech(config, at);
   const script = renderCampaignTemplate(config.agent.scriptTemplate, vars).replace(/\s+/g, ' ').trim();
@@ -1085,7 +1124,7 @@ function continueAfterAiAnswer(input: {
     if (!rapportAsked(input.transcript)) return `${answer} ${rapportQuestion(input.lead)}`;
     return `${answer} ${pitchReply({ lead: input.lead, config: input.config, at: input.at })}`;
   }
-  if (decisionMakerFirstName(input.lead.decisionMakerName) && !websiteHandlerAsked(input.transcript)) {
+  if (decisionMakerFirstName(input.lead.decisionMakerName, input.lead.businessName) && !websiteHandlerAsked(input.transcript)) {
     return `${answer} ${lookingForLine(input.lead.decisionMakerName)}`;
   }
   return `${answer} ${WEBSITE_HANDLER_ASK}`;
@@ -1193,16 +1232,29 @@ export function nextConversationTurn(input: {
     ? extractWebsiteContact(utterance)
     : null;
   const onlineHandler = websiteHandlerAsked(input.transcript) && (handlesOnlinePresence(utterance) || Boolean(captured?.name));
+  const namedRole = utterance.match(/\b(?:he|she|they)(?:'s|’s| is| are)\s+(?:the\s+)?(owner|manager|boss)\b|\bthe\s+(owner|manager)\b/i);
+  if (namedRole && !/best time or number to reach/i.test(input.transcript)) {
+    const role = (namedRole[1] || namedRole[2] || 'owner').toLowerCase();
+    return {
+      reply: `Oh nice! What's the ${role}'s name, and what's the best time or number to reach them?`,
+      stage: 'gatekeeper',
+      hangup: false,
+      outcome: null,
+    };
+  }
   const mentionedDay = extractCallbackDay(utterance);
   const alreadyAskedCallbackTime = callbackAlreadyAsked(input.transcript)
     || /what time (?:on |suits |would be best)|convenient time to call|good time to (?:reach|call)/i.test(input.transcript);
   if (stage === 'callback' || (mentionedDay && alreadyAskedCallbackTime)) {
     const savedDay = mentionedDay || extractCallbackDay(input.transcript);
     if (alreadyAskedCallbackTime) {
-      const closing = savedDay
-        ? `Got it, I'll give them a call back ${savedDay}. Thanks for your time, have a great day!`
+      const tz = timezoneForLead(input.lead.state, input.lead.phoneE164) || 'America/Chicago';
+      const resolved = resolveCallbackTimestamp(utterance, at, tz) || resolveCallbackTimestamp(input.transcript, at, tz);
+      const spokenWhen = resolved?.spoken || savedDay;
+      const closing = spokenWhen
+        ? `Got it, I'll give them a call back ${spokenWhen}. Thanks for your time, have a great day!`
         : 'Thanks. I’ll pass that along. Have a good day.';
-      return { ...wrap('callback_requested', closing), ...(savedDay ? { callbackAt: savedDay } : {}) };
+      return { ...wrap('callback_requested', closing), ...(resolved ? { callbackAt: resolved.iso } : savedDay ? { callbackAt: savedDay } : {}) };
     }
     return {
       reply: savedDay ? `${savedDay} works. What time on ${savedDay} is usually best?` : CALLBACK_DETAILS_ASK,
@@ -1270,14 +1322,14 @@ export function nextConversationTurn(input: {
 
   const confirmed = confirmedOwner || onlineHandler || input.stage === 'decision_maker' || input.stage === 'interested' || input.stage === 'booking';
   if (!confirmed) {
-    if (!decisionMakerFirstName(name) && !websiteHandlerAsked(input.transcript)) {
+    if (!decisionMakerFirstName(name, input.lead.businessName) && !websiteHandlerAsked(input.transcript)) {
       return { reply: WEBSITE_HANDLER_ASK, stage: 'opening', hangup: false, outcome: null };
     }
     // The named opener is a one-shot question, not a fallback after every acknowledgment.
     if (/^Agent:.*\b(?:I['’]m looking for|I am looking for)\b/im.test(input.transcript) && !websiteHandlerAsked(input.transcript)) {
       return { reply: WEBSITE_HANDLER_ASK, stage: 'gatekeeper', hangup: false, outcome: null };
     }
-    if (saysYes(utterance) && decisionMakerFirstName(name) && !websiteHandlerAsked(input.transcript)) {
+    if (saysYes(utterance) && decisionMakerFirstName(name, input.lead.businessName) && !websiteHandlerAsked(input.transcript)) {
       return {
         reply: lookingForLine(name),
         stage: 'opening',

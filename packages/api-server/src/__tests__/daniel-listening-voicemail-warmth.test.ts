@@ -138,3 +138,68 @@ describe('Title skipping (New Life Temple of Praise: Bishop Ronald B. Dewberry)'
     expect(g).not.toContain('looking for Bishop');
   });
 });
+
+
+describe('Contact lock, role follow-up, callback timestamp, titles and mailbox', () => {
+  it('replaces invented phone numbers and emails but keeps Daniel\'s real contact details', async () => {
+    const { enforceDanielContactDetails, cleanSpokenReply } = await import('../outbound-call-campaign-brain.js');
+    const fake = 'You can reach us at 1-800-555-0199. Just mention you spoke with Daniel.';
+    const fixed = enforceDanielContactDetails(fake);
+    expect(fixed).toContain('8 3 2, 3 0 7, 1 2 3 4');
+    expect(fixed).not.toMatch(/555/);
+    expect(enforceDanielContactDetails('Call me at (832) 307-1234 or email daniel at don matthews dot live.')).toContain('(832) 307-1234');
+    expect(enforceDanielContactDetails('Email bob@gmail.com please.')).toContain('daniel at don matthews dot live');
+    expect(cleanSpokenReply('You can reach us at 1\u2011800\u2011555\u20110199.', 2)).not.toMatch(/555/);
+  });
+
+  it('asks for the owner name and best time or number when someone says he is the owner', async () => {
+    const { nextConversationTurn, defaultCampaignConfig, buildCallScript } = await import('@workspace/core');
+    const cfg = defaultCampaignConfig();
+    const lead = { businessName: "Ike's Vegan Barbecue", phoneE164: '+12025550100', phoneLineType: 'landline', state: 'DC', decisionMakerName: 'not found', websiteProblem: 'domain not connected' };
+    const opening = buildCallScript(lead as never, cfg, new Date('2026-12-30T23:19:00Z')).opening;
+    const turn = nextConversationTurn({
+      transcript: `Agent: ${opening}\nThem: He's the owner.`,
+      lastUtterance: "He's the owner.",
+      stage: 'opening',
+      lead: lead as never,
+      config: cfg,
+      opening,
+      at: new Date('2026-12-30T23:19:05Z'),
+    });
+    expect(turn.reply.toLowerCase()).toContain("owner's name");
+    expect(turn.reply.toLowerCase()).toMatch(/best time or number/);
+    expect(turn.reply.toLowerCase()).not.toContain('is the owner the person');
+  });
+
+  it('reads back tomorrow at noon and stores a real local timestamp', async () => {
+    const { resolveCallbackTimestamp } = await import('@workspace/core');
+    const resolved = resolveCallbackTimestamp('tomorrow at noon', new Date('2026-12-30T23:16:00Z'), 'America/New_York');
+    expect(resolved?.spoken).toBe('tomorrow at noon');
+    expect(resolved?.iso).toMatch(/^2026-12-31T12:00:00-05:00$/);
+  });
+
+  it('treats lone titles and business-name fragments as no known contact name', async () => {
+    const { decisionMakerFirstName, callGreeting, defaultCampaignConfig } = await import('@workspace/core');
+    expect(decisionMakerFirstName('Bishop')).toBe('');
+    expect(decisionMakerFirstName('Pastor')).toBe('');
+    expect(decisionMakerFirstName('Reverend')).toBe('');
+    expect(decisionMakerFirstName('Dr.')).toBe('');
+    expect(decisionMakerFirstName('Ang-Ray', 'Art+Ray Hair Salon')).toBe('');
+    expect(decisionMakerFirstName('Diane', "Diane's Downtown Automotive")).toBe('Diane');
+    const cfg = defaultCampaignConfig();
+    const g = callGreeting(cfg.agent, false, 'Ang-Ray', 'expired', null, 'Art+Ray Hair Salon');
+    expect(g).not.toContain('Ang-Ray');
+  });
+
+  it('detects mailbox full or not accepting messages', async () => {
+    const { isMailboxUnavailable } = await import('../outbound-call-campaign-dialer.js');
+    expect(isMailboxUnavailable('The mailbox is full and cannot accept messages.')).toBe(true);
+    expect(isMailboxUnavailable('Sorry, this mailbox is not accepting messages at this time.')).toBe(true);
+    expect(isMailboxUnavailable('Please leave a message after the tone.')).toBe(false);
+  });
+
+  it('sets the silence prompt to about 6 seconds', async () => {
+    const { silenceCheckMs } = await import('../outbound-call-campaign-appointment.js');
+    expect(silenceCheckMs({})).toBe(6000);
+  });
+});

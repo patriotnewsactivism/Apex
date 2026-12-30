@@ -232,7 +232,7 @@ describe('Daniel audit fixes: loop & unintelligible guards and watchdogs', () =>
       "Agent: What's their name?",
     ].join('\n');
     expect(hasRepeatedAgentQuestion(looping, 3)).toBe(true);
-    expect(silenceCheckMs({})).toBe(8000);
+    expect(silenceCheckMs({})).toBe(6000);
     expect(silenceHangupMs({})).toBe(15000);
     expect(holdTimeoutMs({})).toBe(75000);
   });
@@ -388,7 +388,7 @@ describe('Daniel audit fixes: inbound greeting, sub-1s latency, callback loop, r
     });
     expect(turn.hangup).toBe(true);
     expect(turn.outcome).toBe('callback_requested');
-    expect(turn.callbackAt).toBe('Monday');
+    expect(turn.callbackAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/);
     expect(turn.reply).toMatch(/Monday/i);
   });
 
