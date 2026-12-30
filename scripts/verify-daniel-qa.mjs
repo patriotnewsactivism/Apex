@@ -28,11 +28,13 @@ try {
   for (const name of Object.keys(files)) {
     const source = read('packages/api-server/src/' + name)
       .replaceAll("'@workspace/db'", "'./mock-db.ts'")
+      .replaceAll("'@workspace/core'", "'./outbound-call-campaign-helpers.ts'")
       .replaceAll("'drizzle-orm'", "'./mock-drizzle.ts'")
       .replaceAll("'./outbound-call-campaign-store.js'", "'./mock-store.ts'")
       .replace(/from '\.\/(outbound-call-campaign-[a-z-]+)\.js'/g, "from './$1.ts'");
     writeFileSync(join(dir, name), source);
   }
+  writeFileSync(join(dir, 'outbound-call-campaign-helpers.ts'), read('packages/core/src/outbound-call-campaign-helpers.ts'));
   writeFileSync(join(dir, 'mock-drizzle.ts'), readFile('drizzle'));
   writeFileSync(join(dir, 'mock-db.ts'), readFile('db'));
   writeFileSync(join(dir, 'mock-store.ts'), readFile('store'));

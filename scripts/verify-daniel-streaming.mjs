@@ -8,8 +8,9 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const dir = mkdtempSync(join(tmpdir(), 'apex-daniel-stream-'));
 try {
   copyFileSync(join(root, 'packages/api-server/src/outbound-call-campaign-stream.ts'), join(dir, 'stream.ts'));
-  writeFileSync(join(dir, 'brain.ts'), readFileSync(join(root, 'packages/api-server/src/outbound-call-campaign-brain.ts'), 'utf8').replace("'./outbound-call-campaign-qa-rules.js'", "'./outbound-call-campaign-qa-rules.ts'"));
+  writeFileSync(join(dir, 'brain.ts'), readFileSync(join(root, 'packages/api-server/src/outbound-call-campaign-brain.ts'), 'utf8').replace("'@workspace/core'", "'./outbound-call-campaign-helpers.ts'").replace("'./outbound-call-campaign-qa-rules.js'", "'./outbound-call-campaign-qa-rules.ts'"));
   copyFileSync(join(root, 'packages/api-server/src/outbound-call-campaign-qa-rules.ts'), join(dir, 'outbound-call-campaign-qa-rules.ts'));
+  copyFileSync(join(root, 'packages/core/src/outbound-call-campaign-helpers.ts'), join(dir, 'outbound-call-campaign-helpers.ts'));
   const st = await import(join(dir, 'stream.ts'));
   const brain = await import(join(dir, 'brain.ts'));
   const events = [];

@@ -57,6 +57,6 @@ export function shouldLeaveVoicemail(state: AmdState): boolean {
 
 export function amdDecisionLabel(state: AmdState): 'human' | 'machine' | 'pending' {
   if (state.humanLocked) return 'human';
-  if (shouldLeaveVoicemail(state) || state.voicemailLeft) return 'machine';
+  if (state.machineReported || shouldLeaveVoicemail(state) || state.voicemailLeft) return 'machine';
   return 'pending';
 }
