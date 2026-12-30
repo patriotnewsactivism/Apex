@@ -11,6 +11,18 @@ import {
   followUpEmailConfirm,
 } from './campaign-followup-email.js';
 import { timezonesForPhone } from './newsroom-calls.js';
+import {
+  DEFAULT_VOICEMAIL_CALLBACK_NUMBER,
+  DEFAULT_VOICEMAIL_EMAIL,
+  cleanContactName,
+  classifyMachineTranscript,
+  isHoldRequest,
+  plainEnglishWebsiteProblem,
+  possessiveName,
+  proposeAppointmentSlots,
+  referencesOurOutreach,
+  spokenEmailAddress,
+} from './outbound-call-campaign-helpers.js';
 
 export const OUTBOUND_CAMPAIGN_KIND = 'web_design_outbound';
 
@@ -122,8 +134,11 @@ export const DEFAULT_SCRIPT_TEMPLATE = [
   'Would a quick call with Don work, or would a free mockup be more useful?',
 ].join(' ');
 
-export const DEFAULT_VOICEMAIL_TEMPLATE =
+export const PREVIOUS_VOICEMAIL_TEMPLATE_V2 =
   "Hey, it's {{caller_name}} with {{seller_name}}. I was taking a look at {{business_name}}'s website and noticed {{website_problem}}. Give me a call back when you get a sec at {{callback_number}}. Thanks!";
+
+export const DEFAULT_VOICEMAIL_TEMPLATE =
+  "Hey, it's {{caller_name}} with {{seller_name}}. I was taking a look at {{business_possessive}} website and noticed {{website_problem}}. Give me a call back at {{callback_number}}, or email me at {{voicemail_email_spoken}}. Thanks!";
 
 export type CallLiveStatus = 'queued' | 'dialing' | 'ringing' | 'connected' | 'voicemail' | 'ended' | 'failed';
 export type CallStage =
@@ -198,6 +213,8 @@ export interface CampaignOfferConfig {
   expiresAt: string;
   depositUsd: number;
   callbackWith: string;
+  voicemailCallbackNumber?: string;
+  voicemailEmail?: string;
 }
 
 export interface CampaignAgentConfig {
@@ -367,6 +384,8 @@ export function defaultCampaignConfig(env: NodeJS.ProcessEnv = process.env): Out
       expiresAt: DEFAULT_OFFER_EXPIRES_AT,
       depositUsd: 250,
       callbackWith: 'Don',
+      voicemailCallbackNumber: env.OUTBOUND_VOICEMAIL_CALLBACK_NUMBER?.trim() || DEFAULT_VOICEMAIL_CALLBACK_NUMBER,
+      voicemailEmail: env.OUTBOUND_VOICEMAIL_EMAIL?.trim() || DEFAULT_VOICEMAIL_EMAIL,
     },
     cadence: {
       concurrency: 1,
@@ -407,9 +426,7 @@ export function defaultCampaignConfig(env: NodeJS.ProcessEnv = process.env): Out
 }
 
 export function spokenWebsiteProblem(problem: string | null | undefined): string {
-  const trimmed = (problem ?? '').trim().replace(/[.]+$/, '');
-  if (!trimmed) return 'a problem on the website';
-  return trimmed.charAt(0).toLowerCase() + trimmed.slice(1);
+  return plainEnglishWebsiteProblem(problem);
 }
 
 export function spokenCallbackNumber(value: string | null | undefined, fromNumber = DANIEL_FROM_NUMBER): string {
@@ -513,9 +530,9 @@ export function callerOpening(config: CampaignAgentConfig, _discloseAi = false):
 }
 
 export function decisionMakerFirstName(decisionMakerName: string | null | undefined): string {
-  const name = decisionMakerName?.trim() ?? '';
-  if (/^(?:not\b|unknown\b|none\b|n\/?a$|the owner$)/i.test(name)) return '';
-  return name.split(/\s+/)[0] ?? '';
+  const name = cleanContactName(decisionMakerName);
+  if (!name || /^(?:not\b|unknown\b|none\b|n\/?a$|the owner$)/i.test(name)) return '';
+  return cleanContactName(name.split(/\s+/)[0] ?? '');
 }
 
 export const WEBSITE_HANDLER_ASK = "Who up there handles everything in regards to y'all's website?";
@@ -526,13 +543,20 @@ export function lookingForLine(decisionMakerName: string | null | undefined): st
   return WEBSITE_HANDLER_ASK;
 }
 
-export function callGreeting(config: CampaignAgentConfig, discloseAi: boolean, decisionMakerName: string | null | undefined): string {
+export function callGreeting(
+  config: CampaignAgentConfig,
+  discloseAi: boolean,
+  decisionMakerName: string | null | undefined,
+  websiteProblem?: string | null,
+): string {
   const who = config.spokenName?.trim() || config.callerName.trim() || 'Daniel';
   const seller = spokenSellerName(config);
   void discloseAi;
   const first = decisionMakerFirstName(decisionMakerName);
-  if (first) return `Hey, this is ${who} with ${seller}, I'm looking for ${first}.`;
-  return `Hey, this is ${who} with ${seller}. ${WEBSITE_HANDLER_ASK}`;
+  const problem = websiteProblem?.trim() ? plainEnglishWebsiteProblem(websiteProblem) : '';
+  const problemLine = problem ? ` I was checking your site and noticed ${problem}.` : '';
+  if (first) return `Hey, this is ${who} with ${seller}.${problemLine} I'm looking for ${first}.`;
+  return `Hey, this is ${who} with ${seller}.${problemLine} ${WEBSITE_HANDLER_ASK}`;
 }
 
 const FORBIDDEN_OPENER = /\b(is the owner there|is the owner available|i'?m looking for the owner|is [a-z]+ available|is [a-z]+ around)\b/i;
@@ -696,19 +720,27 @@ export function dedupeLeadsByPhone(leads: ParsedLeadRow[]): { kept: ParsedLeadRo
 }
 
 export function renderCampaignTemplate(template: string, vars: Record<string, string>): string {
-  return template.replace(/\{\{\s*([a-z0-9_]+)\s*\}\}/gi, (_, key: string) => vars[key] ?? '');
+  const rendered = template.replace(/\{\{\s*([a-z0-9_]+)\s*\}\}/gi, (_, key: string) => vars[key] ?? '');
+  return rendered.replace(/([A-Za-z0-9]s)'s\b/g, "$1'");
 }
 
 export function leadTemplateVars(
   lead: Pick<ParsedLeadRow, 'decisionMakerName' | 'businessName' | 'websiteProblem' | 'callOpener' | 'decisionMakerTitle' | 'city' | 'state' | 'whatTheyDo'>,
   config: CampaignAgentConfig,
   opening: string,
+  offer?: CampaignOfferConfig,
 ): Record<string, string> {
+  const vmEmail = (offer?.voicemailEmail ?? DEFAULT_VOICEMAIL_EMAIL).trim() || DEFAULT_VOICEMAIL_EMAIL;
+  const vmCallback = spokenCallbackNumber(
+    offer?.voicemailCallbackNumber || config.callbackNumber || DEFAULT_VOICEMAIL_CALLBACK_NUMBER,
+    config.fromNumber || DANIEL_FROM_NUMBER,
+  );
   return {
     opening,
-    decision_maker_name: lead.decisionMakerName || '',
+    decision_maker_name: cleanContactName(lead.decisionMakerName),
     decision_maker_title: lead.decisionMakerTitle || '',
     business_name: lead.businessName,
+    business_possessive: possessiveName(lead.businessName),
     website_problem: spokenWebsiteProblem(lead.websiteProblem),
     call_opener: stripStageDirections(lead.callOpener || ''),
     city: lead.city || '',
@@ -716,7 +748,9 @@ export function leadTemplateVars(
     what_they_do: lead.whatTheyDo || '',
     caller_name: config.spokenName || config.callerName,
     seller_name: spokenSellerName(config),
-    callback_number: spokenCallbackNumber(config.callbackNumber, config.fromNumber || DANIEL_FROM_NUMBER),
+    callback_number: vmCallback,
+    voicemail_email: vmEmail,
+    voicemail_email_spoken: spokenEmailAddress(vmEmail),
     offer: '',
   };
 }
@@ -745,8 +779,8 @@ export function activeOfferSpeech(config: OutboundCampaignConfig, at: Date): str
 
 export function buildCallScript(lead: ParsedLeadRow, config: OutboundCampaignConfig, at: Date): { opening: string; script: string; aiDisclosure: boolean; timezone: string | null } {
   const timezone = timezoneForLead(lead.state, lead.phoneE164);
-  const opening = stripStageDirections(callGreeting(config.agent, false, lead.decisionMakerName));
-  const vars = leadTemplateVars(lead, config.agent, opening);
+  const opening = stripStageDirections(callGreeting(config.agent, false, lead.decisionMakerName, lead.websiteProblem));
+  const vars = leadTemplateVars(lead, config.agent, opening, config.offer);
   vars.offer = activeOfferSpeech(config, at);
   const script = renderCampaignTemplate(config.agent.scriptTemplate, vars).replace(/\s+/g, ' ').trim();
   return { opening, script, aiDisclosure: false, timezone };
@@ -836,7 +870,8 @@ export function confirmsDecisionMaker(text: string, decisionMakerName: string | 
 }
 
 export function looksLikeIvrOrAi(text: string): boolean {
-  return /\b(press (one|two|three|1|2|3|0|star)|for (sales|english|spanish|the operator)|para espa[nñ]ol|your call is important|please hold|main menu|automated (system|attendant|assistant|voice)|virtual assistant|i('m| am) an? (ai|automated)|dial by name|if you know your party|leave a message after)\b/i.test(text);
+  const kind = classifyMachineTranscript(text);
+  return kind === 'ivr_dtmf' || kind === 'ivr_no_dtmf';
 }
 
 export function detectStage(text: string, current: CallStage = 'opening'): CallStage {
@@ -900,23 +935,40 @@ function handlesOnlinePresence(text: string): boolean {
   return /\b(i do|i handle|that'?s me|that is me|i take care of|i'?m the one|i am the one|i handle the website)\b/i.test(text);
 }
 
-const NAME_STOP = new Set(['the', 'a', 'an', 'our', 'your', 'website', 'owner', 'manager', 'yes', 'yeah', 'no', 'nope', 'i', 'we', 'they', 'he', 'she', 'it', 'this', 'that', 'who', 'what', 'nobody', 'someone']);
+const NAME_STOP = new Set([
+  'the', 'a', 'an', 'our', 'your', 'my', 'me', 'us', 'him', 'her', 'them', 'website', 'site',
+  'owner', 'manager', 'boss', 'sir', 'maam', 'man', 'dude', 'folks', 'guys', 'yall',
+  'yes', 'yeah', 'yep', 'yup', 'no', 'nope', 'nah', 'ok', 'okay', 'alright', 'sure', 'right',
+  'i', 'we', 'they', 'he', 'she', 'it', 'this', 'that', 'these', 'those',
+  'who', 'what', 'where', 'when', 'why', 'how', 'which', 'nobody', 'someone', 'anyone', 'anybody', 'everyone', 'none', 'nothing',
+  'so', 'well', 'um', 'uh', 'ah', 'oh', 'hm', 'hmm', 'huh', 'hey', 'hi', 'hello',
+  'actually', 'just', 'not', 'only', 'also', 'too', 'very', 'really', 'pretty', 'maybe', 'probably',
+  'call', 'over', 'at', 'in', 'on', 'of', 'to', 'for', 'with', 'from', 'by', 'about', 'up', 'down', 'out', 'off',
+  'here', 'there', 'please', 'thanks', 'thank', 'sorry', 'hold', 'wait', 'good', 'great', 'fine', 'busy',
+  'later', 'today', 'tomorrow', 'now', 'then', 'still', 'already', 'and', 'or', 'but', 'if', 'because', 'cause', 'like',
+  'is', 'are', 'was', 'were', 'be', 'been', 'have', 'has', 'had', 'do', 'does', 'did', 'can', 'could', 'would', 'should', 'will',
+  'dont', 'cant', 'wont', 'im', 'its', 'thats', 'theres', 'heres', 'were', 'theyre',
+  'daniel', 'don',
+]);
 
 export function extractWebsiteContact(text: string): { name: string; role: string | null; bestTime: string | null } | null {
   const roleMatch = text.match(/\b(office manager|owner|manager|webmaster|receptionist|assistant|marketing)\b/i);
   const timeMatch = text.match(/\b((?:tomorrow|today|monday|tuesday|wednesday|thursday|friday|morning|afternoon|evening)[^.]{0,40})/i);
   const patterns = [
-    /\b(?:name is|this is|that'?s|talk to|ask for|you want|it'?s)\s+([A-Za-z]{2,}(?:\s+[A-Za-z]{2,})?)/i,
-    /\b([A-Za-z]{2,})\s+(?:handles|does|takes care of)\b/i,
-    /^([A-Za-z]{2,}(?:\s+[A-Za-z]{2,})?)(?:\s*[,.]|\s+(?:here|speaking))?$/i,
+    /\b(?:name is|this is|that'?s|talk to|ask for|you want|it'?s)\s+([A-Za-z][A-Za-z'’-]{1,}(?:\s+[A-Za-z][A-Za-z'’-]{1,})?)/i,
+    /\b([A-Za-z][A-Za-z'’-]{1,})\s+(?:handles|does|takes care of)\b/i,
+    /^([A-Za-z][A-Za-z'’-]{1,}(?:\s+[A-Za-z][A-Za-z'’-]{1,})?)(?:\s*[,.]|\s+(?:here|speaking))?$/i,
   ];
   for (const pattern of patterns) {
     const match = text.match(pattern);
-    const raw = match?.[1]?.trim();
+    const raw = cleanContactName(match?.[1]);
     if (!raw) continue;
-    const first = raw.split(/\s+/)[0]?.toLowerCase() ?? '';
-    if (!first || NAME_STOP.has(first)) continue;
-    const name = raw.replace(/\b\w/g, (ch) => ch.toUpperCase());
+    const words = raw.split(/\s+/).map((w) => cleanContactName(w)).filter(Boolean);
+    if (!words.length) continue;
+    const firstKey = words[0]!.toLowerCase().replace(/[^a-z]/g, '');
+    if (firstKey.length < 2 || NAME_STOP.has(firstKey)) continue;
+    if (words.every((w) => NAME_STOP.has(w.toLowerCase().replace(/[^a-z]/g, '')))) continue;
+    const name = words.map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
     return { name, role: roleMatch?.[1] ?? null, bestTime: timeMatch?.[1]?.trim() ?? null };
   }
   if (roleMatch || timeMatch) return { name: '', role: roleMatch?.[1] ?? null, bestTime: timeMatch?.[1]?.trim() ?? null };
@@ -1008,6 +1060,7 @@ export function nextConversationTurn(input: {
   at?: Date;
   elapsedMs?: number;
   introEmailSent?: boolean;
+  isInbound?: boolean;
 }): ConversationTurn {
   const utterance = input.lastUtterance.trim();
   const at = input.at ?? new Date();
@@ -1040,6 +1093,14 @@ export function nextConversationTurn(input: {
       outcome: 'dnc',
     };
   }
+  if (isHoldRequest(utterance)) {
+    return {
+      reply: 'Sure, no problem.',
+      stage: input.stage,
+      hangup: false,
+      outcome: null,
+    };
+  }
   if (looksLikeIvrOrAi(utterance)) {
     return wrap('ivr', 'Sorry to bother you. I will try another time. Goodbye.');
   }
@@ -1054,7 +1115,17 @@ export function nextConversationTurn(input: {
   }
 
   const stage = detectStage(utterance, input.stage);
-  const confirmedOwner = confirmsDecisionMaker(utterance, input.lead.decisionMakerName);
+  const inboundOrOutreachRef = Boolean(input.isInbound) || referencesOurOutreach(utterance);
+  const confirmedOwner = inboundOrOutreachRef || confirmsDecisionMaker(utterance, input.lead.decisionMakerName);
+  if (inboundOrOutreachRef && !/2027|internet and on their phone|i noticed/i.test(input.transcript)) {
+    const problem = spokenWebsiteProblem(input.lead.websiteProblem);
+    return {
+      reply: `Oh awesome, glad you got that! Don's worked with businesses all over the country on high-end websites and web apps. I noticed ${problem}, and would love to see if you'd be interested in getting that fixed up for 2027 so customers find you on the internet and on their phone?`,
+      stage: 'decision_maker',
+      hangup: false,
+      outcome: null,
+    };
+  }
   const captured = (websiteHandlerAsked(input.transcript) || websiteNameAsked(input.transcript) || websiteRoleAsked(input.transcript))
     ? extractWebsiteContact(utterance)
     : null;
@@ -1081,6 +1152,23 @@ export function nextConversationTurn(input: {
         };
       }
       return { reply: WEBSITE_NAME_ASK, stage: 'gatekeeper', hangup: false, outcome: null };
+    }
+    if (/20-second rundown/i.test(input.transcript) && saysYes(utterance)) {
+      const problem = spokenWebsiteProblem(input.lead.websiteProblem);
+      return {
+        reply: `Awesome. Don's helped businesses all over the country with high-end websites and web apps. I noticed ${problem}, and for the next 48 hours we're including three free months of maintenance, a $450 value, with $500 single-page sites. Would they be interested in getting that fixed up for 2027?`,
+        stage: 'decision_maker',
+        hangup: false,
+        outcome: null,
+      };
+    }
+    if (/\b(call over|other location|not here|isn't here|isnt here|out of the office|another number|try calling)\b/i.test(utterance) && !/20-second rundown/i.test(input.transcript)) {
+      return {
+        reply: "Gotcha — what's their name and the best number or time to reach them, or mind if I give you the quick 20-second rundown first?",
+        stage: 'gatekeeper',
+        hangup: false,
+        outcome: null,
+      };
     }
     if (websiteHandlerAsked(input.transcript)) {
       if (saysNo(utterance)) {
@@ -1149,14 +1237,21 @@ export function nextConversationTurn(input: {
     };
   }
   if (stage === 'booking' || stage === 'interested') {
-    if (pitchAlreadySpoken(input.transcript) && /\b(which do you prefer|callback with)\b/i.test(input.transcript)) {
-      return wrap(stage === 'booking' ? 'callback_requested' : 'interested', 'Thanks. I will pass that along. Have a good day.');
+    const tz = timezoneForLead(input.lead.state, input.lead.phoneE164) || 'America/Chicago';
+    const [slot1, slot2] = proposeAppointmentSlots(at, tz);
+    if (!/\b(today at|tomorrow at|monday at)\b/i.test(input.transcript)) {
+      return {
+        reply: `Awesome — let's lock in a quick call with Don. Would ${slot1.label} or ${slot2.label} work better for you?`,
+        stage: 'booking',
+        hangup: false,
+        outcome: 'interested',
+      };
     }
     return {
-      reply: closeAsk,
-      stage: stage === 'booking' ? 'booking' : 'interested',
+      reply: "Perfect, I've got that locked in with Don. Is this the best number to reach you, and what's the best email to send your confirmation to?",
+      stage: 'booking',
       hangup: false,
-      outcome: stage === 'booking' ? 'callback_requested' : 'interested',
+      outcome: 'appointment_set',
     };
   }
   if (stage === 'objection') {
@@ -1298,6 +1393,10 @@ export function summarizeTranscript(transcript: string, outcome: string | null):
 export interface FunnelCounts {
   dialed: number;
   answered: number;
+  voicemail: number;
+  voicemailLeft: number;
+  voicemailNoMessage: number;
+  minutesToday: number;
   reachedDecisionMaker: number;
   interested: number;
   quoteSent: number;
@@ -1308,6 +1407,7 @@ export function conversionRates(funnel: FunnelCounts): Record<string, number | n
   const pct = (num: number, den: number) => (den > 0 ? Math.round((num / den) * 1000) / 10 : null);
   return {
     answerRate: pct(funnel.answered, funnel.dialed),
+    voicemailRate: pct(funnel.voicemail, funnel.dialed),
     decisionMakerRate: pct(funnel.reachedDecisionMaker, funnel.answered),
     interestedRate: pct(funnel.interested, funnel.reachedDecisionMaker),
     quoteRate: pct(funnel.quoteSent, funnel.interested),
@@ -1364,7 +1464,11 @@ export function mergeConfig(base: OutboundCampaignConfig, patch: Partial<{
         String(patch.agent?.fromNumber ?? base.agent.fromNumber ?? active.fromNumber ?? DANIEL_FROM_NUMBER),
       ),
       scriptTemplate: upgradeTemplate(patch.agent?.scriptTemplate ?? base.agent.scriptTemplate, PREVIOUS_SCRIPT_TEMPLATE, DEFAULT_SCRIPT_TEMPLATE),
-      voicemailTemplate: upgradeTemplate(patch.agent?.voicemailTemplate ?? base.agent.voicemailTemplate, PREVIOUS_VOICEMAIL_TEMPLATE, DEFAULT_VOICEMAIL_TEMPLATE),
+      voicemailTemplate: upgradeTemplate(
+        upgradeTemplate(patch.agent?.voicemailTemplate ?? base.agent.voicemailTemplate, PREVIOUS_VOICEMAIL_TEMPLATE, DEFAULT_VOICEMAIL_TEMPLATE),
+        PREVIOUS_VOICEMAIL_TEMPLATE_V2,
+        DEFAULT_VOICEMAIL_TEMPLATE,
+      ),
     },
     cadence: {
       ...base.cadence,
@@ -1386,6 +1490,8 @@ export function mergeConfig(base: OutboundCampaignConfig, patch: Partial<{
       expiresAt: patch.offer?.expiresAt ?? base.offer?.expiresAt ?? DEFAULT_OFFER_EXPIRES_AT,
       depositUsd: patch.offer?.depositUsd ?? base.offer?.depositUsd ?? 250,
       callbackWith: patch.offer?.callbackWith ?? base.offer?.callbackWith ?? 'Don',
+      voicemailCallbackNumber: (patch.offer?.voicemailCallbackNumber ?? base.offer?.voicemailCallbackNumber ?? DEFAULT_VOICEMAIL_CALLBACK_NUMBER).trim() || DEFAULT_VOICEMAIL_CALLBACK_NUMBER,
+      voicemailEmail: (patch.offer?.voicemailEmail ?? base.offer?.voicemailEmail ?? DEFAULT_VOICEMAIL_EMAIL).trim() || DEFAULT_VOICEMAIL_EMAIL,
     },
     compliance: {
       ...base.compliance,
@@ -1430,7 +1536,7 @@ export function looksLikeHello(text: string): boolean {
 }
 
 export function isMachineGreeting(text: string): boolean {
-  return /\b(leave a message|after the tone|voicemail|mailbox|please record)\b/i.test(text);
+  return classifyMachineTranscript(text) === 'voicemail';
 }
 
 export function inboundGreeting(input: {
@@ -1439,7 +1545,7 @@ export function inboundGreeting(input: {
   websiteProblem?: string | null;
 }): string {
   if (input.matched) {
-    const problem = input.websiteProblem?.trim();
+    const problem = input.websiteProblem?.trim() ? plainEnglishWebsiteProblem(input.websiteProblem) : '';
     const about = problem ? ` I was calling about ${input.businessName || 'your business'} because ${problem}.` : '';
     return `Hey, thanks for calling back, this is Daniel with Don Matthews Design.${about} How's your day going?`;
   }
@@ -1464,6 +1570,8 @@ function upgradeAllowedStates(states: string[]): string[] {
 export const CAMPAIGN_CALL_OUTCOMES = [
   'connected',
   'voicemail',
+  'voicemail_no_message',
+  'appointment_set',
   'no_answer',
   'busy',
   'failed',
