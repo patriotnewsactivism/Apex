@@ -260,8 +260,13 @@ export async function nextDialableLeads(campaignId: string, limit: number): Prom
   const rows = await db.select().from(outboundCallLeads)
     .where(and(eq(outboundCallLeads.campaignId, campaignId)))
     .orderBy(outboundCallLeads.createdAt)
-    .limit(300);
-  return rows.filter((row) => ['pending', 'retry'].includes(row.callStatus)).slice(0, limit);
+    .limit(2000);
+  // Pending leads first, then retries. Retries that must wait for another local day/hour
+  // are skipped by decideDial; if they came first they could fill the whole window and
+  // stall the campaign (Dec 30: 20 retry leads blocked 131 pending ones).
+  const pending = rows.filter((row) => row.callStatus === 'pending');
+  const retry = rows.filter((row) => row.callStatus === 'retry');
+  return [...pending, ...retry].slice(0, Math.max(limit, 100));
 }
 
 export async function activeCallCount(campaignId: string): Promise<number> {
