@@ -41,6 +41,9 @@ import {
   readAudio,
   startTestCall,
   takeoverCall,
+  AgentMuteError,
+  isCallAgentMuted,
+  setCallAgentMuted,
 } from '../outbound-call-campaign-dialer.js';
 
 function webhookSecret(): string | null {
@@ -173,7 +176,7 @@ export function createOutboundCampaignRouter(): Router {
     res.json({
       campaign: { ...campaign, config: campaignConfig(campaign) },
       leads,
-      live: sessions.filter((row) => !['ended', 'failed'].includes(row.status)),
+      live: sessions.filter((row) => !['ended', 'failed'].includes(row.status)).map((row) => ({ ...row, agentMuted: isCallAgentMuted(row.id) })),
       recent: sessions.slice(0, 30),
       events,
       funnel,
@@ -314,6 +317,25 @@ export function createOutboundCampaignRouter(): Router {
       res.json({ ok: true, role });
     } catch (error) {
       res.status(400).json({ error: error instanceof Error ? error.message : 'Join failed.' });
+    }
+  });
+
+  router.post('/:id/calls/:callId/mute', async (req, res) => {
+    if (!(await requireOperator(req, res))) return;
+    const muted: unknown = req.body?.muted;
+    if (typeof muted !== 'boolean') {
+      res.status(400).json({ error: 'muted must be a boolean.' });
+      return;
+    }
+    try {
+      res.json(await setCallAgentMuted(req.params.id, req.params.callId, muted));
+    } catch (error) {
+      if (error instanceof AgentMuteError) {
+        res.status(error.status).json({ error: error.message });
+        return;
+      }
+      console.error('[outbound-campaigns] agent mute failed', error instanceof Error ? error.message : 'error');
+      res.status(500).json({ error: 'The mute request could not be fully completed. Check the call status.', muted: isCallAgentMuted(req.params.callId) });
     }
   });
 

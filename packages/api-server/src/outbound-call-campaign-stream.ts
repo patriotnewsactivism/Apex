@@ -333,6 +333,11 @@ export function speakViaStream(callControlId: string, opts: StreamSpeakOptions):
       }
     }, 1500);
     ws.addEventListener('open', () => {
+      if (s.playToken !== token || opts.isCancelled?.()) {
+        try { ws.close(); } catch { /* ignore */ }
+        finish(started);
+        return;
+      }
       ws.send(JSON.stringify({
         model_id: opts.modelId,
         transcript: opts.text.slice(0, 1500),

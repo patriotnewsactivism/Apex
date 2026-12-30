@@ -4,6 +4,10 @@
 
 import { randomUUID } from 'node:crypto';
 import {
+  agentMuteEpoch, agentMuteState, controlMuteEpoch, ensureAgentMuteState,
+  forgetAgentMute, isAgentMuted, muteInterrupted, mutedControlForHangup,
+} from './outbound-call-campaign-mute.js';
+import {
   CARTESIA_DANIEL_VOICE_ID,
   CARTESIA_SONIC_MODEL,
   buildCallScript,
@@ -138,6 +142,35 @@ function streamUrl(callControlId: string): string | null {
 }
 
 async function telnyx(method: string, path: string, body?: Record<string, unknown>): Promise<Record<string, unknown>> {
+  if (method === 'POST' && path.endsWith('/actions/hangup')) {
+    const muted = mutedControlForHangup(path);
+    if (muted) {
+      // Also protects watchdogs that end a call directly through the provider API.
+      const session = await getSession(muted.sessionId);
+      if (session && session.status !== 'ended' && session.stage === 'ended') {
+        const previous = muted.state.stageBeforeMute;
+        await updateSession(session.id, {
+          stage: (previous && previous !== 'ended' ? previous : 'opening') as SessionRow['stage'],
+          outcome: null,
+        });
+      }
+      return {};
+    }
+  }
+  const initialSpeech = method === 'POST' ? controlMuteEpoch(path) : null;
+  const stopping = body?.stop === 'current' && body?.payload === ' ';
+  if (initialSpeech?.state.muted && !stopping) return {};
+  const epoch = initialSpeech?.state.epoch ?? 0;
+  const result = await telnyxRequest(method, path, body);
+  // The operator may have muted Daniel while the provider was accepting this command.
+  const speech = method === 'POST' ? controlMuteEpoch(path) : null;
+  if (speech && !stopping && speech.state.muted && speech.state.epoch !== epoch) {
+    await telnyxRequest('POST', path.slice(0, path.lastIndexOf('/actions/')) + '/actions/playback_stop', { stop: 'all' }).catch(() => undefined);
+  }
+  return result;
+}
+
+async function telnyxRequest(method: string, path: string, body?: Record<string, unknown>): Promise<Record<string, unknown>> {
   const key = process.env.TELNYX_API_KEY;
   if (!key) throw new Error('TELNYX_API_KEY is not set.');
   const res = await fetchImpl(`${TELNYX}${path}`, {
@@ -266,7 +299,18 @@ function leadAsParsed(lead: LeadRow): ParsedLeadRow {
   };
 }
 
-async function speakOnCall(session: SessionRow, text: string, config: OutboundCampaignConfig): Promise<void> {
+/** False only when an operator mute prevented this line from starting. */
+async function speakOnCall(session: SessionRow, text: string, config: OutboundCampaignConfig): Promise<boolean> {
+  const mute = agentMuteState(session.id);
+  if (mute && session.customerCallControlId) mute.controlId = session.customerCallControlId;
+  if (mute?.muted) return false;
+  const epoch = agentMuteEpoch(session.id);
+  let issued = false;
+  await speakOnCallUnchecked(session, text, config, () => { issued = true; });
+  return issued || !muteInterrupted(session.id, epoch);
+}
+
+async function speakOnCallUnchecked(session: SessionRow, text: string, config: OutboundCampaignConfig, onIssued?: () => void): Promise<void> {
   text = stripStageDirections(text);
   if (!session.customerCallControlId) return;
   const state: LiveRuntime = runtime.get(session.id) ?? { speaking: false, waitingForHello: false, helloTimer: null, durationTimer: null, answeredAtMs: null, lastSpeakText: '', amd: emptyAmdState() };
@@ -286,8 +330,9 @@ async function speakOnCall(session: SessionRow, text: string, config: OutboundCa
         volume: config.agent.volume,
         emotion: config.agent.emotion,
         cartesiaVersion: CARTESIA_VERSION,
-        isCancelled: () => runtime.get(session.id)?.playbackToken !== playbackToken,
+        isCancelled: () => isAgentMuted(session.id) || runtime.get(session.id)?.playbackToken !== playbackToken,
         onFirstAudio: () => {
+          onIssued?.();
           void (async () => {
             const current = await getSession(session.id);
             if (!current || current.firstWordAt || runtime.get(session.id)?.playbackToken !== playbackToken) return;
@@ -318,7 +363,8 @@ async function speakOnCall(session: SessionRow, text: string, config: OutboundCa
         modelId: config.agent.modelId,
       });
       // Recipient speech or hangup may have canceled this generation while TTS was in flight.
-      if (runtime.get(session.id)?.playbackToken !== playbackToken) return;
+      if (isAgentMuted(session.id) || runtime.get(session.id)?.playbackToken !== playbackToken) return;
+      onIssued?.();
       const audioId = rememberAudio(audio.bytes, audio.contentType);
       const key = process.env.TELNYX_CALL_BRIDGE_WEBHOOK_SECRET || process.env.OUTBOUND_CAMPAIGN_WEBHOOK_SECRET || process.env.TELNYX_ASSISTANT_WEBHOOK_SECRET || '';
       await telnyx('POST', `/calls/${encodeURIComponent(session.customerCallControlId)}/actions/playback_start`, {
@@ -328,6 +374,7 @@ async function speakOnCall(session: SessionRow, text: string, config: OutboundCa
         command_id: playbackToken,
       });
     } else {
+      onIssued?.();
       await telnyx('POST', `/calls/${encodeURIComponent(session.customerCallControlId)}/actions/speak`, {
         payload: text,
         voice: config.agent.voiceProvider === 'telnyx' ? config.agent.voiceId || 'female' : 'female',
@@ -554,6 +601,8 @@ async function onAnswered(session: SessionRow): Promise<void> {
   if (state.answeredAtMs || session.answeredAt) return;
   state.waitingForHello = config.agent.waitForHello;
   state.answeredAtMs = Date.now();
+  const answeredMute = agentMuteState(session.id);
+  if (answeredMute && session.customerCallControlId) answeredMute.controlId = session.customerCallControlId;
   runtime.set(session.id, state);
   await updateSession(session.id, { status: 'connected', answeredAt: new Date() });
   if (session.customerCallControlId) {
@@ -630,6 +679,7 @@ function helloWaitMs(config: OutboundCampaignConfig): number {
 }
 
 function armHelloTimers(sessionId: string, state: LiveRuntime, config: OutboundCampaignConfig, delayMs = helloWaitMs(config)): void {
+  if (isAgentMuted(sessionId)) { agentMuteState(sessionId)!.deferredOpener = true; return; }
   if (state.helloTimer) clearTimeout(state.helloTimer);
   state.helloTimer = setTimeout(() => { void hangupWithoutGreeting(sessionId).catch(() => undefined); }, delayMs);
   if (!state.helloFallbackTimer && !state.inboundVoiceAtMs) {
@@ -658,6 +708,7 @@ function clearHelloTimers(state: LiveRuntime | undefined): void {
 }
 
 function noteHelloSpeechActivity(sessionId: string, state: LiveRuntime, delayMs = HELLO_POST_SPEECH_MS): void {
+  if (isAgentMuted(sessionId)) return;
   if (!state.waitingForHello || state.openingStarted || state.amd.voicemailLeft) return;
   if (state.amd.machineReported && !state.amd.humanLocked) return;
   if (state.helloFallbackTimer) {
@@ -696,6 +747,7 @@ function isEarlyOpenerGreetingEcho(state: LiveRuntime, text: string): boolean {
 }
 
 async function promptHelloIfSilent(sessionId: string): Promise<void> {
+  if (isAgentMuted(sessionId)) return;
   const state = runtime.get(sessionId);
   if (!state?.waitingForHello || state.openingStarted || state.amd.voicemailLeft || state.helloPromptSpoken) return;
   if (state.inboundVoiceAtMs || state.pendingFinal || state.speaking) return;
@@ -705,11 +757,11 @@ async function promptHelloIfSilent(sessionId: string): Promise<void> {
   const campaign = await getCampaign(session.campaignId);
   if (!campaign) return;
   state.helloPromptSpoken = true;
-  await speakOnCall(session, 'Hello?', campaignConfig(campaign));
-  await appendTranscript(sessionId, 'Agent', 'Hello?');
+  if (await speakOnCall(session, 'Hello?', campaignConfig(campaign))) await appendTranscript(sessionId, 'Agent', 'Hello?');
 }
 
 async function hangupWithoutGreeting(sessionId: string): Promise<void> {
+  if (isAgentMuted(sessionId)) return;
   const live = runtime.get(sessionId);
   if (live?.waitingForHello && !live.openingStarted && live.inboundVoiceAtMs
     && Date.now() - live.inboundVoiceAtMs < HELLO_VOICE_GRACE_MS
@@ -726,7 +778,12 @@ async function hangupWithoutGreeting(sessionId: string): Promise<void> {
   if (state.turnTimer) clearTimeout(state.turnTimer);
   const session = await getSession(sessionId);
   if (!session || session.status === 'ended' || session.voicemailLeft) return;
+  if (isAgentMuted(sessionId)) { state.waitingForHello = true; agentMuteState(sessionId)!.deferredOpener = true; return; }
   await updateSession(sessionId, { stage: 'ended', outcome: 'no_decision' });
+  if (isAgentMuted(sessionId)) {
+    await updateSession(sessionId, { stage: session.stage, outcome: session.outcome });
+    state.waitingForHello = true; agentMuteState(sessionId)!.deferredOpener = true; return;
+  }
   if (session.customerCallControlId) await telnyx('POST', `/calls/${encodeURIComponent(session.customerCallControlId)}/actions/hangup`, {});
 }
 
@@ -739,6 +796,12 @@ async function beginConversation(sessionId: string, hello: string, options?: { e
   const config = campaignConfig(campaign);
   const state = runtime.get(sessionId);
   if (!state || state.openingStarted || state.amd.voicemailLeft || (state.amd.machineReported && !state.amd.humanLocked)) return;
+  if (isAgentMuted(sessionId)) {
+    agentMuteState(sessionId)!.deferredOpener = true;
+    if (hello !== '(answered)' && hello !== '(speech)') await recordMutedTranscript(session, hello);
+    return;
+  }
+  const openerEpoch = agentMuteEpoch(sessionId);
   state.openingStarted = true;
   state.openerTriggeredByEarlySpeech = Boolean(options?.earlySpeech);
   state.openerStartedAtMs = Date.now();
@@ -752,7 +815,7 @@ async function beginConversation(sessionId: string, hello: string, options?: { e
   }
   // Do not lock AMD as human on the initial greeting: a voicemail greeting also starts with speech.
   // Human lock happens when Telnyx AMD reports human or when the caller replies after the opener.
-  if (looksLikeIvrOrAi(hello)) {
+  if (looksLikeIvrOrAi(hello) && !muteInterrupted(sessionId, openerEpoch)) {
     await endCallForLimit(sessionId, 'ivr', 'Sorry to bother you. I will try another time. Goodbye.');
     return;
   }
@@ -766,27 +829,42 @@ async function beginConversation(sessionId: string, hello: string, options?: { e
   const opening = session.conferenceName?.startsWith('occ-in-')
     ? inboundGreeting({ matched: Boolean(session.leadId), businessName: lead.businessName, websiteProblem: lead.websiteProblem })
     : built.opening;
-  await speakOnCall(fresh, opening, config);
-  await appendTranscript(sessionId, 'Agent', opening);
+  const spoke = !muteInterrupted(sessionId, openerEpoch) && await speakOnCall(fresh, opening, config);
+  if (spoke) await appendTranscript(sessionId, 'Agent', opening);
+  else if (muteInterrupted(sessionId, openerEpoch) && runtime.get(sessionId) === state) {
+    // Suppress the discarded opener and deliver the introduction after unmuting.
+    state.openingStarted = false;
+    const mute = agentMuteState(sessionId);
+    if (mute) mute.deferredOpener = true;
+    if (!isAgentMuted(sessionId)) resumeDeferredOpener(sessionId);
+  }
 }
 
 async function endCallForLimit(sessionId: string, outcome: string, reply: string): Promise<void> {
+  // The hard maximum call duration still limits cost; only its spoken goodbye is suppressed.
+  if (isAgentMuted(sessionId) && outcome !== 'max_duration') return;
   const session = await getSession(sessionId);
   if (!session || session.status === 'ended') return;
   const campaign = await getCampaign(session.campaignId);
   if (!campaign) return;
   const config = campaignConfig(campaign);
-  await speakOnCall(session, reply, config);
-  await appendTranscript(sessionId, 'Agent', reply);
+  if (await speakOnCall(session, reply, config)) await appendTranscript(sessionId, 'Agent', reply);
   await updateSession(sessionId, { stage: 'ended', outcome });
   if (session.customerCallControlId) {
     setTimeout(() => {
-      void telnyx('POST', `/calls/${encodeURIComponent(session.customerCallControlId!)}/actions/hangup`, {}).catch(() => undefined);
+      const end = outcome === 'max_duration' ? telnyxRequest : telnyx;
+      void end('POST', `/calls/${encodeURIComponent(session.customerCallControlId!)}/actions/hangup`, {}).catch(() => undefined);
     }, 2500);
   }
 }
 
 async function handleVoicemail(sessionId: string): Promise<void> {
+  const muted = agentMuteState(sessionId);
+  if (muted?.muted) {
+    const live = runtime.get(sessionId);
+    if (live && !live.amd.humanLocked && shouldLeaveVoicemail(live.amd)) muted.deferredVoicemail = true;
+    return;
+  }
   const session = await getSession(sessionId);
   if (!session || session.voicemailLeft) return;
   const state = runtime.get(sessionId);
@@ -807,11 +885,12 @@ async function handleVoicemail(sessionId: string): Promise<void> {
     clearHelloTimers(state);
     if (state.turnTimer) clearTimeout(state.turnTimer);
   }
-  await speakOnCall(session, message, config);
-  await appendTranscript(sessionId, 'Agent', message);
+  if (await speakOnCall(session, message, config)) await appendTranscript(sessionId, 'Agent', message);
   if (session.customerCallControlId) {
     setTimeout(() => {
-      void telnyx('POST', `/calls/${encodeURIComponent(session.customerCallControlId!)}/actions/hangup`, {}).catch(() => undefined);
+      const hangup = () => { telnyx('POST', `/calls/${encodeURIComponent(session.customerCallControlId!)}/actions/hangup`, {}).catch(() => undefined); };
+      if (isAgentMuted(sessionId)) agentMuteState(sessionId)!.deferredHangups.push(hangup);
+      else hangup();
     }, 12_000);
   }
   if (!session.testCall) await patchLead(lead.id, { callStatus: 'voicemail', outcome: 'voicemail' });
@@ -836,6 +915,10 @@ async function onTranscript(session: SessionRow, text: string, isFinal: boolean,
   if (!campaign || runtime.get(session.id) !== state) return;
   const config = campaignConfig(campaign);
   if (source === 'telnyx' && state.streamDriven && streamSttActive(session.customerCallControlId)) return;
+  if (isAgentMuted(session.id)) {
+    if (isFinal) await recordMutedTranscript(session, text);
+    return;
+  }
   // If the opener already fired on early speech/energy, ignore the trailing transcript echo
   // of that same greeting (e.g. "Hello?") so it does not barge in or start a second turn.
   if (!state.waitingForHello && state.openingStarted && state.openerTriggeredByEarlySpeech) {
@@ -902,6 +985,7 @@ async function onTranscript(session: SessionRow, text: string, isFinal: boolean,
       state.brainPrefetch = { version, text: utterance, promise: prefetchBrainReply(session.id, utterance).catch(() => ({ reply: null, provider: 'none', latencyMs: 0, reason: 'error' })) };
     }
   }
+  const turnMuteEpoch = agentMuteEpoch(session.id);
   state.turnTimer = setTimeout(() => {
     void (async () => {
       if (runtime.get(session.id) !== state || state.turnVersion !== version || state.amd.voicemailLeft) return;
@@ -910,6 +994,10 @@ async function onTranscript(session: SessionRow, text: string, isFinal: boolean,
       if (!utterance) return;
       const fresh = await getSession(session.id);
       if (!fresh || fresh.status === 'ended' || fresh.stage === 'ended' || fresh.voicemailLeft || state.turnVersion !== version) return;
+      if (muteInterrupted(session.id, turnMuteEpoch)) {
+        await recordMutedTranscript(fresh, utterance);
+        return;
+      }
       if (state.waitingForHello) {
         // beginConversation owns the one-shot opener and records the real greeting.
         await beginConversation(session.id, utterance);
@@ -953,6 +1041,7 @@ function scriptedTurnIsLocked(turn: { hangup: boolean; stage: string }, utteranc
 }
 
 async function brainReplyFor(fresh: SessionRow, lead: LeadRow, text: string, config: OutboundCampaignConfig, scriptedReply: string): Promise<BrainResult> {
+  if (isAgentMuted(fresh.id)) return { reply: null, provider: 'none', latencyMs: 0, reason: 'agent_muted' };
   const parsed = leadAsParsed(lead);
   return generateBrainReply({
     transcript: fresh.transcript,
@@ -966,12 +1055,14 @@ async function brainReplyFor(fresh: SessionRow, lead: LeadRow, text: string, con
 }
 
 async function prefetchBrainReply(sessionId: string, utterance: string): Promise<BrainResult> {
+  if (isAgentMuted(sessionId)) return { reply: null, provider: 'none', latencyMs: 0, reason: 'agent_muted' };
   const session = await getSession(sessionId);
   if (!session) return { reply: null, provider: 'none', latencyMs: 0, reason: 'no_session' };
   const campaign = await getCampaign(session.campaignId);
   if (!campaign) return { reply: null, provider: 'none', latencyMs: 0, reason: 'no_campaign' };
   const config = campaignConfig(campaign);
   const lead = inboundLead(session, session.leadId ? await getLead(session.leadId) : null);
+  if (isAgentMuted(sessionId)) return { reply: null, provider: 'none', latencyMs: 0, reason: 'agent_muted' };
   const withUtterance = { ...session, transcript: `${session.transcript}\nThem: ${utterance}`.trim() };
   const scripted = scriptedTurnFor(withUtterance, lead, utterance, config);
   if (scriptedTurnIsLocked(scripted, utterance, config)) return { reply: null, provider: 'none', latencyMs: 0, reason: 'scripted_locked' };
@@ -979,9 +1070,11 @@ async function prefetchBrainReply(sessionId: string, utterance: string): Promise
 }
 
 async function processTranscriptTurn(session: SessionRow, text: string, config: OutboundCampaignConfig, version: number): Promise<void> {
+  const muteEpoch = agentMuteEpoch(session.id);
   const state = runtime.get(session.id);
   const lead = inboundLead(session, session.leadId ? await getLead(session.leadId) : null);
   if (!state || state.turnVersion !== version) return;
+  if (muteInterrupted(session.id, muteEpoch)) { await recordMutedTranscript(session, text); return; }
   if (!state.amd.humanLocked && (state.amd.machineReported || isMachineGreeting(text))) {
     if (state.speaking) await stopSpeaking(session);
     return;
@@ -991,6 +1084,7 @@ async function processTranscriptTurn(session: SessionRow, text: string, config: 
   await appendTranscript(session.id, 'Them', text);
   const fresh = await getSession(session.id);
   if (!fresh || fresh.status === 'ended' || fresh.stage === 'ended' || state.turnVersion !== version) return;
+  if (muteInterrupted(session.id, muteEpoch)) { await preserveMutedDnc(fresh, text); return; }
   const turn = scriptedTurnFor(fresh, lead, text, config);
   if (state.turnVersion !== version || runtime.get(session.id) !== state) return;
   let reply = turn.reply;
@@ -1011,8 +1105,10 @@ async function processTranscriptTurn(session: SessionRow, text: string, config: 
     }
     if (brain.reason) console.info(`[campaign] Daniel brain fallback (${brain.reason}) after ${brain.latencyMs} ms`);
   }
-  await speakOnCall(fresh, reply, config);
+  if (muteInterrupted(session.id, muteEpoch)) { await preserveMutedDnc(fresh, text); return; }
+  const spoke = await speakOnCall(fresh, reply, config);
   if (state.turnVersion !== version || runtime.get(session.id) !== state) return;
+  if (!spoke) { await preserveMutedDnc(fresh, text); return; }
   await appendTranscript(session.id, 'Agent', reply);
   await updateSession(session.id, { stage: turn.stage, outcome: turn.outcome ?? fresh.outcome });
   if (turn.websiteContact?.name) {
@@ -1036,7 +1132,9 @@ async function processTranscriptTurn(session: SessionRow, text: string, config: 
   }
   if (turn.hangup && session.customerCallControlId) {
     setTimeout(() => {
-      void telnyx('POST', `/calls/${encodeURIComponent(session.customerCallControlId!)}/actions/hangup`, {}).catch(() => undefined);
+      const hangup = () => { telnyx('POST', `/calls/${encodeURIComponent(session.customerCallControlId!)}/actions/hangup`, {}).catch(() => undefined); };
+      if (isAgentMuted(session.id)) agentMuteState(session.id)!.deferredHangups.push(hangup);
+      else hangup();
     }, 2500);
   }
 }
@@ -1065,6 +1163,7 @@ async function onHangup(session: SessionRow, recordingUrl?: string | null, hangu
   if (state?.turnTimer) clearTimeout(state.turnTimer);
   clearHelloTimers(state);
   runtime.delete(session.id);
+  forgetAgentMute(session.id);
   closeCampaignStream(session.customerCallControlId);
   if (session.leadId && !session.testCall) {
     const lead = await getLead(session.leadId);
@@ -1396,4 +1495,148 @@ export function startOutboundCampaignRunner(everyMs = 5_000): () => void {
   }, everyMs);
   timer.unref?.();
   return () => clearInterval(timer);
+}
+
+async function preserveMutedDnc(session: SessionRow, text: string): Promise<void> {
+  if (!detectDncPhrase(text)) return;
+  const lead = inboundLead(session, session.leadId ? await getLead(session.leadId) : null);
+  if (!lead.phoneE164) return;
+  await addDnc(lead.phoneE164, text, 'spoken_opt_out', session.campaignId);
+  if (!session.testCall) await patchLead(lead.id, { callStatus: 'dnc', outcome: 'dnc' });
+  await appendEvent(session.campaignId, 'dnc', `${lead.businessName} asked not to be called. Number added to the internal DNC list.`, {
+    callId: session.id, leadId: lead.id,
+  });
+}
+
+async function recordMutedTranscript(session: SessionRow, text: string): Promise<void> {
+  const mute = agentMuteState(session.id);
+  if (!mute) { await appendTranscript(session.id, 'Them', text); return; }
+  const write = mute.writes.catch(() => undefined).then(async () => {
+    await appendTranscript(session.id, 'Them', text);
+    await preserveMutedDnc(session, text);
+  });
+  mute.writes = write;
+  await write;
+}
+
+function resumeDeferredOpener(sessionId: string): void {
+  const mute = agentMuteState(sessionId);
+  const state = runtime.get(sessionId);
+  if (!mute || mute.muted || !state || !mute.deferredOpener) return;
+  mute.deferredOpener = false;
+  if (!state.answeredAtMs || state.openingStarted || state.amd.voicemailLeft) return;
+  state.helloOpenerTimer = setTimeout(() => {
+    state.helloOpenerTimer = null;
+    if (runtime.get(sessionId) !== state) return;
+    if (isAgentMuted(sessionId)) { mute.deferredOpener = true; return; }
+    void beginConversation(sessionId, '(speech)', { earlySpeech: true })
+      .catch((error) => console.error('[campaign] opener after unmute failed:', error));
+  }, HELLO_POST_SPEECH_MS);
+}
+
+export class AgentMuteError extends Error {
+  readonly status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
+type AgentMuteResult = { ok: true; callId: string; muted: boolean; audioStopConfirmed: boolean };
+const muteCommands = new Map<string, Promise<unknown>>();
+
+export async function setCallAgentMuted(campaignId: string, sessionId: string, muted: boolean): Promise<AgentMuteResult> {
+  const previous = muteCommands.get(sessionId) ?? Promise.resolve();
+  const next = previous.catch(() => undefined).then(() => changeCallAgentMute(campaignId, sessionId, muted));
+  muteCommands.set(sessionId, next);
+  try { return await next; }
+  finally { if (muteCommands.get(sessionId) === next) muteCommands.delete(sessionId); }
+}
+
+async function changeCallAgentMute(campaignId: string, sessionId: string, muted: boolean): Promise<AgentMuteResult> {
+  const session = await getSession(sessionId);
+  if (!session || session.campaignId !== campaignId) throw new AgentMuteError('Call not found.', 404);
+  if (['ended', 'failed'].includes(session.status)) throw new AgentMuteError('That call is not live.', 409);
+  if (isAgentMuted(sessionId) === muted) return { ok: true, callId: sessionId, muted, audioStopConfirmed: true };
+
+  const mute = ensureAgentMuteState(sessionId, session.customerCallControlId);
+  mute.muted = muted;
+  mute.epoch += 1;
+  if (muted) mute.stageBeforeMute = session.stage;
+  const state = runtime.get(sessionId);
+  let audioStopConfirmed = true;
+
+  if (muted) {
+    // Invalidate queued and in-flight speech before any network or database wait.
+    const wasSpeaking = Boolean(state?.speaking || state?.playbackToken);
+    let pending: string | undefined;
+    if (state) {
+      state.speaking = false;
+      state.playbackToken = undefined;
+      state.playbackEndedAtMs = undefined;
+      state.brainPrefetch = undefined;
+      if (state.waitingForHello && !state.openingStarted) mute.deferredOpener = true;
+      clearHelloTimers(state);
+      pending = state.pendingFinal?.trim();
+      if (pending) {
+        state.pendingFinal = undefined;
+        if (state.turnTimer) clearTimeout(state.turnTimer);
+        state.turnTimer = undefined;
+      }
+    }
+    stopStreamPlayback(session.customerCallControlId);
+    const recording = pending ? recordMutedTranscript(session, pending) : Promise.resolve();
+    void recording.catch(() => undefined);
+
+    if (session.customerCallControlId && (session.answeredAt || state?.answeredAtMs || wasSpeaking)) {
+      try {
+        await telnyxRequest('POST', `/calls/${encodeURIComponent(session.customerCallControlId)}/actions/playback_stop`, { stop: 'all' });
+      } catch {
+        try {
+          await telnyxRequest('POST', `/calls/${encodeURIComponent(session.customerCallControlId)}/actions/speak`, {
+            payload: ' ', voice: 'female', stop: 'current',
+          });
+        } catch {
+          audioStopConfirmed = false;
+        }
+      }
+    }
+    // Record the control event even if saving a pending transcript fails.
+    await appendEvent(campaignId, 'agent_muted', `Operator muted ${session.spokenName || 'Daniel'}.`,
+      { callId: sessionId, leadId: session.leadId, detail: { muted, audioStopConfirmed } });
+    await recording;
+  } else {
+    await mute.writes.catch(() => undefined);
+    if (state) {
+      state.brainPrefetch = undefined;
+      state.playbackEndedAtMs = undefined;
+    }
+    try {
+      await appendEvent(campaignId, 'agent_unmuted', `Operator unmuted ${session.spokenName || 'Daniel'}.`,
+        { callId: sessionId, leadId: session.leadId, detail: { muted } });
+    } finally {
+      const current = await getSession(sessionId);
+      if (current && !['ended', 'failed'].includes(current.status) && !mute.muted) {
+        const hangups = mute.deferredHangups.splice(0);
+        for (const hangup of hangups) hangup();
+        if (!hangups.length) {
+          if (mute.deferredVoicemail) {
+            mute.deferredVoicemail = false;
+            mute.deferredOpener = false;
+            void handleVoicemail(sessionId).catch((error) => console.error('[campaign] voicemail after unmute failed:', error));
+          } else {
+            resumeDeferredOpener(sessionId);
+          }
+        }
+      }
+    }
+  }
+
+  const current = await getSession(sessionId);
+  if (!current || ['ended', 'failed'].includes(current.status)) forgetAgentMute(sessionId);
+  return { ok: true, callId: sessionId, muted, audioStopConfirmed };
+}
+
+export function isCallAgentMuted(sessionId: string): boolean {
+  return isAgentMuted(sessionId);
 }
