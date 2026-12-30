@@ -95,8 +95,10 @@ export const CARTESIA_VOICE_PRESETS = [
   { key: 'corey', name: 'Corey', tagline: 'Supportive Buddy', voiceId: '630ed21c-2c5c-41cf-9d82-10a7fd668370', recommended: true },
 ] as const;
 
+export const CARTESIA_DEFAULT_EMOTION = 'happy';
+
 export const CARTESIA_EMOTIONS = [
-  'neutral', 'calm', 'content', 'happy', 'confident', 'curious', 'sympathetic', 'grateful',
+  'neutral', 'calm', 'content', 'happy', 'enthusiastic', 'confident', 'curious', 'sympathetic', 'grateful',
 ] as const;
 
 export const DEFAULT_OFFER_TEXT =
@@ -365,7 +367,7 @@ export function defaultCampaignConfig(env: NodeJS.ProcessEnv = process.env): Out
       voiceName: CARTESIA_DANIEL_VOICE_NAME,
       modelId: env.OUTBOUND_CAMPAIGN_TTS_MODEL?.trim() || CARTESIA_SONIC_MODEL,
       speakingRate: 0.9,
-      emotion: 'calm',
+      emotion: CARTESIA_DEFAULT_EMOTION,
       volume: 1,
       pauseMs: 600,
       interruptionHandling: 'barge_in',
@@ -1124,6 +1126,14 @@ export function nextConversationTurn(input: {
   if (isFarewellUtterance(utterance) && agentTurnCount(input.transcript) >= 2) {
     return wrap(input.stage === 'booking' ? 'appointment_set' : 'no_decision', 'Thanks so much, have a great day. Goodbye.');
   }
+  if (/\b(new (?:web)?site|website going up|rebuilding|redesigning|redesign|building a (?:new )?(?:web)?site|working on a (?:new )?(?:web)?site|having (?:a|our) (?:new )?(?:web)?site (?:built|made|done))\b/i.test(utterance) && !/when is the new site going live/i.test(input.transcript)) {
+    return {
+      reply: "Oh nice! When is the new site going live?",
+      stage: 'decision_maker',
+      hangup: false,
+      outcome: null,
+    };
+  }
   if (asksIfHumanOrAi(utterance)) {
     return {
       reply: continueAfterAiAnswer({ transcript: input.transcript, stage: input.stage, lead: input.lead, config: input.config, at }),
@@ -1526,7 +1536,7 @@ export function mergeConfig(base: OutboundCampaignConfig, patch: Partial<{
       silenceEndpointMs: clampInt(patch.agent?.silenceEndpointMs ?? base.agent.silenceEndpointMs, 200, 3000),
       bargeInSensitivity: clampFloat(patch.agent?.bargeInSensitivity ?? base.agent.bargeInSensitivity, 0.1, 1),
       waitForHello: patch.agent?.waitForHello ?? base.agent.waitForHello,
-      emotion: (patch.agent?.emotion ?? base.agent.emotion) || 'calm',
+      emotion: (patch.agent?.emotion ?? base.agent.emotion) || CARTESIA_DEFAULT_EMOTION,
       sellerName: spokenSellerName({ sellerName: patch.agent?.sellerName ?? base.agent.sellerName }),
       fromNumber: String(patch.agent?.fromNumber ?? base.agent.fromNumber ?? active.fromNumber ?? '').trim(),
       callbackNumber: spokenCallbackNumber(
