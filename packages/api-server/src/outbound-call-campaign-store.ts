@@ -9,10 +9,12 @@ import {
   outboundCallSessions,
 } from '@workspace/db';
 import {
+  classifySessionVoicemail,
   conversionRates,
   defaultCampaignConfig,
   flagLeadForState,
   mergeConfig,
+  minutesTodayChicago,
   type FunnelCounts,
   type OutboundCampaignConfig,
   type ParsedLeadRow,
@@ -222,16 +224,31 @@ export async function listDnc(): Promise<Array<typeof outboundCallDnc.$inferSele
 export async function campaignFunnel(campaignId: string): Promise<FunnelCounts & { rates: Record<string, number | null> }> {
   const leads = await listLeads(campaignId);
   const sessions = await listSessions(campaignId);
-  const dialed = sessions.filter((row) => !row.testCall).length;
-  const answered = sessions.filter((row) => !row.testCall && row.answeredAt).length;
-  const reachedDecisionMaker = sessions.filter((row) => !row.testCall && ['decision_maker', 'interested', 'booking'].includes(row.stage)).length
+  const nonTest = sessions.filter((row) => !row.testCall);
+  const dialed = nonTest.length;
+  let voicemailLeft = 0;
+  let voicemailNoMessage = 0;
+  let answered = 0;
+  for (const row of nonTest) {
+    const vm = classifySessionVoicemail(row);
+    if (vm === 'voicemail_left') voicemailLeft += 1;
+    else if (vm === 'voicemail_no_message') voicemailNoMessage += 1;
+    else if (row.answeredAt) answered += 1;
+  }
+  const voicemail = voicemailLeft + voicemailNoMessage;
+  const minutesToday = minutesTodayChicago(sessions);
+  const reachedDecisionMaker = nonTest.filter((row) => ['decision_maker', 'interested', 'booking'].includes(row.stage)).length
     + leads.filter((lead) => lead.outcome === 'reached_decision_maker').length;
-  const interested = leads.filter((lead) => ['interested', 'quote_sent', 'closed'].includes(lead.outcome ?? '')).length;
+  const interested = leads.filter((lead) => ['interested', 'appointment_set', 'quote_sent', 'closed'].includes(lead.outcome ?? '')).length;
   const quoteSent = leads.filter((lead) => ['quote_sent', 'closed'].includes(lead.outcome ?? '')).length;
   const closed = leads.filter((lead) => lead.outcome === 'closed').length;
-  const funnel = {
+  const funnel: FunnelCounts = {
     dialed,
     answered,
+    voicemail,
+    voicemailLeft,
+    voicemailNoMessage,
+    minutesToday,
     reachedDecisionMaker: Math.min(reachedDecisionMaker, answered || reachedDecisionMaker),
     interested,
     quoteSent,
@@ -260,8 +277,13 @@ export async function nextDialableLeads(campaignId: string, limit: number): Prom
   const rows = await db.select().from(outboundCallLeads)
     .where(and(eq(outboundCallLeads.campaignId, campaignId)))
     .orderBy(outboundCallLeads.createdAt)
-    .limit(300);
-  return rows.filter((row) => ['pending', 'retry'].includes(row.callStatus)).slice(0, limit);
+    .limit(2000);
+  // Pending leads first, then retries. Retries that must wait for another local day/hour
+  // are skipped by decideDial; if they came first they could fill the whole window and
+  // stall the campaign (Dec 30: 20 retry leads blocked 131 pending ones).
+  const pending = rows.filter((row) => row.callStatus === 'pending');
+  const retry = rows.filter((row) => row.callStatus === 'retry');
+  return [...pending, ...retry].slice(0, Math.max(limit, 100));
 }
 
 export async function activeCallCount(campaignId: string): Promise<number> {

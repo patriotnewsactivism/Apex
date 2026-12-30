@@ -2569,7 +2569,7 @@ export const api = {
       live: Array<Record<string, any>>;
       recent: Array<Record<string, any>>;
       events: Array<{ id: string; kind: string; message: string; createdAt: string }>;
-      funnel: { dialed: number; answered: number; reachedDecisionMaker: number; interested: number; quoteSent: number; closed: number; rates: Record<string, number | null> };
+      funnel: { dialed: number; answered: number; voicemail: number; voicemailLeft: number; voicemailNoMessage: number; minutesToday: number; reachedDecisionMaker: number; interested: number; quoteSent: number; closed: number; rates: Record<string, number | null> };
       agents: Array<{ agentId: string; spokenName: string; dialed: number; answered: number; testCalls: number }>;
     }>(`/outbound-campaigns/${encodeURIComponent(id)}`),
     patch: (id: string, body: unknown) => apiFetch(`/outbound-campaigns/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(body) }),

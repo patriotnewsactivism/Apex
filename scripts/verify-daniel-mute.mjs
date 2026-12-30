@@ -327,6 +327,31 @@ process.exit(0);
     .replaceAll("'../outbound-call-campaign-dialer.js'","'./dialer.ts'")
     .replaceAll("'express'","'./fake-express.ts'"));
   write('routes.mjs',"export * from './routes.ts';");
+  // Copy additional core/campaign modules introduced on main, retaining the mocked dependencies.
+  const fs=await import('node:fs');
+  mocks["test-core.ts"]+="\nexport * from './outbound-call-campaign-helpers.ts';\n";
+  write('test-core.ts',mocks["test-core.ts"]);
+  let changed=true;
+  while(changed){
+    changed=false;
+    for(const name of fs.readdirSync(dir)){
+      if(!(name.endsWith('.ts')||name.endsWith('.mjs')))continue;
+      const file=join(dir,name);
+      const before=fs.readFileSync(file,'utf8');
+      let after=before.replace(/(['"])\.\/([A-Za-z0-9_-]+)\.js\1/g,(all,q,base)=>{
+        if(fs.existsSync(join(dir,base+'.ts'))||fs.existsSync(join(dir,base+'.mjs'))||base+'.ts'===name)return q+'./'+base+'.ts'+q;
+        for(const folder of ['packages/core/src/','packages/api-server/src/']){
+          if(fs.existsSync(join(root,folder,base+'.ts'))){
+            write(base+'.ts',read(folder+base+'.ts'));
+            return q+'./'+base+'.ts'+q;
+          }
+        }
+        return all;
+      });
+      if(name!=='test-core.ts' && name!=='mock-store.ts')after=after.replaceAll("'@workspace/core'","'./test-core.ts'");
+      if(after!==before){fs.writeFileSync(file,after,{mode:0o600});changed=true;}
+    }
+  }
   // Never inherit real provider keys, mail, DB, or proxy configuration.
   const result=spawnSync(process.execPath,['--experimental-strip-types','--no-warnings',join(dir,'webhook-test.mjs')],{cwd:dir,stdio:'inherit',env:{PATH:process.env.PATH||''},timeout:30000});
   if(result.status!==0)process.exitCode=result.status??1;
