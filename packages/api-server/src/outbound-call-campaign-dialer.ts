@@ -122,6 +122,13 @@ const TELNYX = 'https://api.telnyx.com/v2';
 const CARTESIA = 'https://api.cartesia.ai';
 const CARTESIA_VERSION = '2026-08-14';
 
+/** Use Cartesia Sonic-3 'happy' emotion for Daniel's warm/smiling delivery when config is unset or flat ('calm'/'neutral'), without altering speed/pitch/tempo. */
+export function resolveDanielEmotion(emotion: string | null | undefined): string {
+  const e = (emotion ?? '').trim().toLowerCase();
+  if (!e || e === 'calm' || e === 'neutral') return 'happy';
+  return e;
+}
+
 type LiveRuntime = {
   speaking: boolean;
   waitingForHello: boolean;
@@ -384,7 +391,7 @@ async function speakOnCallUnchecked(session: SessionRow, text: string, config: O
         modelId: config.agent.modelId || CARTESIA_SONIC_MODEL,
         speed: config.agent.speakingRate || config.cadence.speakingRate,
         volume: config.agent.volume,
-        emotion: config.agent.emotion,
+        emotion: resolveDanielEmotion(config.agent.emotion),
         cartesiaVersion: CARTESIA_VERSION,
         isCancelled: () => isAgentMuted(session.id) || runtime.get(session.id)?.playbackToken !== playbackToken,
         onFirstAudio: () => {
@@ -417,7 +424,7 @@ async function speakOnCallUnchecked(session: SessionRow, text: string, config: O
         voiceId: config.agent.voiceId || CARTESIA_DANIEL_VOICE_ID,
         text,
         speed: config.agent.speakingRate || config.cadence.speakingRate,
-        emotion: config.agent.emotion,
+        emotion: resolveDanielEmotion(config.agent.emotion),
         volume: config.agent.volume,
         modelId: config.agent.modelId,
       });
@@ -742,10 +749,25 @@ const HELLO_MIN_WAIT_MS = 9000;
 const HELLO_PROMPT_AT_MS = 3000;
 const HELLO_VOICE_GRACE_MS = 3000;
 const HELLO_MAX_EXTENSIONS = 3;
-const HELLO_POST_SPEECH_MS = 500;
-const HELLO_STREAM_FINAL_DELAY_MS = 200;
-const HELLO_FALLBACK_OPENER_MS = 1500;
-const HELLO_MAX_SPEECH_BURST_MS = 2500;
+const HELLO_POST_SPEECH_MS = 550;
+const HELLO_STREAM_FINAL_DELAY_MS = 250;
+const HELLO_FALLBACK_OPENER_MS = 1800;
+const HELLO_MAX_HUMAN_BURST_MS = 2200;
+
+/**
+ * Compute how long to wait after greeting speech activity before firing the fast human opener.
+ * Returns null when continuous speech has lasted longer than a normal human greeting (> 2.2 s)
+ * so Daniel NEVER talks over a continuing voicemail or IVR greeting.
+ */
+export function computeHelloOpenerWaitMs(
+  nowMs: number,
+  firstSpeechAtMs: number,
+  delayMs = HELLO_POST_SPEECH_MS,
+): number | null {
+  const elapsed = Math.max(0, nowMs - firstSpeechAtMs);
+  if (elapsed > HELLO_MAX_HUMAN_BURST_MS) return null;
+  return delayMs;
+}
 const HELLO_ENERGY_MIN_FRAMES = 2;
 const EARLY_OPENER_ECHO_WINDOW_MS = 2000;
 
@@ -961,9 +983,15 @@ function noteHelloSpeechActivity(sessionId: string, state: LiveRuntime, delayMs 
   const now = Date.now();
   state.inboundVoiceAtMs = now;
   if (!state.helloFirstSpeechAtMs) state.helloFirstSpeechAtMs = now;
-  const maxRemaining = Math.max(0, HELLO_MAX_SPEECH_BURST_MS - (now - state.helloFirstSpeechAtMs));
-  const waitMs = Math.min(delayMs, maxRemaining);
-  if (state.helloOpenerTimer) clearTimeout(state.helloOpenerTimer);
+  if (state.helloOpenerTimer) {
+    clearTimeout(state.helloOpenerTimer);
+    state.helloOpenerTimer = null;
+  }
+  const waitMs = computeHelloOpenerWaitMs(now, state.helloFirstSpeechAtMs, delayMs);
+  if (waitMs === null) {
+    // Continuous speech > 2.2 s looks like a voicemail/IVR greeting — do NOT talk over it.
+    return;
+  }
   state.helloOpenerTimer = setTimeout(() => {
     state.helloOpenerTimer = null;
     void (async () => {
@@ -1085,6 +1113,7 @@ async function beginConversation(sessionId: string, hello: string, options?: { e
   }
   const fresh = await getSession(sessionId);
   if (!fresh || fresh.status === 'ended' || fresh.voicemailLeft || runtime.get(sessionId) !== state) return;
+  if (state.amd.machineReported && !state.amd.humanLocked) return;
   const parsed = leadAsParsed(lead);
   const built = buildCallScript(parsed, config, new Date(), hello);
   const opening = session.conferenceName?.startsWith('occ-in-')

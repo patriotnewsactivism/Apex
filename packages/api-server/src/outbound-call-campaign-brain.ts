@@ -128,6 +128,15 @@ export function isBareAcknowledgment(reply: string): boolean {
   return words.length <= 4;
 }
 
+/** Keep at most one question per spoken turn so Daniel never stacks two questions. */
+export function enforceSingleQuestion(text: string): string {
+  const firstQ = text.indexOf('?');
+  if (firstQ === -1) return text;
+  const secondQ = text.indexOf('?', firstQ + 1);
+  if (secondQ === -1) return text;
+  return text.slice(0, firstQ + 1).trim();
+}
+
 export function cleanSpokenReply(raw: string, maxSentences = 1): string {
   let text = raw.trim();
   text = text.replace(/^\s*(daniel|agent)\s*:\s*/i, '');
@@ -138,7 +147,7 @@ export function cleanSpokenReply(raw: string, maxSentences = 1): string {
   text = text.replace(/\s+/g, ' ').trim();
   const sentences = text.match(/[^.!?]+[.!?]+|[^.!?]+$/g) ?? [text];
   if (sentences.length > maxSentences) text = sentences.slice(0, maxSentences).join('').trim();
-  return text;
+  return enforceSingleQuestion(text);
 }
 
 export function buildBrainMessages(input: BrainInput): Array<{ role: 'system' | 'user' | 'assistant'; content: string }> {
@@ -187,8 +196,10 @@ export function buildBrainMessages(input: BrainInput): Array<{ role: 'system' | 
 Goals, in order: (1) reach the person who decides on the website, (2) once they confirm they handle it, be informative before asking for anything: say Don has worked with many businesses across the country on their websites and online presence, and that he specializes in high-end websites and web apps that grab customers' attention; mention the specific website problem found for this lead, (3) ask if they'd be interested in having the website fixed up for 2027 so their customers find them in the one place they spend the most time, on the internet and on their phone, then wait and listen to their answer, (4) only after they show interest, get their email or a best time for a callback from Don, (5) end politely.
 
 Rules:
-- Reply in one or two short sentences, under 30 words total (the pitch turn may use up to three sentences and 45 words), natural spoken English. No lists, no stage directions, no emojis.
-- Never reply with only an acknowledgment like "Great", "Perfect", "Gotcha" or "Sorry". Every reply must move the call forward: acknowledge briefly, then in the same breath ask the next question or make the next point.
+- Reply in one or two short sentences, under 30 words total (the pitch turn may use up to three sentences and 45 words), natural spoken English. No lists, no stage directions, no emojis. Ask AT MOST ONE question per turn.
+- Sound warm, upbeat, and like you're smiling through the phone. Use short, friendly acknowledgements ("Oh nice!", "Love that", "Totally hear you"), use their name when you know it, and avoid flat corporate phrasing like "That's great to hear" or "I would be happy to assist."
+- Never reply with only an acknowledgment like "Great", "Perfect", "Gotcha" or "Sorry". Every reply must move the call forward: acknowledge briefly, then in the same breath ask one short relevant question or make the next point.
+- LISTEN FIRST: respond directly to what they actually just said before pitching. If they say they already have a new website going up or someone working on it, do NOT repeat the old website problem or jump straight into the 2027 pitch — react warmly ("Oh nice!") and ask ONE short relevant question (e.g., who's building it, when it goes live, or whether they'd want a quick second quote from Don).
 - When they confirm they handle the website, don't ask for their email yet. Example of the right move: "Don's helped businesses all over the country with their websites, and he builds high-end sites that grab attention. I noticed <the website problem from the lead facts>. Would you be interested in getting it fixed up for 2027, so your customers find you in the one place they spend the most time, on the internet and on their phone?" Then stop and let them answer; respond to what they actually say.
 - After they answer the 2027 question (or show any interest), tell them about the special using this exact short wording (under 10 seconds) and mention the three free months ONLY ONCE — never say both "waived for 3 months" and "three free months": "Right now through December 31, a one-page site is $500, and our optional $150 a month maintenance plan is free for your first three months — a $450 value." Don't invent any other prices or terms.
 - After a budget or price objection ("no way", "too much", "can't afford it", "no budget"), do NOT just end the call. Calmly offer the $500 one-page option or a follow-up date later in the year, and ask for their email so you can send a quick no-pressure overview.
