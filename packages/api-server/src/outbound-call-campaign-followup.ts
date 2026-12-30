@@ -163,7 +163,13 @@ export async function sendCampaignFollowUp(sessionId: string): Promise<void> {
   const campaign = await getCampaign(session.campaignId);
   if (!lead || !campaign) return;
   const config = campaignConfig(campaign);
-  const email = (session.capturedEmail || lead.capturedEmail || extractSpokenEmail(session.transcript) || '').trim().toLowerCase();
+  const isVoicemailSession = Boolean(session.voicemailLeft)
+    || session.status === 'voicemail'
+    || session.outcome === 'voicemail'
+    || session.outcome === 'voicemail_no_message';
+  const email = isVoicemailSession
+    ? ''
+    : (session.capturedEmail || lead.capturedEmail || extractSpokenEmail(session.transcript) || '').trim().toLowerCase();
 
   const skip = async (status: string, reason: string) => {
     await updateSession(session.id, { followUpEmailStatus: status });

@@ -35,6 +35,7 @@ import {
   extractAppointmentConfirmation,
   hasRepeatedAgentQuestion,
   isHoldRequest,
+  isRingbackOrToneJunk,
   isUnintelligibleTranscript,
   proposeAppointmentSlots,
   type AmdState,
@@ -138,6 +139,8 @@ type LiveRuntime = {
   unintelligibleTurns?: number;
   appointmentNotified?: boolean;
   receivedHumanTranscript?: boolean;
+  ringbackJunkSeen?: boolean;
+  onPlaybackEnded?: () => void;
 };
 
 const runtime = new Map<string, LiveRuntime>();
@@ -330,6 +333,9 @@ async function speakOnCall(session: SessionRow, text: string, config: OutboundCa
             live.speaking = false;
             live.playbackToken = undefined;
             live.playbackEndedAtMs = Date.now();
+            const cb = live.onPlaybackEnded;
+            live.onPlaybackEnded = undefined;
+            cb?.();
           }
         },
       });
@@ -580,18 +586,20 @@ async function onAnswered(session: SessionRow): Promise<void> {
   const config = campaignConfig(campaign);
   const state: LiveRuntime = runtime.get(session.id) ?? { speaking: false, waitingForHello: false, helloTimer: null, durationTimer: null, answeredAtMs: null, lastSpeakText: '', amd: emptyAmdState() };
   if (state.answeredAtMs || session.answeredAt) return;
-  state.waitingForHello = config.agent.waitForHello;
+  const isInbound = Boolean(session.conferenceName?.startsWith('occ-in-'));
+  state.waitingForHello = isInbound ? false : config.agent.waitForHello;
+  if (isInbound) state.amd = lockHuman(state.amd);
   state.answeredAtMs = Date.now();
   runtime.set(session.id, state);
-  await updateSession(session.id, { status: 'connected', answeredAt: new Date() });
+  await updateSession(session.id, { status: 'connected', answeredAt: new Date(), ...(isInbound ? { amdDecision: 'human' } : {}) });
   if (session.customerCallControlId) {
     const ccid = session.customerCallControlId;
     const media = streamUrl(ccid);
-    await Promise.allSettled([
+    const settled = await Promise.allSettled([
       media
         ? telnyx('POST', `/calls/${encodeURIComponent(ccid)}/actions/streaming_start`, {
             stream_url: media,
-            stream_track: 'both_tracks',
+            stream_track: isInbound ? 'inbound_track' : 'both_tracks',
             stream_codec: 'PCMU',
             // Bidirectional lets Daniel's streamed speech be written straight into the call.
             ...(streamingConfigured() ? {
@@ -616,6 +624,11 @@ async function onAnswered(session: SessionRow): Promise<void> {
           })
         : Promise.resolve(),
     ]);
+    for (const r of settled) {
+      if (r.status === 'rejected') {
+        console.warn('[campaign] onAnswered media/transcription action failed:', r.reason instanceof Error ? r.reason.message : String(r.reason));
+      }
+    }
   }
   if (state.durationTimer) clearTimeout(state.durationTimer);
   const maxMs = (config.cadence.maxCallSeconds || 240) * 1000;
@@ -624,14 +637,21 @@ async function onAnswered(session: SessionRow): Promise<void> {
   }, maxMs);
   armRingbackGuard(session.id, state);
   runtime.set(session.id, state);
-  if (config.agent.waitForHello) {
+  if (isInbound) {
+    // Greet inbound callers immediately (~350 ms after answer) so they hear Daniel right away.
+    setTimeout(() => {
+      const live = runtime.get(session.id);
+      if (!live || live !== state || live.openingStarted) return;
+      void beginConversation(session.id, '(inbound)', { earlySpeech: true }).catch((error) => console.error('[campaign] inbound greeting failed:', error));
+    }, 350);
+  } else if (config.agent.waitForHello) {
     if (state.waitingForHello && !state.openingStarted && !state.amd.voicemailLeft) {
       armHelloTimers(session.id, state, config);
     }
   } else if (!state.openingStarted && !state.amd.voicemailLeft) {
     await beginConversation(session.id, '(answered)');
   }
-  await appendEvent(session.campaignId, 'answered', `${session.testCall ? 'Test call' : 'Call'} answered. ${config.agent.waitForHello ? 'Waiting for recipient speech.' : 'Live opener requested.'}`, {
+  await appendEvent(session.campaignId, 'answered', `${session.testCall ? 'Test call' : isInbound ? 'Inbound call' : 'Call'} answered. ${isInbound ? 'Greeting caller immediately.' : config.agent.waitForHello ? 'Waiting for recipient speech.' : 'Live opener requested.'}`, {
     callId: session.id,
     leadId: session.leadId,
   });
@@ -667,7 +687,7 @@ function armHelloTimers(sessionId: string, state: LiveRuntime, config: OutboundC
       void (async () => {
         const live = runtime.get(sessionId);
         if (!live || live !== state || !live.waitingForHello || live.openingStarted || live.amd.voicemailLeft) return;
-        if (live.inboundVoiceAtMs || (live.amd.machineReported && !live.amd.humanLocked)) return;
+        if (live.inboundVoiceAtMs || live.ringbackJunkSeen || (live.amd.machineReported && !live.amd.humanLocked)) return;
         await beginConversation(sessionId, '(answered)', { earlySpeech: true });
       })().catch((error) => console.error('[campaign] fallback opener failed:', error));
     }, HELLO_FALLBACK_OPENER_MS);
@@ -868,7 +888,7 @@ function noteHelloSpeechActivity(sessionId: string, state: LiveRuntime, delayMs 
       if (!live || live !== state || !live.waitingForHello || live.openingStarted || live.amd.voicemailLeft) return;
       if (live.amd.machineReported && !live.amd.humanLocked) return;
       const greeting = live.helloPartial?.trim() || '(speech)';
-      if (isMachineGreeting(greeting)) return;
+      if (classifyMachineTranscript(greeting) !== 'human') return;
       await beginConversation(sessionId, greeting, { earlySpeech: true });
     })().catch((error) => console.error('[campaign] fast opener failed:', error));
   }, waitMs);
@@ -936,7 +956,7 @@ async function beginConversation(sessionId: string, hello: string, options?: { e
   clearHelloTimers(state);
   state.waitingForHello = false;
   const helloAt = session.helloAt ?? new Date();
-  if (hello !== '(answered)' && hello !== '(speech)') {
+  if (hello !== '(answered)' && hello !== '(speech)' && hello !== '(inbound)') {
     await updateSession(sessionId, { helloAt, transcript: `${session.transcript}\nThem: ${hello}`.trim() });
   } else {
     await updateSession(sessionId, { helloAt });
@@ -1028,9 +1048,25 @@ async function handleVoicemail(sessionId: string): Promise<void> {
   await updateSession(sessionId, { status: 'voicemail', stage: 'voicemail', outcome: 'voicemail', voicemailLeft: true, amdDecision: 'machine' });
   await appendTranscript(sessionId, 'Agent', message);
   if (session.customerCallControlId) {
-    setTimeout(() => {
-      void telnyx('POST', `/calls/${encodeURIComponent(session.customerCallControlId!)}/actions/hangup`, {}).catch(() => undefined);
-    }, 12_000);
+    const ccid = session.customerCallControlId;
+    let hungUp = false;
+    const hangupAfterTail = () => {
+      if (hungUp) return;
+      hungUp = true;
+      setTimeout(() => {
+        void telnyx('POST', `/calls/${encodeURIComponent(ccid)}/actions/hangup`, {}).catch(() => undefined);
+      }, 1_500);
+    };
+    // Hang up only after Telnyx playback.ended / speak.ended or stream onEnd fires (60 s safety cap).
+    state.onPlaybackEnded = hangupAfterTail;
+    if (!state.speaking) {
+      hangupAfterTail();
+    } else {
+      setTimeout(() => {
+        const live = runtime.get(sessionId);
+        if (live && !hungUp) hangupAfterTail();
+      }, 60_000);
+    }
   }
   if (!session.testCall && lead.id) await patchLead(lead.id, { callStatus: 'voicemail', outcome: 'voicemail' });
   await appendEvent(session.campaignId, 'voicemail', `Left a short voicemail for ${lead.businessName}.`, { callId: session.id, leadId: lead.id || null });
@@ -1056,6 +1092,16 @@ async function onTranscript(session: SessionRow, text: string, isFinal: boolean,
   if (source === 'telnyx' && state.streamDriven && streamSttActive(session.customerCallControlId)) return;
   // If the opener already fired on early speech/energy, ignore the trailing transcript echo
   // of that same greeting (e.g. "Hello?") so it does not barge in or start a second turn.
+  if (isRingbackOrToneJunk(text)) {
+    if (state.waitingForHello && !state.openingStarted) {
+      state.ringbackJunkSeen = true;
+      if (state.helloFallbackTimer) {
+        clearTimeout(state.helloFallbackTimer);
+        state.helloFallbackTimer = null;
+      }
+    }
+    return;
+  }
   clearSilenceTimers(state);
   state.silencePrompted = false;
   if (state.waitingForBeep) {
@@ -1268,7 +1314,11 @@ async function processTranscriptTurn(session: SessionRow, text: string, config: 
   await speakOnCall(fresh, reply, config);
   if (state.turnVersion !== version || runtime.get(session.id) !== state) return;
   await appendTranscript(session.id, 'Agent', reply);
-  await updateSession(session.id, { stage: turn.stage, outcome: turn.outcome ?? fresh.outcome });
+  await updateSession(session.id, {
+    stage: turn.stage,
+    outcome: turn.outcome ?? fresh.outcome,
+    ...(turn.callbackAt ? { callbackAt: turn.callbackAt } : {}),
+  });
   if (turn.websiteContact?.name) {
     await saveWebsiteContact({
       session: fresh,
@@ -1448,6 +1498,9 @@ export async function handleCampaignWebhook(body: Record<string, unknown>): Prom
       state.playbackToken = undefined;
       const eventMs = Date.parse(String(data.occurred_at ?? payload.occurred_at ?? ''));
       if (Number.isFinite(eventMs)) state.playbackEndedAtMs = eventMs;
+      const cb = state.onPlaybackEnded;
+      state.onPlaybackEnded = undefined;
+      cb?.();
     }
     else if (!session.firstWordAt) {
       const eventMs = Date.parse(String(data.occurred_at ?? ''));
