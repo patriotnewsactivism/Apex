@@ -1106,6 +1106,10 @@ export function nextConversationTurn(input: {
     if (!decisionMakerFirstName(name) && !websiteHandlerAsked(input.transcript)) {
       return { reply: WEBSITE_HANDLER_ASK, stage: 'opening', hangup: false, outcome: null };
     }
+    // The named opener is a one-shot question, not a fallback after every acknowledgment.
+    if (/^Agent:.*\b(?:I['’]m looking for|I am looking for)\b/im.test(input.transcript) && !websiteHandlerAsked(input.transcript)) {
+      return { reply: WEBSITE_HANDLER_ASK, stage: 'gatekeeper', hangup: false, outcome: null };
+    }
     if (saysYes(utterance) && decisionMakerFirstName(name) && !websiteHandlerAsked(input.transcript)) {
       return {
         reply: lookingForLine(name),
