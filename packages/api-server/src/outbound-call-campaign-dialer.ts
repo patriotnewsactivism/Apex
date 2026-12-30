@@ -42,6 +42,19 @@ import {
   repeatsEarlierLine,
   type BrainResult,
 } from './outbound-call-campaign-brain.js';
+import {
+  attachCampaignMediaSocket,
+  closeCampaignStream,
+  detachCampaignMediaSocket,
+  handleCampaignMediaMessage,
+  markBidirectional,
+  setStreamTranscriptHandlers,
+  speakViaStream,
+  stopStreamPlayback,
+  streamPlaybackReady,
+  streamSttActive,
+  streamingConfigured,
+} from './outbound-call-campaign-stream.js';
 import { listUnloggedSessions, logCampaignCallFinal, logCampaignCallStart, saveWebsiteContact } from './outbound-call-campaign-crm.js';
 import { saveCapturedEmail, saveEmailDeclined, sendCampaignFollowUp } from './outbound-call-campaign-followup.js';
 import { inIntroEmailWindow } from '@workspace/core';
@@ -84,11 +97,12 @@ type LiveRuntime = {
   turnTimer?: ReturnType<typeof setTimeout>;
   playbackToken?: string;
   playbackEndedAtMs?: number;
-  brainPrefetch?: { version: number; promise: Promise<BrainResult> };
+  brainPrefetch?: { version: number; text: string; promise: Promise<BrainResult> };
   helloPromptTimer?: ReturnType<typeof setTimeout> | null;
   helloPromptSpoken?: boolean;
   inboundVoiceAtMs?: number;
   helloExtensions?: number;
+  streamDriven?: boolean;
 };
 
 const runtime = new Map<string, LiveRuntime>();
@@ -256,6 +270,37 @@ async function speakOnCall(session: SessionRow, text: string, config: OutboundCa
   const clientState = Buffer.from(JSON.stringify({ sessionId: session.id, role: 'customer', playbackToken })).toString('base64');
   runtime.set(session.id, state);
   try {
+    if (config.agent.voiceProvider === 'cartesia' && streamPlaybackReady(session.customerCallControlId)) {
+      const started = await speakViaStream(session.customerCallControlId, {
+        text,
+        voiceId: config.agent.voiceId || CARTESIA_DANIEL_VOICE_ID,
+        modelId: config.agent.modelId || CARTESIA_SONIC_MODEL,
+        speed: config.agent.speakingRate || config.cadence.speakingRate,
+        volume: config.agent.volume,
+        emotion: config.agent.emotion,
+        cartesiaVersion: CARTESIA_VERSION,
+        isCancelled: () => runtime.get(session.id)?.playbackToken !== playbackToken,
+        onFirstAudio: () => {
+          void (async () => {
+            const current = await getSession(session.id);
+            if (!current || current.firstWordAt || runtime.get(session.id)?.playbackToken !== playbackToken) return;
+            const firstWordAt = new Date();
+            const latency = current.helloAt ? Math.max(0, firstWordAt.getTime() - current.helloAt.getTime()) : null;
+            await updateSession(session.id, { firstWordAt, ...(latency !== null ? { helloToFirstWordMs: latency } : {}) });
+          })().catch(() => undefined);
+        },
+        onEnd: () => {
+          const live = runtime.get(session.id);
+          if (live && live.playbackToken === playbackToken) {
+            live.speaking = false;
+            live.playbackToken = undefined;
+            live.playbackEndedAtMs = Date.now();
+          }
+        },
+      });
+      if (started) return;
+      if (runtime.get(session.id)?.playbackToken !== playbackToken) return;
+    }
     if (config.agent.voiceProvider === 'cartesia' && process.env.CARTESIA_API_KEY) {
       const audio = await previewCartesiaVoice({
         voiceId: config.agent.voiceId || CARTESIA_DANIEL_VOICE_ID,
@@ -297,6 +342,7 @@ async function stopSpeaking(session: SessionRow): Promise<void> {
   // Invalidate queued/in-flight audio before awaiting the stop command.
   if (state) { state.speaking = false; state.playbackToken = undefined; }
   if (!session.customerCallControlId) return;
+  stopStreamPlayback(session.customerCallControlId);
   try {
     await telnyx('POST', `/calls/${encodeURIComponent(session.customerCallControlId)}/actions/playback_stop`, {});
   } catch {
@@ -520,7 +566,14 @@ async function onAnswered(session: SessionRow): Promise<void> {
           stream_url: media,
           stream_track: 'both_tracks',
           stream_codec: 'PCMU',
+          // Bidirectional lets Daniel's streamed speech be written straight into the call.
+          ...(streamingConfigured() ? {
+            stream_bidirectional_mode: 'rtp',
+            stream_bidirectional_codec: 'PCMU',
+            stream_bidirectional_sampling_rate: 8000,
+          } : {}),
         });
+        if (streamingConfigured()) markBidirectional(session.customerCallControlId);
       } catch {
         // Browser listen-in falls back to phone join if streaming is unavailable.
       }
@@ -717,7 +770,7 @@ async function appendTranscript(sessionId: string, who: string, text: string): P
   await updateSession(sessionId, { transcript, stage, sentiment });
 }
 
-async function onTranscript(session: SessionRow, text: string, isFinal: boolean, speechAtMs: number): Promise<void> {
+async function onTranscript(session: SessionRow, text: string, isFinal: boolean, speechAtMs: number, source: 'telnyx' | 'stream' = 'telnyx'): Promise<void> {
   text = text.trim();
   if (!text || session.status === 'ended' || session.stage === 'ended' || session.voicemailLeft || session.status === 'voicemail') return;
   const state = runtime.get(session.id);
@@ -725,6 +778,7 @@ async function onTranscript(session: SessionRow, text: string, isFinal: boolean,
   const campaign = await getCampaign(session.campaignId);
   if (!campaign || runtime.get(session.id) !== state) return;
   const config = campaignConfig(campaign);
+  if (source === 'telnyx' && state.streamDriven && streamSttActive(session.customerCallControlId)) return;
   if (config.agent.interruptionHandling !== 'barge_in' && !detectDncPhrase(text)
     && (state.speaking || (state.playbackEndedAtMs !== undefined && speechAtMs <= state.playbackEndedAtMs))) return;
   if (state.turnTimer) clearTimeout(state.turnTimer);
@@ -736,7 +790,16 @@ async function onTranscript(session: SessionRow, text: string, isFinal: boolean,
   if (state.turnVersion !== version) return;
   // Partial speech invalidates the earlier final's timer; never answer a stale fragment.
   // Only a final transcript can initiate a new turn.
-  if (!isFinal) return;
+  if (!isFinal) {
+    // Speculative start: if a streaming partial already reads as a complete sentence,
+    // begin the LLM reply now so it is ready when end-of-speech is confirmed.
+    if (source === 'stream' && danielAgent(config) && !state.waitingForHello && state.openingStarted
+      && classifyTurnCompleteness(text) === 'complete'
+      && !(state.brainPrefetch && state.brainPrefetch.text === text)) {
+      state.brainPrefetch = { version, text, promise: prefetchBrainReply(session.id, text).catch(() => ({ reply: null, provider: 'none', latencyMs: 0, reason: 'error' })) };
+    }
+    return;
+  }
   if (state.waitingForHello && (isMachineGreeting(text) || (state.amd.machineReported && !state.amd.humanLocked))) { state.pendingFinal = undefined; return; }
   if (state.waitingForHello && state.helloTimer) {
     clearTimeout(state.helloTimer);
@@ -750,12 +813,14 @@ async function onTranscript(session: SessionRow, text: string, isFinal: boolean,
   const delay = state.waitingForHello
     ? Math.min(1000, Math.max(500, config.agent.pauseMs))
     : daniel
-      ? danielTurnDelayMs(state.pendingFinal || text, config.agent.silenceEndpointMs)
+      ? danielTurnDelayMs(state.pendingFinal || text, config.agent.silenceEndpointMs, source === 'stream')
       : endpointMs + (config.cadence.replyDelayMs || 400);
   // Start the LLM reply while the end-of-turn settle window runs, so it adds no delay.
   if (daniel && !state.waitingForHello && state.openingStarted && classifyTurnCompleteness(state.pendingFinal || text) !== 'hold') {
     const utterance = state.pendingFinal || text;
-    state.brainPrefetch = { version, promise: prefetchBrainReply(session.id, utterance).catch(() => ({ reply: null, provider: 'none', latencyMs: 0, reason: 'error' })) };
+    if (!(state.brainPrefetch && state.brainPrefetch.text === utterance)) {
+      state.brainPrefetch = { version, text: utterance, promise: prefetchBrainReply(session.id, utterance).catch(() => ({ reply: null, provider: 'none', latencyMs: 0, reason: 'error' })) };
+    }
   }
   state.turnTimer = setTimeout(() => {
     void (async () => {
@@ -773,6 +838,10 @@ async function onTranscript(session: SessionRow, text: string, isFinal: boolean,
       }
     })().catch((error) => console.error('[campaign] turn failed:', error));
   }, delay);
+}
+
+function danielAgent(config: OutboundCampaignConfig): boolean {
+  return config.agent.agentId === 'RT01' && config.agent.spokenName === 'Daniel';
 }
 
 function isDaniel(config: OutboundCampaignConfig): boolean {
@@ -842,7 +911,7 @@ async function processTranscriptTurn(session: SessionRow, text: string, config: 
   if (state.turnVersion !== version || runtime.get(session.id) !== state) return;
   let reply = turn.reply;
   if (isDaniel(config) && !scriptedTurnIsLocked(turn, text, config)) {
-    const pre = state.brainPrefetch && state.brainPrefetch.version === version ? state.brainPrefetch.promise : null;
+    const pre = state.brainPrefetch && (state.brainPrefetch.version === version || state.brainPrefetch.text === text.trim()) ? state.brainPrefetch.promise : null;
     state.brainPrefetch = undefined;
     const hold = classifyTurnCompleteness(text) === 'hold';
     let brain: BrainResult = hold
@@ -912,6 +981,7 @@ async function onHangup(session: SessionRow, recordingUrl?: string | null, hangu
   if (state?.turnTimer) clearTimeout(state.turnTimer);
   clearHelloTimers(state);
   runtime.delete(session.id);
+  closeCampaignStream(session.customerCallControlId);
   if (session.leadId && !session.testCall) {
     const lead = await getLead(session.leadId);
     if (lead && !['dnc', 'completed'].includes(lead.callStatus)) {
@@ -1123,7 +1193,42 @@ export function noteInboundMediaEnergy(callControlId: string, payload: string): 
   }).catch(() => undefined);
 }
 
+/** Telnyx media websocket connected: keep the socket so speech can be written back. */
+export function attachCampaignMedia(callControlId: string, socket: { readyState: number; send: (data: string) => void }): void {
+  attachCampaignMediaSocket(callControlId, socket);
+}
+
+export function detachCampaignMedia(callControlId: string, socket: { readyState: number; send: (data: string) => void }): void {
+  detachCampaignMediaSocket(callControlId, socket);
+}
+
+async function onStreamTranscript(callControlId: string, text: string, isFinal: boolean): Promise<void> {
+  const session = await getSessionByControlId(callControlId);
+  if (!session) return;
+  const state = runtime.get(session.id);
+  if (state) state.streamDriven = true;
+  await onTranscript(session, text, isFinal, Date.now(), 'stream');
+}
+
+setStreamTranscriptHandlers({
+  onPartial: (callControlId, text) => { void onStreamTranscript(callControlId, text, false).catch(() => undefined); },
+  onFinal: (callControlId, text) => { void onStreamTranscript(callControlId, text, true).catch(() => undefined); },
+  onSpeechStarted: (callControlId) => {
+    void (async () => {
+      const session = await getSessionByControlId(callControlId);
+      const state = session ? runtime.get(session.id) : undefined;
+      if (!session || !state) return;
+      if (state.waitingForHello) state.inboundVoiceAtMs = Date.now();
+      // Caller started talking again: cancel a pending reply, same as a partial transcript.
+      if (state.speaking || !state.turnTimer) return;
+      clearTimeout(state.turnTimer);
+      state.turnVersion = (state.turnVersion ?? 0) + 1;
+    })().catch(() => undefined);
+  },
+});
+
 export function fanoutMedia(callControlId: string, payload: string): void {
+  handleCampaignMediaMessage(callControlId, payload);
   noteInboundMediaEnergy(callControlId, payload);
   void getSessionByControlId(callControlId).then((session) => {
     if (!session) return;

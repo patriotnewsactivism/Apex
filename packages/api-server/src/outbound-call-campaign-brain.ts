@@ -61,11 +61,13 @@ export function classifyTurnCompleteness(text: string): TurnCompleteness {
  * Complete sentence: 500-750 ms after the final transcript (live setting 500 ms).
  * Trailing filler ("uh..."): about 900 ms more. Hold ("one second"): about 2.5 s more.
  */
-export function danielTurnDelayMs(text: string, configuredSilenceMs?: number): number {
+export function danielTurnDelayMs(text: string, configuredSilenceMs?: number, streamEndpointed = false): number {
   const kind = classifyTurnCompleteness(text);
   const configured = typeof configuredSilenceMs === 'number' && Number.isFinite(configuredSilenceMs) && configuredSilenceMs > 0 ? configuredSilenceMs : 500;
-  const complete = Math.max(500, Math.min(750, configured));
-  if (kind === 'hold') return complete + 2500;
+  // Deepgram live already waits ~300 ms of silence plus delivery (about 0.6 s after the
+  // caller stops), so on that path only a short settle is added; total stays ~0.6-0.75 s.
+  const complete = streamEndpointed ? 150 : Math.max(500, Math.min(750, configured));
+  if (kind === 'hold') return complete + (streamEndpointed ? 2000 : 2500);
   if (kind === 'incomplete') return complete + 900;
   return complete;
 }
@@ -90,7 +92,7 @@ export function repeatsEarlierLine(reply: string, transcript: string): boolean {
   });
 }
 
-export function cleanSpokenReply(raw: string): string {
+export function cleanSpokenReply(raw: string, maxSentences = 1): string {
   let text = raw.trim();
   text = text.replace(/^\s*(daniel|agent)\s*:\s*/i, '');
   text = text.replace(/\*[^*]*\*/g, ' ').replace(/\([^)]*\)|\[[^\]]*\]/g, ' ');
@@ -99,7 +101,7 @@ export function cleanSpokenReply(raw: string): string {
   text = text.replace(/donmatthews\.live/gi, 'don matthews dot live');
   text = text.replace(/\s+/g, ' ').trim();
   const sentences = text.match(/[^.!?]+[.!?]+|[^.!?]+$/g) ?? [text];
-  if (sentences.length > 2) text = sentences.slice(0, 2).join('').trim();
+  if (sentences.length > maxSentences) text = sentences.slice(0, maxSentences).join('').trim();
   return text;
 }
 
@@ -126,7 +128,7 @@ export function buildBrainMessages(input: BrainInput): Array<{ role: 'system' | 
 Goals, in order: (1) reach the person who decides on the website, (2) when talking to them, briefly mention the specific website problem found for this lead and offer to fix it, (3) get their email or a best time for a callback from Don, (4) end politely.
 
 Rules:
-- Say ONE short reply, at most two sentences, natural spoken English. No lists, no stage directions, no emojis.
+- Say ONE short sentence, under 15 words, natural spoken English. No lists, no stage directions, no emojis.
 - Listen to what they actually said and respond to it. Never repeat a line you already said; if they already answered, move forward.
 - If they say "one second", "hold on" or similar, say something brief like "Sure, no problem." and wait.
 - If the person you asked for is not available, don't pretend otherwise: ask who handles the website, or for their name and a good time to call back.
@@ -163,7 +165,7 @@ export function setBrainFetchForTests(replacement: FetchLike | null): void {
 
 export function brainTimeoutMs(): number {
   const n = Number(process.env.OUTBOUND_BRAIN_TIMEOUT_MS);
-  return Number.isFinite(n) && n >= 300 ? n : 1500;
+  return Number.isFinite(n) && n >= 300 ? n : 700;
 }
 
 export function brainEnabled(): boolean {
@@ -177,7 +179,7 @@ async function groqChat(model: string, messages: ReturnType<typeof buildBrainMes
     body: JSON.stringify({
       model,
       messages,
-      max_tokens: 120,
+      max_tokens: 48,
       temperature: 0.5,
       reasoning_effort: model.startsWith('openai/gpt-oss') ? 'low' : 'none',
     }),
@@ -201,9 +203,11 @@ export async function generateBrainReply(input: BrainInput): Promise<BrainResult
     if (remaining < 150) { lastReason = 'timeout'; break; }
     try {
       const raw = await groqChat(model, messages, AbortSignal.timeout(remaining));
-      const reply = cleanSpokenReply(raw);
+      const full = cleanSpokenReply(raw, 2);
+      const reply = cleanSpokenReply(raw, 1);
       if (!reply) { lastReason = 'empty'; continue; }
-      if (repeatsEarlierLine(reply, input.transcript)) { lastReason = 'repeat'; continue; }
+      // Check repeats on the full reply too, so cutting to one sentence cannot hide a repeat.
+      if (repeatsEarlierLine(full, input.transcript) || repeatsEarlierLine(reply, input.transcript)) { lastReason = 'repeat'; continue; }
       return { reply, provider: `groq:${model}`, latencyMs: Date.now() - started };
     } catch (error) {
       lastReason = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError') ? 'timeout' : 'error';

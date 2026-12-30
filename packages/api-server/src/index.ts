@@ -65,7 +65,7 @@ import { createCrmRouter } from './routes/crm.js';
 import { createBriefingRouter } from './routes/briefing.js';
 import { createCampaignsRouter } from './routes/campaigns.js';
 import { createOutboundCampaignPublicRouter, createOutboundCampaignRouter } from './routes/outbound-call-campaigns.js';
-import { startOutboundCampaignRunner, fanoutMedia, addListenClient } from './outbound-call-campaign-dialer.js';
+import { startOutboundCampaignRunner, fanoutMedia, addListenClient, attachCampaignMedia, detachCampaignMedia } from './outbound-call-campaign-dialer.js';
 import { createTerritoriesRouter } from './routes/territories.js';
 import { createEmailCampaignsRouter } from './routes/email-campaigns.js';
 import { createNewsroomRouter } from './routes/newsroom.js';
@@ -910,6 +910,8 @@ async function main() {
           return;
         }
         telnyxVoiceWss.handleUpgrade(request, socket, head, (ws) => {
+          attachCampaignMedia(callControlId, ws);
+          ws.on('close', () => detachCampaignMedia(callControlId, ws));
           ws.on('message', (data) => {
             fanoutMedia(callControlId, typeof data === 'string' ? data : data.toString());
           });
