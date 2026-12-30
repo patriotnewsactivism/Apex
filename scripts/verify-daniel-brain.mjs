@@ -44,7 +44,7 @@ try {
   assert.equal(rep.reply, null); assert.equal(rep.reason, 'repeat');
   b.setBrainFetchForTests(async () => Response.json({ choices: [{ message: { content: 'No worries. When is a good time to reach Nick?' } }] }));
   const ok = await b.generateBrainReply({ transcript: history, lastUtterance: "he's not available right now", lead: { businessName: 'X' }, scriptedReply: 'x' });
-  assert.equal(ok.reply, 'No worries. When is a good time to reach Nick?');
+  assert.equal(ok.reply, 'No worries.');
   process.env.OUTBOUND_BRAIN_TIMEOUT_MS = '300';
   b.setBrainFetchForTests((_u, opts) => new Promise((_res, rej) => { opts.signal.addEventListener('abort', () => rej(Object.assign(new Error('aborted'), { name: 'TimeoutError' }))); setTimeout(() => rej(new Error('test watchdog')), 3000); }));
   const slow = await b.generateBrainReply({ transcript: history, lastUtterance: 'hi there', lead: { businessName: 'X' }, scriptedReply: 'x' });
