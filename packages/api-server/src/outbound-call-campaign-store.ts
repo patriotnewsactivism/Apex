@@ -1,0 +1,286 @@
+import { randomUUID } from 'node:crypto';
+import { and, desc, eq, sql } from 'drizzle-orm';
+import {
+  db,
+  outboundCallCampaigns,
+  outboundCallDnc,
+  outboundCallEvents,
+  outboundCallLeads,
+  outboundCallSessions,
+} from '@workspace/db';
+import {
+  conversionRates,
+  defaultCampaignConfig,
+  flagLeadForState,
+  mergeConfig,
+  type FunnelCounts,
+  type OutboundCampaignConfig,
+  type ParsedLeadRow,
+} from '@workspace/core';
+
+export type CampaignRow = typeof outboundCallCampaigns.$inferSelect;
+export type LeadRow = typeof outboundCallLeads.$inferSelect;
+export type SessionRow = typeof outboundCallSessions.$inferSelect;
+export type EventRow = typeof outboundCallEvents.$inferSelect;
+
+export function campaignConfig(row: CampaignRow): OutboundCampaignConfig {
+  return mergeConfig(defaultCampaignConfig(), (row.config ?? {}) as Parameters<typeof mergeConfig>[1]);
+}
+
+export async function listCampaigns(): Promise<CampaignRow[]> {
+  return db.select().from(outboundCallCampaigns).orderBy(desc(outboundCallCampaigns.createdAt)).limit(100);
+}
+
+export async function getCampaign(id: string): Promise<CampaignRow | null> {
+  const [row] = await db.select().from(outboundCallCampaigns).where(eq(outboundCallCampaigns.id, id)).limit(1);
+  return row ?? null;
+}
+
+export async function createCampaign(name: string): Promise<CampaignRow> {
+  const id = randomUUID();
+  const config = defaultCampaignConfig();
+  const [row] = await db.insert(outboundCallCampaigns).values({
+    id,
+    name: name.trim() || 'Web design outreach',
+    status: 'draft',
+    killSwitch: false,
+    config: config as unknown as Record<string, unknown>,
+  }).returning();
+  await appendEvent(id, 'campaign_created', `Campaign "${row!.name}" created as draft. It will not dial until Start.`);
+  return row!;
+}
+
+export async function updateCampaign(id: string, patch: { name?: string; status?: string; killSwitch?: boolean; config?: OutboundCampaignConfig }): Promise<CampaignRow | null> {
+  const current = await getCampaign(id);
+  if (!current) return null;
+  const [row] = await db.update(outboundCallCampaigns).set({
+    name: patch.name ?? current.name,
+    status: patch.status ?? current.status,
+    killSwitch: patch.killSwitch ?? current.killSwitch,
+    config: (patch.config ?? current.config) as Record<string, unknown>,
+    updatedAt: new Date(),
+  }).where(eq(outboundCallCampaigns.id, id)).returning();
+  return row ?? null;
+}
+
+export async function listLeads(campaignId: string): Promise<LeadRow[]> {
+  return db.select().from(outboundCallLeads).where(eq(outboundCallLeads.campaignId, campaignId)).orderBy(desc(outboundCallLeads.updatedAt)).limit(500);
+}
+
+export async function getLead(id: string): Promise<LeadRow | null> {
+  const [row] = await db.select().from(outboundCallLeads).where(eq(outboundCallLeads.id, id)).limit(1);
+  return row ?? null;
+}
+
+export async function importLeads(campaignId: string, leads: ParsedLeadRow[], allowedStates: string[]): Promise<{
+  imported: number;
+  duplicates: number;
+  invalid: number;
+  flagged: number;
+}> {
+  const existing = await listLeads(campaignId);
+  const phones = new Set(existing.map((row) => row.phoneE164).filter(Boolean));
+  let imported = 0;
+  let duplicates = 0;
+  let invalid = 0;
+  let flagged = 0;
+  for (const lead of leads) {
+    if (!lead.phoneE164 || !lead.businessName) {
+      invalid += 1;
+      continue;
+    }
+    if (phones.has(lead.phoneE164)) {
+      duplicates += 1;
+      continue;
+    }
+    phones.add(lead.phoneE164);
+    const skip = flagLeadForState(lead.state, allowedStates);
+    if (skip) flagged += 1;
+    let contactId: string | null = null;
+    try {
+      const found = await db.execute(sql`select id from contacts where phone_e164 = ${lead.phoneE164} limit 1`);
+      const rows = (found as unknown as { rows?: Array<{ id: string }> }).rows ?? (found as unknown as Array<{ id: string }>);
+      contactId = Array.isArray(rows) && rows[0]?.id ? String(rows[0].id) : null;
+    } catch {
+      contactId = null;
+    }
+    await db.insert(outboundCallLeads).values({
+      id: randomUUID(),
+      campaignId,
+      contactId,
+      businessName: lead.businessName,
+      industry: lead.industry,
+      whatTheyDo: lead.whatTheyDo,
+      city: lead.city,
+      state: lead.state,
+      websiteUrl: lead.websiteUrl,
+      websiteProblem: lead.websiteProblem,
+      problemVerifiedOn: lead.problemVerifiedOn,
+      mainPhone: lead.mainPhone,
+      phoneE164: lead.phoneE164,
+      phoneLineType: lead.phoneLineType,
+      businessEmail: lead.businessEmail,
+      decisionMakerName: lead.decisionMakerName,
+      decisionMakerTitle: lead.decisionMakerTitle,
+      decisionMakerDirectContact: lead.decisionMakerDirectContact,
+      yearsInBusiness: lead.yearsInBusiness,
+      googleRating: lead.googleRating,
+      googleReviews: lead.googleReviews,
+      callOpener: lead.callOpener,
+      sources: lead.sources,
+      notes: lead.notes,
+      consentRecorded: lead.consentRecorded,
+      callStatus: skip ? 'skipped' : 'pending',
+      skipReason: skip,
+    });
+    imported += 1;
+  }
+  await appendEvent(campaignId, 'import', `Imported ${imported} leads (${duplicates} duplicate phones, ${invalid} invalid, ${flagged} excluded by state).`);
+  return { imported, duplicates, invalid, flagged };
+}
+
+export async function patchLead(id: string, patch: Partial<LeadRow>): Promise<LeadRow | null> {
+  const [row] = await db.update(outboundCallLeads).set({ ...patch, updatedAt: new Date() }).where(eq(outboundCallLeads.id, id)).returning();
+  return row ?? null;
+}
+
+export async function listSessions(campaignId: string, liveOnly = false): Promise<SessionRow[]> {
+  const rows = await db.select().from(outboundCallSessions).where(eq(outboundCallSessions.campaignId, campaignId)).orderBy(desc(outboundCallSessions.createdAt)).limit(100);
+  if (!liveOnly) return rows;
+  return rows.filter((row) => !['ended', 'failed'].includes(row.status));
+}
+
+export async function getSession(id: string): Promise<SessionRow | null> {
+  const [row] = await db.select().from(outboundCallSessions).where(eq(outboundCallSessions.id, id)).limit(1);
+  return row ?? null;
+}
+
+export async function getSessionByControlId(callControlId: string): Promise<SessionRow | null> {
+  const [row] = await db.select().from(outboundCallSessions).where(eq(outboundCallSessions.customerCallControlId, callControlId)).limit(1);
+  if (row) return row;
+  const [op] = await db.select().from(outboundCallSessions).where(eq(outboundCallSessions.operatorCallControlId, callControlId)).limit(1);
+  return op ?? null;
+}
+
+export async function insertSession(values: typeof outboundCallSessions.$inferInsert): Promise<SessionRow> {
+  const [row] = await db.insert(outboundCallSessions).values(values).returning();
+  return row!;
+}
+
+export async function updateSession(id: string, patch: Partial<SessionRow>): Promise<SessionRow | null> {
+  const [row] = await db.update(outboundCallSessions).set({ ...patch, updatedAt: new Date() }).where(eq(outboundCallSessions.id, id)).returning();
+  return row ?? null;
+}
+
+export async function appendEvent(campaignId: string, kind: string, message: string, extra: { leadId?: string | null; callId?: string | null; detail?: Record<string, unknown> } = {}): Promise<void> {
+  await db.insert(outboundCallEvents).values({
+    id: randomUUID(),
+    campaignId,
+    leadId: extra.leadId ?? null,
+    callId: extra.callId ?? null,
+    kind,
+    message,
+    detail: extra.detail ?? {},
+  });
+}
+
+export async function listEvents(campaignId: string, limit = 200): Promise<EventRow[]> {
+  return db.select().from(outboundCallEvents).where(eq(outboundCallEvents.campaignId, campaignId)).orderBy(desc(outboundCallEvents.createdAt)).limit(limit);
+}
+
+export async function isDnc(phoneE164: string): Promise<boolean> {
+  const [row] = await db.select().from(outboundCallDnc).where(eq(outboundCallDnc.phoneE164, phoneE164)).limit(1);
+  if (row) return true;
+  try {
+    const found = await db.execute(sql`select 1 from contacts where phone_e164 = ${phoneE164} and do_not_contact = true limit 1`);
+    const rows = (found as unknown as { rows?: unknown[] }).rows ?? (found as unknown as unknown[]);
+    return Array.isArray(rows) && rows.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+export async function addDnc(phoneE164: string, reason: string, source: string, campaignId?: string | null): Promise<void> {
+  await db.insert(outboundCallDnc).values({
+    id: randomUUID(),
+    phoneE164,
+    reason,
+    source,
+    campaignId: campaignId ?? null,
+  }).onConflictDoNothing();
+}
+
+export async function listDnc(): Promise<Array<typeof outboundCallDnc.$inferSelect>> {
+  return db.select().from(outboundCallDnc).orderBy(desc(outboundCallDnc.createdAt)).limit(500);
+}
+
+export async function campaignFunnel(campaignId: string): Promise<FunnelCounts & { rates: Record<string, number | null> }> {
+  const leads = await listLeads(campaignId);
+  const sessions = await listSessions(campaignId);
+  const dialed = sessions.filter((row) => !row.testCall).length;
+  const answered = sessions.filter((row) => !row.testCall && row.answeredAt).length;
+  const reachedDecisionMaker = sessions.filter((row) => !row.testCall && ['decision_maker', 'interested', 'booking'].includes(row.stage)).length
+    + leads.filter((lead) => lead.outcome === 'reached_decision_maker').length;
+  const interested = leads.filter((lead) => ['interested', 'quote_sent', 'closed'].includes(lead.outcome ?? '')).length;
+  const quoteSent = leads.filter((lead) => ['quote_sent', 'closed'].includes(lead.outcome ?? '')).length;
+  const closed = leads.filter((lead) => lead.outcome === 'closed').length;
+  const funnel = {
+    dialed,
+    answered,
+    reachedDecisionMaker: Math.min(reachedDecisionMaker, answered || reachedDecisionMaker),
+    interested,
+    quoteSent,
+    closed,
+  };
+  return { ...funnel, rates: conversionRates(funnel) };
+}
+
+export async function agentStats(campaignId: string): Promise<Array<{ agentId: string; spokenName: string; dialed: number; answered: number; testCalls: number }>> {
+  const sessions = await listSessions(campaignId);
+  const byAgent = new Map<string, { agentId: string; spokenName: string; dialed: number; answered: number; testCalls: number }>();
+  for (const session of sessions) {
+    const agentId = session.agentId || 'RT01';
+    const row = byAgent.get(agentId) ?? { agentId, spokenName: session.spokenName || 'Daniel', dialed: 0, answered: 0, testCalls: 0 };
+    if (session.testCall) row.testCalls += 1;
+    else {
+      row.dialed += 1;
+      if (session.answeredAt) row.answered += 1;
+    }
+    byAgent.set(agentId, row);
+  }
+  return [...byAgent.values()];
+}
+
+export async function nextDialableLeads(campaignId: string, limit: number): Promise<LeadRow[]> {
+  const rows = await db.select().from(outboundCallLeads)
+    .where(and(eq(outboundCallLeads.campaignId, campaignId)))
+    .orderBy(outboundCallLeads.createdAt)
+    .limit(300);
+  return rows.filter((row) => ['pending', 'retry'].includes(row.callStatus)).slice(0, limit);
+}
+
+export async function activeCallCount(campaignId: string): Promise<number> {
+  const live = await listSessions(campaignId, true);
+  return live.filter((row) => !row.testCall).length;
+}
+
+export async function callsInLastHour(campaignId: string): Promise<number> {
+  const since = Date.now() - 60 * 60_000;
+  const rows = await listSessions(campaignId);
+  return rows.filter((row) => !row.testCall && row.createdAt.getTime() >= since).length;
+}
+
+export async function reflagLeadsForStates(campaignId: string, allowedStates: string[]): Promise<number> {
+  const leads = await listLeads(campaignId);
+  let flagged = 0;
+  for (const lead of leads) {
+    const skip = flagLeadForState(lead.state, allowedStates);
+    if (skip && lead.callStatus !== 'skipped' && lead.callStatus !== 'dnc' && lead.callStatus !== 'completed') {
+      await patchLead(lead.id, { callStatus: 'skipped', skipReason: skip });
+      flagged += 1;
+    } else if (!skip && lead.callStatus === 'skipped' && lead.skipReason?.startsWith('Excluded state')) {
+      await patchLead(lead.id, { callStatus: 'pending', skipReason: null });
+    }
+  }
+  return flagged;
+}

@@ -44,6 +44,7 @@ import { PendingSendsPanel } from './components/PendingSendsPanel.js';
 import { AiCallConsentPanel } from './components/AiCallConsentPanel.js';
 import { PilotApplicationsPanel } from './components/PilotApplicationsPanel.js';
 import { NewsroomPanel } from './components/NewsroomPanel.js';
+import { OutboundCampaignsPanel } from './components/OutboundCampaignsPanel.js';
 import {
   Target,
   Rocket,
@@ -361,6 +362,7 @@ function Sidebar({
       label: 'CRM',
       items: [
         { id: 'atlas-crm', label: 'Atlas CRM', icon: <BookUser size={16} /> },
+        { id: 'call-campaigns', label: 'Campaigns', icon: <PhoneCall size={16} /> },
         { id: 'deals', label: 'Pipeline', icon: <CircleDollarSign size={16} /> },
         { id: 'contacts', label: 'Contacts', icon: <BookUser size={16} /> },
         { id: 'companies', label: 'Companies', icon: <Building2 size={16} /> },
@@ -749,6 +751,7 @@ function MobileBottomBar({
   const quickNav = [
     { id: 'command', icon: <Target size={20} />, label: 'Command' },
     { id: 'sales-ops', icon: <Rocket size={20} />, label: 'Revenue' },
+    { id: 'call-campaigns', icon: <PhoneCall size={20} />, label: 'Campaigns' },
     { id: 'approvals', icon: <ShieldCheck size={20} />, label: 'Approvals' },
     { id: 'agents', icon: <Network size={20} />, label: 'Workforce' },
     { id: 'settings', icon: <SettingsIcon size={20} />, label: 'Settings' },
@@ -975,6 +978,7 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
     'sales-ops': <SalesOperationsPanel />,
     leads: <LeadsPanel />,
     'atlas-crm': <AtlasCrmPanel onNavigate={setActivePage} onOpenContact={(id) => openCrmRecord('contacts', id)} />,
+    'call-campaigns': <OutboundCampaignsPanel />,
     contacts: <ContactsPanel initialContactId={crmRecord?.page === 'contacts' ? crmRecord.id : undefined} />,
     deals: <DealsPipelinePanel onOpenCompany={(id) => openCrmRecord('companies', id)} />,
     companies: <CompaniesPanel initialCompanyId={crmRecord?.page === 'companies' ? crmRecord.id : undefined} />,
@@ -1027,6 +1031,7 @@ function AppContent({ onLogout }: { onLogout: () => void }) {
     'sales-ops': { title: 'Revenue Operations', kicker: 'Revenue' },
     leads: { title: 'Prospects', kicker: 'Revenue' },
     'atlas-crm': { title: 'Atlas CRM', kicker: 'CRM' },
+    'call-campaigns': { title: 'Campaigns', kicker: 'CRM' },
     contacts: { title: 'Contacts', kicker: 'Revenue' },
     deals: { title: 'Pipeline', kicker: 'Revenue' },
     companies: { title: 'Companies', kicker: 'Revenue' },
