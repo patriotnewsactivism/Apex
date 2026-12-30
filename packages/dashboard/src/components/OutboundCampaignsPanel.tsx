@@ -297,7 +297,7 @@ function AgentSettings({ campaignId, config }: { campaignId: string; config: any
   const preview = async () => {
     const blob = await api.outboundCampaigns.previewVoice({
       voiceId: draft.voiceId,
-      text: `Hi, this is ${draft.callerName} with ${draft.sellerName}.`,
+      text: `Hey, this is ${draft.callerName} with ${draft.sellerName}.`,
       speed: draft.speakingRate,
       emotion: draft.emotion,
       volume: draft.volume,
@@ -341,6 +341,8 @@ function AgentSettings({ campaignId, config }: { campaignId: string; config: any
         </button>
       ))}
       <label>Business name<input style={field} value={draft.sellerName} onChange={(e) => setDraft({ ...draft, sellerName: e.target.value })} /></label>
+      <label>Callback number<input style={field} value={draft.callbackNumber ?? '(346) 646-0065'} onChange={(e) => setDraft({ ...draft, callbackNumber: e.target.value })} /></label>
+      <label>Voicemail<textarea style={{ ...field, minHeight: 90 }} value={draft.voicemailTemplate ?? ''} onChange={(e) => setDraft({ ...draft, voicemailTemplate: e.target.value })} /></label>
       <label>Speed {draft.speakingRate}<input type="range" min={0.6} max={1.5} step={0.05} value={draft.speakingRate} onChange={(e) => setDraft({ ...draft, speakingRate: Number(e.target.value) })} /></label>
       <label>Emotion
         <select style={field} value={draft.emotion} onChange={(e) => setDraft({ ...draft, emotion: e.target.value })}>
@@ -401,7 +403,7 @@ function CadenceSettings({ campaignId, config }: { campaignId: string; config: a
       <label>Max call length (seconds)<input style={field} type="number" value={cadence.maxCallSeconds ?? 240} onChange={(e) => setCadence({ ...cadence, maxCallSeconds: Number(e.target.value) })} /></label>
       <label style={{ display: 'flex', gap: 8 }}><input type="checkbox" checked={compliance.recordingDisclosure} onChange={(e) => setCompliance({ ...compliance, recordingDisclosure: e.target.checked })} /> Recording announcement (off by default)</label>
       <label style={{ display: 'flex', gap: 8 }}><input type="checkbox" checked={compliance.landlineOnlyUnlessConsent} onChange={(e) => setCompliance({ ...compliance, landlineOnlyUnlessConsent: e.target.checked })} /> Landline only unless consent recorded</label>
-      <div style={{ fontSize: 13 }}>Allowed states (all-party consent states start unchecked)</div>
+      <div style={{ fontSize: 13 }}>Allowed states (all-party consent states, Maine, and Colorado start unchecked)</div>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
         {(meta.data?.states ?? []).map((state) => (
           <label key={state} style={{ fontSize: 12, border: '1px solid var(--color-apex-line)', borderRadius: 6, padding: '4px 6px' }}>
@@ -417,24 +419,7 @@ function CadenceSettings({ campaignId, config }: { campaignId: string; config: a
           </label>
         ))}
       </div>
-      <div style={{ fontSize: 13 }}>AI disclosure by state (Maine on; Colorado on from 2027-01-01)</div>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-        {(meta.data?.states ?? []).map((state) => {
-          const fallback = Boolean(meta.data?.aiDisclosureDefaults?.[state]);
-          const current = Object.prototype.hasOwnProperty.call(compliance.aiDisclosureByState, state)
-            ? Boolean(compliance.aiDisclosureByState[state])
-            : fallback;
-          return (
-            <label key={state} style={{ fontSize: 12, border: '1px solid var(--color-apex-line)', borderRadius: 6, padding: '4px 6px' }}>
-              <input
-                type="checkbox"
-                checked={current}
-                onChange={(e) => setCompliance({ ...compliance, aiDisclosureByState: { ...compliance.aiDisclosureByState, [state]: e.target.checked } })}
-              /> {state}
-            </label>
-          );
-        })}
-      </div>
+      <div style={{ fontSize: 13 }}>Daniel does not volunteer that he is an AI. Maine and Colorado are skipped by default. If someone asks, he answers truthfully and keeps going.</div>
       <button className="btn-primary" onClick={() => save.mutate()}>Save cadence and compliance</button>
     </div>
   );

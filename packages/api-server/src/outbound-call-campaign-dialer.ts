@@ -165,7 +165,7 @@ export async function previewCartesiaVoice(input: {
     },
     body: JSON.stringify({
       model_id: input.modelId || CARTESIA_SONIC_MODEL,
-      transcript: input.text.slice(0, 400),
+      transcript: input.text.slice(0, 1500),
       voice: input.voiceId || CARTESIA_DANIEL_VOICE_ID,
       language: 'en',
       output_format: { container: 'wav', encoding: 'pcm_s16le', sample_rate: 24000 },
@@ -461,9 +461,8 @@ async function beginConversation(sessionId: string, hello: string): Promise<void
   if (!fresh || fresh.status === 'ended') return;
   const parsed = leadAsParsed(lead);
   const built = buildCallScript(parsed, config, new Date());
-  const ask = parsed.decisionMakerName ? ` Hi, is ${parsed.decisionMakerName} available?` : '';
-  await speakOnCall(fresh, `${built.opening}${ask}`.trim(), config);
-  await appendTranscript(sessionId, 'Agent', `${built.opening}${ask}`.trim());
+  await speakOnCall(fresh, built.opening, config);
+  await appendTranscript(sessionId, 'Agent', built.opening);
 }
 
 async function endCallForLimit(sessionId: string, outcome: string, reply: string): Promise<void> {

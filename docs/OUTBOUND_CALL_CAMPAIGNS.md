@@ -18,11 +18,11 @@ Default provider is Cartesia Sonic (`sonic-3.6`) with Daniel (`47c38ca4-5f35-497
 
 ## Offer
 
-The default offer is a campaign field with an expiry. Until midnight America/Chicago on December 31, 2026, the agent mentions the year-end special, the care-plan waiver, and that these are the last two days of the year. It aims to book a quick callback with Don or log a $250 deposit intent. After the expiry the script stops mentioning the special. Change the offer text or expiry on the campaign Agent tab.
+The default offer is a campaign field with an expiry. Until midnight America/Chicago on December 31, 2026, the agent mentions the year-end special: a $500 one-page site, with the $150/month care plan waived for 3 months. It then asks for a quick call with Don or a free mockup. After the expiry the script stops mentioning the special. Change the offer text or expiry on the campaign Agent tab.
 
 ## Pickup and timing
 
-After answer the agent waits for the other party to speak (`Hello?`) before talking. Telnyx answering-machine detection separates voicemail from a person. The agent pauses briefly, then identifies the business and asks for the owner by name. It does not assume the person who answered is the decision maker, and it does not pitch until that person confirms. If the answerer is not the right contact, the agent asks once for the best person, a time, and a callback number or email, then wraps up without repeating the pitch. An IVR or another AI gets a short goodbye. Ring timeout defaults to 40 seconds and is a cadence setting. A call ends after 4 minutes, or sooner if the conversation loops. Tunable settings: wait-for-hello, hello timeout, pause, silence endpointing, barge-in, ring timeout, max call length. Test calls log milliseconds from hello to the agent's first word.
+After answer the agent waits for the other party to speak (`Hello?`) before talking. Telnyx answering-machine detection separates voicemail from a person. The agent pauses briefly, then says it is Daniel with Don Matthews Design and asks for the owner by name, or for the owner or manager if no name is known. Daniel does not volunteer that he is an AI. If anyone asks whether the caller is human or AI, the answer is truthful and the call continues. The agent does not assume the person who answered is the decision maker. After the owner or the person who handles the website confirms, Daniel asks one question about how customers find the business, then names the specific website problem, what it costs them, and how the site would be fixed. He mentions one or two real projects only: Hudson County Truth, Give-A-Gallon, We The People News, Free Press Pass, or BuildMyBot, matched to the business. He points them to the work at Don Matthews dot lyve, spoken with Cartesia phonemes so "live" rhymes with "five". He pitches once. If that person is not there, it asks whether anyone handles social media, the website, or online presence. If yes, it asks to be transferred or for a name and best time. If no, it asks for the best callback time and a number or email, then wraps up. Voicemail is a short message that leaves the campaign callback number, default `(346) 646-0065`. An IVR or another AI gets a short goodbye. Ring timeout defaults to 40 seconds and is a cadence setting. A call ends after 4 minutes, or sooner if the conversation loops. Tunable settings: wait-for-hello, hello timeout, pause, silence endpointing, barge-in, ring timeout, max call length, callback number. Test calls log milliseconds from hello to the agent's first word. The spoken script lives in `packages/core/src/outbound-call-campaign.ts`. The dialer in `packages/api-server/src/outbound-call-campaign-dialer.ts` speaks that greeting and voicemail.
 
 ## Compliance defaults
 
@@ -30,10 +30,9 @@ After answer the agent waits for the other party to speak (`Hello?`) before talk
 - Auto-dial only business landlines unless `consent_recorded` is true. FCC treats AI voices as artificial voice under the TCPA.
 - Internal DNC plus CRM do-not-contact. Spoken "stop" / "do not call" writes the internal list immediately.
 - Calling window default 9 AM–5 PM local, weekdays, in the lead's time zone.
-- Allowed states default to every US state except all-party recording-consent states: CA, CT, DE, FL, IL, MD, MA, MI, MT, NV, NH, OR, PA, WA. Excluded leads are flagged and skipped.
+- Allowed states default to every US state except all-party recording-consent states (CA, CT, DE, FL, IL, MD, MA, MI, MT, NV, NH, OR, PA, WA) and the AI-disclosure states Maine and Colorado. Those leads are flagged `skipped: state AI-disclosure law` at import and at dial time.
 - Recording announcement is **off**.
-- Every call still opens by naming the business.
-- Up-front "I'm an AI assistant" is per state: default on for Maine, on for Colorado for calls dated 2027-01-01 or later, off elsewhere. If anyone asks whether they are talking to a human or AI, the agent answers truthfully in every state.
+- Every call opens by saying Daniel with Don Matthews Design. Daniel does not volunteer that he is an AI. If anyone asks whether they are talking to a human or AI, the agent answers truthfully and keeps going.
 
 The National Do Not Call Registry is not connected. Upload or add numbers to the internal list, and keep CRM suppressions current.
 

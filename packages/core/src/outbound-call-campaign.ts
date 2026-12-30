@@ -46,8 +46,15 @@ export const ALL_PARTY_CONSENT_STATES = [
   'CA', 'CT', 'DE', 'FL', 'IL', 'MD', 'MA', 'MI', 'MT', 'NV', 'NH', 'OR', 'PA', 'WA',
 ] as const;
 
-export const DEFAULT_ALLOWED_STATES: readonly string[] = US_STATES.filter(
+/** Maine and Colorado require an up-front AI disclosure. This campaign does not volunteer that, so those states are skipped by default. */
+export const AI_DISCLOSURE_BLOCKED_STATES = ['ME', 'CO'] as const;
+
+export const PREVIOUS_DEFAULT_ALLOWED_STATES: readonly string[] = US_STATES.filter(
   (state) => !(ALL_PARTY_CONSENT_STATES as readonly string[]).includes(state),
+);
+
+export const DEFAULT_ALLOWED_STATES: readonly string[] = PREVIOUS_DEFAULT_ALLOWED_STATES.filter(
+  (state) => !(AI_DISCLOSURE_BLOCKED_STATES as readonly string[]).includes(state),
 );
 
 export const COLORADO_AI_DISCLOSURE_EFFECTIVE = '2027-01-01';
@@ -78,7 +85,11 @@ export const DEFAULT_OFFER_TEXT =
 
 export const DEFAULT_OFFER_EXPIRES_AT = '2026-12-31T23:59:59-06:00';
 
-export const DEFAULT_SCRIPT_TEMPLATE = [
+export const DEFAULT_SELLER_NAME = 'Don Matthews Design';
+export const DEFAULT_CALLBACK_NUMBER = '(346) 646-0065';
+export const PREVIOUS_SELLER_NAME = 'Don Matthews Web Design';
+
+export const PREVIOUS_SCRIPT_TEMPLATE = [
   '{{opening}}',
   'Hi, is {{decision_maker_name}} available?',
   'I noticed {{website_problem}} on the {{business_name}} website.',
@@ -87,8 +98,25 @@ export const DEFAULT_SCRIPT_TEMPLATE = [
   'I can book a quick callback with Don, or note a $250 deposit if you want us to start.',
 ].join(' ');
 
-export const DEFAULT_VOICEMAIL_TEMPLATE =
+export const PREVIOUS_VOICEMAIL_TEMPLATE =
   'Hi, this is {{caller_name}} with {{seller_name}} calling for {{decision_maker_name}} at {{business_name}}. We can fix {{website_problem}}. Please call us back. Thank you.';
+
+/** Spoken form of donmatthews.live. Cartesia phonemes force "live" to rhyme with "five". */
+export const PORTFOLIO_SPEECH = 'Don Matthews dot <<ˈ|l|aɪ|v>>';
+
+export const DEFAULT_PITCH =
+  "I noticed {{website_problem}} on your website. When someone looks you up on their phone and hits that, they bounce, and you lose the trust of a customer who was ready to call. We'd fix it with a clean site that works on a phone and makes it easy to reach you.";
+
+export const DEFAULT_SCRIPT_TEMPLATE = [
+  '{{opening}}',
+  DEFAULT_PITCH,
+  `You can see the work at ${PORTFOLIO_SPEECH}.`,
+  '{{offer}}',
+  'Would a quick call with Don work, or would a free mockup be more useful?',
+].join(' ');
+
+export const DEFAULT_VOICEMAIL_TEMPLATE =
+  "Hey, it's {{caller_name}} with {{seller_name}}. I was taking a look at {{business_name}}'s website and noticed {{website_problem}}. Give me a call back when you get a sec at {{callback_number}}. Thanks!";
 
 export type CallLiveStatus = 'queued' | 'dialing' | 'ringing' | 'connected' | 'voicemail' | 'ended' | 'failed';
 export type CallStage =
@@ -163,6 +191,7 @@ export interface CampaignAgentConfig {
   voicemailTemplate: string;
   callerName: string;
   sellerName: string;
+  callbackNumber: string;
 }
 
 export interface CampaignCadenceConfig {
@@ -261,7 +290,7 @@ const STATE_NAMES: Record<string, string> = {
 };
 
 export function defaultCampaignConfig(env: NodeJS.ProcessEnv = process.env): OutboundCampaignConfig {
-  const seller = env.APEX_SELLER_BRAND?.trim() || env.OUTBOUND_CAMPAIGN_SELLER_NAME?.trim() || 'Don Matthews Web Design';
+  const seller = env.APEX_SELLER_BRAND?.trim() || env.OUTBOUND_CAMPAIGN_SELLER_NAME?.trim() || DEFAULT_SELLER_NAME;
   return {
     agent: {
       agentId: 'RT01',
@@ -283,7 +312,8 @@ export function defaultCampaignConfig(env: NodeJS.ProcessEnv = process.env): Out
       scriptTemplate: DEFAULT_SCRIPT_TEMPLATE,
       voicemailTemplate: DEFAULT_VOICEMAIL_TEMPLATE,
       callerName: env.OUTBOUND_CAMPAIGN_CALLER_NAME?.trim() || 'Daniel',
-      sellerName: seller,
+      sellerName: seller === PREVIOUS_SELLER_NAME ? DEFAULT_SELLER_NAME : seller,
+      callbackNumber: env.OUTBOUND_CAMPAIGN_CALLBACK_NUMBER?.trim() || DEFAULT_CALLBACK_NUMBER,
     },
     offer: {
       text: DEFAULT_OFFER_TEXT,
@@ -396,16 +426,30 @@ export function aiDisclosureRequired(
   return defaultAiDisclosureRequired(state, at, timeZone);
 }
 
-export function callerOpening(config: CampaignAgentConfig, discloseAi: boolean): string {
+export function spokenSellerName(config: Pick<CampaignAgentConfig, 'sellerName'>): string {
+  const seller = config.sellerName.trim();
+  if (!seller || seller === PREVIOUS_SELLER_NAME) return DEFAULT_SELLER_NAME;
+  return seller;
+}
+
+export function callerOpening(config: CampaignAgentConfig, _discloseAi = false): string {
   const who = config.spokenName?.trim() || config.callerName.trim() || 'Daniel';
-  const seller = config.sellerName.trim() || 'Don Matthews Web Design';
-  if (discloseAi) return `Hi, this is ${who}, an AI assistant with ${seller}.`;
-  return `Hi, this is ${who} with ${seller}.`;
+  const seller = spokenSellerName(config);
+  return `Hey, this is ${who} with ${seller}.`;
+}
+
+export function lookingForLine(decisionMakerName: string | null | undefined): string {
+  const name = decisionMakerName?.trim();
+  if (name) return `I'm looking for ${name}.`;
+  return "I'm looking for the owner or manager.";
+}
+
+export function callGreeting(config: CampaignAgentConfig, discloseAi: boolean, decisionMakerName: string | null | undefined): string {
+  return `${callerOpening(config, discloseAi)} ${lookingForLine(decisionMakerName)}`;
 }
 
 export function truthfulAiAnswer(config: CampaignAgentConfig): string {
-  const seller = config.sellerName.trim() || 'Don Matthews Web Design';
-  return `I'm an AI assistant calling on behalf of ${seller}.`;
+  return `Yes, I'm an AI assistant with ${spokenSellerName(config)}.`;
 }
 
 export function asksIfHumanOrAi(text: string): boolean {
@@ -574,7 +618,8 @@ export function leadTemplateVars(
     state: lead.state || '',
     what_they_do: lead.whatTheyDo || '',
     caller_name: config.spokenName || config.callerName,
-    seller_name: config.sellerName,
+    seller_name: spokenSellerName(config),
+    callback_number: config.callbackNumber?.trim() || DEFAULT_CALLBACK_NUMBER,
     offer: '',
   };
 }
@@ -595,18 +640,19 @@ export function offerUrgencyLine(offer: CampaignOfferConfig, at: Date): string {
 
 export function activeOfferSpeech(config: OutboundCampaignConfig, at: Date): string {
   if (!offerIsActive(config.offer, at)) return '';
-  const urgency = offerUrgencyLine(config.offer, at);
-  return [config.offer.text.trim(), urgency].filter(Boolean).join(' ');
+  if (config.offer.text.trim() === DEFAULT_OFFER_TEXT) {
+    return 'Through December 31, a one-page site is $500, and we waive the $150 a month care plan for the first 3 months.';
+  }
+  return config.offer.text.trim();
 }
 
 export function buildCallScript(lead: ParsedLeadRow, config: OutboundCampaignConfig, at: Date): { opening: string; script: string; aiDisclosure: boolean; timezone: string | null } {
   const timezone = timezoneForLead(lead.state, lead.phoneE164);
-  const disclose = aiDisclosureRequired(lead.state, at, timezone, config.compliance.aiDisclosureByState);
-  const opening = callerOpening(config.agent, disclose);
+  const opening = callGreeting(config.agent, false, lead.decisionMakerName);
   const vars = leadTemplateVars(lead, config.agent, opening);
   vars.offer = activeOfferSpeech(config, at);
   const script = renderCampaignTemplate(config.agent.scriptTemplate, vars).replace(/\s+/g, ' ').trim();
-  return { opening, script, aiDisclosure: disclose, timezone };
+  return { opening, script, aiDisclosure: false, timezone };
 }
 
 export function stateAllowed(state: string | null | undefined, allowedStates: string[]): boolean {
@@ -637,7 +683,11 @@ export function decideDial(input: {
     return fail('Number is on a Do Not Call list.', 'dnc');
   }
   if (config.compliance.guardrailsOn && !stateAllowed(lead.state, config.compliance.allowedStates)) {
-    return fail(`Lead state ${normalizeState(lead.state) ?? lead.state ?? 'unknown'} is not in the allowed-states list.`, 'skipped');
+    const code = normalizeState(lead.state) ?? lead.state ?? 'unknown';
+    if ((AI_DISCLOSURE_BLOCKED_STATES as readonly string[]).includes(code)) {
+      return fail('skipped: state AI-disclosure law', 'skipped');
+    }
+    return fail(`Lead state ${code} is not in the allowed-states list.`, 'skipped');
   }
   if (config.compliance.guardrailsOn && config.compliance.landlineOnlyUnlessConsent) {
     const consented = Boolean(lead.consentRecorded);
@@ -716,18 +766,89 @@ export function detectSentiment(text: string): CallSentiment {
   return 'neutral';
 }
 
-const CALLBACK_ASK = 'Who is the best person to speak with, what time works, and is there a callback number or email I should use?';
+const ONLINE_PRESENCE_ASK = 'No problem. Is there anyone there who handles your social media, website, or online presence?';
+const TRANSFER_ASK = "Great. Can you transfer me, or what's their name and the best time to reach them?";
+const CALLBACK_DETAILS_ASK = "What's the best time to call back, and is there a number or email I should use?";
+const NEXT_STEP_ASK = 'Would a quick call with Don work, or would a free mockup be more useful?';
 
 function agentTurnCount(transcript: string): number {
   return transcript.split('\n').filter((line) => line.startsWith('Agent:')).length;
 }
 
 function pitchAlreadySpoken(transcript: string): boolean {
-  return /\b(i noticed|year-end 2026 special|we can fix or rebuild)\b/i.test(transcript);
+  return /\b(attractive online presence|i noticed|year-end 2026 special|one-page site is \$500)\b/i.test(transcript);
+}
+
+function onlinePresenceAsked(transcript: string): boolean {
+  return /online presence/i.test(transcript) && /social media, website/i.test(transcript);
+}
+
+function transferAsked(transcript: string): boolean {
+  return /transfer me/i.test(transcript);
 }
 
 function callbackAlreadyAsked(transcript: string): boolean {
-  return /best person to speak with/i.test(transcript);
+  return /best time to call back/i.test(transcript);
+}
+
+function handlesOnlinePresence(text: string): boolean {
+  return /\b(i do|i handle|that'?s me|that is me|i take care of|i'?m the one|i am the one)\b/i.test(text);
+}
+
+function saysYes(text: string): boolean {
+  return /^\s*(yes|yeah|yep|sure|i can|hold on)\b/i.test(text);
+}
+
+function saysNo(text: string): boolean {
+  return /\b(no|nope|nobody|no one|not really)\b/i.test(text);
+}
+
+function rapportQuestion(lead: ParsedLeadRow): string {
+  const what = lead.whatTheyDo?.trim();
+  if (what) return `So you're doing ${what}. How are people finding you these days?`;
+  return `How are people finding ${lead.businessName} these days?`;
+}
+
+function rapportAsked(transcript: string): boolean {
+  return /how are people finding you/i.test(transcript);
+}
+
+export function portfolioExamples(lead: Pick<ParsedLeadRow, 'industry' | 'whatTheyDo' | 'businessName'>): string {
+  const hay = `${lead.industry} ${lead.whatTheyDo} ${lead.businessName}`.toLowerCase();
+  if (/\b(news|press|media|publish|journal|newspaper)\b/.test(hay)) {
+    return 'One example is Hudson County Truth, a local news site. We gave it a sharper, modern brand and logo. We also built We The People News.';
+  }
+  if (/\b(nonprofit|non-profit|donat|charity|church|foundation)\b/.test(hay)) {
+    return 'One example is Give-A-Gallon, a full donation platform we built.';
+  }
+  if (/\b(bot|software|saas|automation|technology)\b/.test(hay)) {
+    return 'One example is BuildMyBot, where we build AI bots for businesses.';
+  }
+  return 'One example is Hudson County Truth, a local news site. We gave it a sharper, modern brand and logo.';
+}
+
+function pitchReply(input: { lead: ParsedLeadRow; config: OutboundCampaignConfig; at: Date; reaction?: string }): string {
+  const problem = input.lead.websiteProblem || 'a problem on the site';
+  const pitch = DEFAULT_PITCH.replace('{{website_problem}}', problem);
+  const offer = activeOfferSpeech(input.config, input.at);
+  const reaction = input.reaction?.trim() ? `${input.reaction.trim()} ` : '';
+  return `${reaction}${pitch} ${portfolioExamples(input.lead)} You can see the work at ${PORTFOLIO_SPEECH}. ${offer} ${NEXT_STEP_ASK}`.replace(/\s+/g, ' ').trim();
+}
+
+function continueAfterAiAnswer(input: {
+  transcript: string;
+  stage: CallStage;
+  lead: ParsedLeadRow;
+  config: OutboundCampaignConfig;
+  at: Date;
+}): string {
+  const answer = truthfulAiAnswer(input.config.agent);
+  if (pitchAlreadySpoken(input.transcript)) return `${answer} ${NEXT_STEP_ASK}`;
+  if (input.stage === 'decision_maker' || input.stage === 'interested' || input.stage === 'booking' || rapportAsked(input.transcript)) {
+    if (!rapportAsked(input.transcript)) return `${answer} ${rapportQuestion(input.lead)}`;
+    return `${answer} ${pitchReply({ lead: input.lead, config: input.config, at: input.at })}`;
+  }
+  return `${answer} ${lookingForLine(input.lead.decisionMakerName)}`;
 }
 
 export function nextConversationTurn(input: {
@@ -742,9 +863,8 @@ export function nextConversationTurn(input: {
 }): { reply: string; stage: CallStage; hangup: boolean; outcome: string | null } {
   const utterance = input.lastUtterance.trim();
   const at = input.at ?? new Date();
-  const offerLine = activeOfferSpeech(input.config, at);
-  const closeAsk = `I can book a quick callback with ${input.config.offer?.callbackWith || 'Don'}, or note a $${input.config.offer?.depositUsd ?? 250} deposit if you want us to start. Which do you prefer?`;
-  const name = input.lead.decisionMakerName || 'the owner';
+  const closeAsk = NEXT_STEP_ASK;
+  const name = input.lead.decisionMakerName?.trim() || '';
   const maxMs = (input.config.cadence.maxCallSeconds || 240) * 1000;
   const wrap = (outcome: string, reply = 'Thanks for your time. Have a good day.') => ({
     reply, stage: 'ended' as const, hangup: true, outcome,
@@ -757,7 +877,12 @@ export function nextConversationTurn(input: {
     return wrap('loop_ended', 'I do not want to keep you. Thanks for your time. Goodbye.');
   }
   if (asksIfHumanOrAi(utterance)) {
-    return { reply: truthfulAiAnswer(input.config.agent), stage: input.stage, hangup: false, outcome: null };
+    return {
+      reply: continueAfterAiAnswer({ transcript: input.transcript, stage: input.stage, lead: input.lead, config: input.config, at }),
+      stage: input.stage,
+      hangup: false,
+      outcome: null,
+    };
   }
   if (detectDncPhrase(utterance)) {
     return {
@@ -781,30 +906,46 @@ export function nextConversationTurn(input: {
   }
 
   const stage = detectStage(utterance, input.stage);
-  const wrongContact = looksLikeWrongContact(utterance) || input.stage === 'gatekeeper' || stage === 'gatekeeper';
-  if (wrongContact && !confirmsDecisionMaker(utterance, input.lead.decisionMakerName)) {
-    if (callbackAlreadyAsked(input.transcript)) {
-      return wrap('wrong_contact', 'Thanks, that helps. I will follow up with the right person. Have a good day.');
+  const confirmedOwner = confirmsDecisionMaker(utterance, input.lead.decisionMakerName);
+  const onlineHandler = onlinePresenceAsked(input.transcript) && handlesOnlinePresence(utterance);
+  const wrongContact = !confirmedOwner && !onlineHandler && (looksLikeWrongContact(utterance) || input.stage === 'gatekeeper' || stage === 'gatekeeper');
+  if (wrongContact) {
+    if (callbackAlreadyAsked(input.transcript) || transferAsked(input.transcript)) {
+      return wrap('wrong_contact', 'Thanks, that helps. I’ll follow up from there. Have a good day.');
     }
-    return { reply: `Thanks. ${CALLBACK_ASK}`, stage: 'gatekeeper', hangup: false, outcome: null };
+    if (onlinePresenceAsked(input.transcript)) {
+      if (saysNo(utterance)) {
+        return { reply: CALLBACK_DETAILS_ASK, stage: 'gatekeeper', hangup: false, outcome: null };
+      }
+      return { reply: TRANSFER_ASK, stage: 'gatekeeper', hangup: false, outcome: null };
+    }
+    return { reply: ONLINE_PRESENCE_ASK, stage: 'gatekeeper', hangup: false, outcome: null };
   }
   if (stage === 'not_interested') {
     return { reply: 'Thanks for your time. Have a good day.', stage, hangup: true, outcome: 'not_interested' };
   }
   if (stage === 'callback') {
     if (callbackAlreadyAsked(input.transcript)) {
-      return wrap('callback_requested', 'Thanks. I will pass that along. Have a good day.');
+      return wrap('callback_requested', 'Thanks. I’ll pass that along. Have a good day.');
     }
-    return { reply: `Of course. ${CALLBACK_ASK}`, stage: 'callback', hangup: false, outcome: 'callback_requested' };
+    return { reply: CALLBACK_DETAILS_ASK, stage: 'callback', hangup: false, outcome: 'callback_requested' };
   }
 
-  const confirmed = confirmsDecisionMaker(utterance, input.lead.decisionMakerName) || input.stage === 'decision_maker' || input.stage === 'interested' || input.stage === 'booking';
+  const confirmed = confirmedOwner || onlineHandler || input.stage === 'decision_maker' || input.stage === 'interested' || input.stage === 'booking';
   if (!confirmed) {
-    if (callbackAlreadyAsked(input.transcript)) {
+    if (saysYes(utterance) && !onlinePresenceAsked(input.transcript)) {
+      return {
+        reply: name ? `Great, is this ${name}?` : 'Great, am I speaking with the owner or manager?',
+        stage: 'opening',
+        hangup: false,
+        outcome: null,
+      };
+    }
+    if (callbackAlreadyAsked(input.transcript) || onlinePresenceAsked(input.transcript)) {
       return wrap('no_decision', 'Thanks for your time. Have a good day.');
     }
     return {
-      reply: `I'm calling for ${name}. Are they available?`,
+      reply: lookingForLine(name),
       stage: 'opening',
       hangup: false,
       outcome: null,
@@ -833,12 +974,14 @@ export function nextConversationTurn(input: {
   if (stage === 'objection') {
     return { reply: 'Understood. If it helps later, we can send a short quote with no obligation.', stage, hangup: false, outcome: null };
   }
+  if (!rapportAsked(input.transcript)) {
+    return { reply: rapportQuestion(input.lead), stage: 'decision_maker', hangup: false, outcome: null };
+  }
   if (pitchAlreadySpoken(input.transcript)) {
     return { reply: closeAsk, stage: 'decision_maker', hangup: false, outcome: null };
   }
-  const problem = input.lead.websiteProblem || 'an issue on the website';
   return {
-    reply: `Thanks. I noticed ${problem}. ${offerLine || 'We can fix or rebuild the site.'} ${closeAsk}`.replace(/\s+/g, ' ').trim(),
+    reply: pitchReply({ lead: input.lead, config: input.config, at, reaction: 'Got it.' }),
     stage: 'decision_maker',
     hangup: false,
     outcome: null,
@@ -879,9 +1022,11 @@ export function mergeConfig(base: OutboundCampaignConfig, patch: Partial<{
   compliance: Partial<CampaignComplianceConfig>;
   offer: Partial<CampaignOfferConfig>;
 }>): OutboundCampaignConfig {
-  const allowed = patch.compliance?.allowedStates
-    ? patch.compliance.allowedStates.map((state) => normalizeState(state)).filter((state): state is string => Boolean(state))
-    : base.compliance.allowedStates;
+  const allowed = upgradeAllowedStates(
+    patch.compliance?.allowedStates
+      ? patch.compliance.allowedStates.map((state) => normalizeState(state)).filter((state): state is string => Boolean(state))
+      : base.compliance.allowedStates,
+  );
   const reps = (patch.agent?.reps ?? base.agent.reps ?? DEFAULT_SALES_REPS).map((rep) => ({
     id: String(rep.id || '').trim().toUpperCase() || 'RT01',
     spokenName: String(rep.spokenName || 'Daniel').trim() || 'Daniel',
@@ -910,6 +1055,10 @@ export function mergeConfig(base: OutboundCampaignConfig, patch: Partial<{
       bargeInSensitivity: clampFloat(patch.agent?.bargeInSensitivity ?? base.agent.bargeInSensitivity, 0.1, 1),
       waitForHello: patch.agent?.waitForHello ?? base.agent.waitForHello,
       emotion: (patch.agent?.emotion ?? base.agent.emotion) || 'calm',
+      sellerName: spokenSellerName({ sellerName: patch.agent?.sellerName ?? base.agent.sellerName }),
+      callbackNumber: (patch.agent?.callbackNumber ?? base.agent.callbackNumber ?? DEFAULT_CALLBACK_NUMBER).trim() || DEFAULT_CALLBACK_NUMBER,
+      scriptTemplate: upgradeTemplate(patch.agent?.scriptTemplate ?? base.agent.scriptTemplate, PREVIOUS_SCRIPT_TEMPLATE, DEFAULT_SCRIPT_TEMPLATE),
+      voicemailTemplate: upgradeTemplate(patch.agent?.voicemailTemplate ?? base.agent.voicemailTemplate, PREVIOUS_VOICEMAIL_TEMPLATE, DEFAULT_VOICEMAIL_TEMPLATE),
     },
     cadence: {
       ...base.cadence,
@@ -941,6 +1090,12 @@ export function mergeConfig(base: OutboundCampaignConfig, patch: Partial<{
   };
 }
 
+function upgradeTemplate(current: string | undefined, previous: string, next: string): string {
+  const value = (current ?? '').trim();
+  if (!value || value === previous) return next;
+  return value;
+}
+
 function clampInt(value: number, min: number, max: number): number {
   if (!Number.isFinite(value)) return min;
   return Math.min(max, Math.max(min, Math.round(value)));
@@ -962,5 +1117,14 @@ export function isMachineGreeting(text: string): boolean {
 export function flagLeadForState(state: string | null | undefined, allowedStates: string[]): string | null {
   if (stateAllowed(state, allowedStates)) return null;
   const code = normalizeState(state ?? '') ?? (state || 'unknown');
+  if ((AI_DISCLOSURE_BLOCKED_STATES as readonly string[]).includes(code)) return 'skipped: state AI-disclosure law';
   return `Excluded state ${code}: not in the campaign allowed-states list.`;
+}
+
+function upgradeAllowedStates(states: string[]): string[] {
+  const normalized = states.map((state) => normalizeState(state)).filter((state): state is string => Boolean(state));
+  const previous = new Set(PREVIOUS_DEFAULT_ALLOWED_STATES);
+  const sameAsPreviousDefault = normalized.length === previous.size && normalized.every((state) => previous.has(state));
+  if (sameAsPreviousDefault) return [...DEFAULT_ALLOWED_STATES];
+  return normalized.length > 0 ? normalized : [...DEFAULT_ALLOWED_STATES];
 }
