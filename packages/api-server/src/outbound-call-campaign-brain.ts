@@ -177,7 +177,7 @@ export function setBrainFetchForTests(replacement: FetchLike | null): void {
 
 export function brainTimeoutMs(): number {
   const n = Number(process.env.OUTBOUND_BRAIN_TIMEOUT_MS);
-  return Number.isFinite(n) && n >= 300 ? n : 450;
+  return Number.isFinite(n) && n >= 300 ? n : 600;
 }
 
 export function brainEnabled(): boolean {
@@ -206,7 +206,7 @@ async function groqChat(model: string, messages: ReturnType<typeof buildBrainMes
 export async function generateBrainReply(input: BrainInput): Promise<BrainResult> {
   const started = Date.now();
   if (!brainEnabled()) return { reply: null, provider: 'none', latencyMs: 0, reason: 'disabled_or_no_key' };
-  const models = [process.env.OUTBOUND_BRAIN_MODEL?.trim() || 'llama-3.1-8b-instant', 'openai/gpt-oss-20b'];
+  const models = [process.env.OUTBOUND_BRAIN_MODEL?.trim() || 'openai/gpt-oss-20b', 'openai/gpt-oss-120b'];
   const messages = buildBrainMessages(input);
   const deadline = started + brainTimeoutMs();
   let lastReason = 'error';
