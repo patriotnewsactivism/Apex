@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Headphones, Phone, PhoneOff, Play, Pause, ShieldAlert, Volume2 } from 'lucide-react';
+import { Headphones, Phone, PhoneOff, Play, Pause, ShieldAlert } from 'lucide-react';
 import { api } from '../lib/api.js';
+import { LiveCallMuteControls } from './LiveCallMuteControls.js';
 import { useIsMobile } from '../hooks/useIsMobile.js';
 
 type Tab = 'live' | 'leads' | 'import' | 'agent' | 'cadence' | 'timeline';
@@ -17,21 +18,6 @@ const field: React.CSSProperties = {
   color: 'var(--color-apex-text)',
   fontSize: 14,
 };
-
-function decodeMulaw(payload: string): Float32Array<ArrayBuffer> {
-  const binary = atob(payload);
-  const out = new Float32Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) {
-    const mu = ~binary.charCodeAt(i) & 0xff;
-    const sign = mu & 0x80;
-    const exponent = (mu >> 4) & 0x07;
-    const mantissa = mu & 0x0f;
-    let sample = ((mantissa << 3) + 0x84) << exponent;
-    sample -= 0x84;
-    out[i] = (sign ? -sample : sample) / 32768;
-  }
-  return out;
-}
 
 export function OutboundCampaignsPanel() {
   const mobile = useIsMobile();
@@ -179,8 +165,8 @@ function LiveMonitor({ campaignId, detail }: { campaignId: string; detail: Await
           </div>
           {call.helloToFirstWordMs != null && <div style={{ fontSize: 12 }}>Hello → first word: {call.helloToFirstWordMs} ms</div>}
           {call.websiteContactName && <div style={{ fontSize: 12 }}>Website contact: {call.websiteContactName}{call.websiteContactRole ? ` (${call.websiteContactRole})` : ''}</div>}
+          <LiveCallMuteControls campaignId={campaignId} callId={call.id} initialAgentMuted={call.agentMuted === true} onChanged={refresh} />
           <pre style={{ whiteSpace: 'pre-wrap', fontSize: 12, margin: 0, maxHeight: 180, overflow: 'auto' }}>{call.transcript || 'Waiting for transcript…'}</pre>
-          <ListenButton callId={call.id} />
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <button className="btn-secondary" onClick={() => join.mutate({ id: call.id, role: 'monitor' })}><Headphones size={14} /> Listen on phone</button>
             <button className="btn-secondary" onClick={() => join.mutate({ id: call.id, role: 'whisper' })}>Whisper</button>
@@ -199,39 +185,6 @@ function LiveMonitor({ campaignId, detail }: { campaignId: string; detail: Await
         </div>
       ))}
     </div>
-  );
-}
-
-function ListenButton({ callId }: { callId: string }) {
-  const ctx = useRef<AudioContext | null>(null);
-  const [on, setOn] = useState(false);
-  const start = async () => {
-    const { ticket } = await api.auth.websocketTicket();
-    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-    const ws = new WebSocket(`${proto}://${location.host}/api/outbound-campaigns/listen?callId=${encodeURIComponent(callId)}&ticket=${encodeURIComponent(ticket)}`);
-    const audio = new AudioContext({ sampleRate: 8000 });
-    ctx.current = audio;
-    ws.onmessage = (event) => {
-      try {
-        const msg = JSON.parse(String(event.data)) as { event?: string; media?: { payload?: string } };
-        if (msg.event !== 'media' || !msg.media?.payload) return;
-        const samples = decodeMulaw(msg.media.payload);
-        const buffer = audio.createBuffer(1, samples.length, 8000);
-        buffer.copyToChannel(samples, 0);
-        const src = audio.createBufferSource();
-        src.buffer = buffer;
-        src.connect(audio.destination);
-        src.start();
-      } catch {
-        // Ignore malformed frames.
-      }
-    };
-    setOn(true);
-  };
-  return (
-    <button className="btn-secondary" onClick={() => void start()} disabled={on}>
-      <Volume2 size={14} /> {on ? 'Listening in browser' : 'Listen in browser'}
-    </button>
   );
 }
 
