@@ -44,6 +44,7 @@ export async function isDnc(){throw Error('Unexpected runner')}
 export async function findLeadByPhone(){throw Error('Unexpected inbound call')}
 
 export async function listSessions(){return [...sessions.values()].map(x=>({...x}));}
+export async function listTodayRedialSessions(){throw Error('Unexpected runner');}
 export async function listLeads(){return [];}
 export async function listEvents(){return events;}
 export async function campaignFunnel(){return {};}

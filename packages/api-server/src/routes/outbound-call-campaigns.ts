@@ -167,17 +167,18 @@ export function createOutboundCampaignRouter(): Router {
       res.status(404).json({ error: 'Campaign not found.' });
       return;
     }
-    const [leads, sessions, events, funnel, agents] = await Promise.all([
+    const [leads, sessions, events, funnel, agents, liveSessions] = await Promise.all([
       listLeads(campaign.id),
       listSessions(campaign.id),
       listEvents(campaign.id),
       campaignFunnel(campaign.id),
       agentStats(campaign.id),
+      listSessions(campaign.id, true),
     ]);
     res.json({
       campaign: { ...campaign, config: campaignConfig(campaign) },
       leads,
-      live: sessions.filter((row) => !['ended', 'failed'].includes(row.status)).map((row) => ({ ...row, agentMuted: isCallAgentMuted(row.id) })),
+      live: liveSessions.filter((row) => !['ended', 'failed'].includes(row.status)).map((row) => ({ ...row, agentMuted: isCallAgentMuted(row.id) })),
       recent: sessions.slice(0, 30),
       events,
       funnel,

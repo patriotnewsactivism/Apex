@@ -119,6 +119,7 @@ import {
   isDnc,
   listCampaigns,
   listSessions,
+  listTodayRedialSessions,
   nextDialableLeads,
   patchLead,
   updateSession,
@@ -2239,8 +2240,9 @@ export async function runOutboundCampaignsOnce(): Promise<void> {
     const hour = await callsInLastHour(campaign.id);
     const slots = Math.max(0, Math.min(config.cadence.concurrency - live, config.cadence.callsPerHour - hour));
     if (slots <= 0) continue;
-    const recentSessions = await listSessions(campaign.id);
-    const todayKey = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+    const now = new Date();
+    const recentSessions = await listTodayRedialSessions(campaign.id, now);
+    const todayKey = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
     const dialedTodayPhones = new Set<string>();
     for (const s of recentSessions) {
       if (s.testCall || !s.toNumber) continue;

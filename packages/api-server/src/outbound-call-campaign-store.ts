@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, notInArray, sql } from 'drizzle-orm';
 import {
   db,
   outboundCallCampaigns,
@@ -152,10 +152,34 @@ export async function patchLead(id: string, patch: Partial<LeadRow>): Promise<Le
   return row ?? null;
 }
 
+/** Full session rows: the newest 100 for recent-call lists, or every live session. */
 export async function listSessions(campaignId: string, liveOnly = false): Promise<SessionRow[]> {
-  const rows = await db.select().from(outboundCallSessions).where(eq(outboundCallSessions.campaignId, campaignId)).orderBy(desc(outboundCallSessions.createdAt)).limit(100);
-  if (!liveOnly) return rows;
-  return rows.filter((row) => !['ended', 'failed'].includes(row.status));
+  const s = outboundCallSessions;
+  if (liveOnly) {
+    return db.select().from(s)
+      .where(and(eq(s.campaignId, campaignId), notInArray(s.status, ['ended', 'failed'])))
+      .orderBy(desc(s.createdAt));
+  }
+  return db.select().from(s).where(eq(s.campaignId, campaignId)).orderBy(desc(s.createdAt)).limit(100);
+}
+
+/** All non-test sessions created on the current Central-time day, for the same-day redial guard. */
+export async function listTodayRedialSessions(campaignId: string, now = new Date()) {
+  const s = outboundCallSessions;
+  const todayKey = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+  return db.select({
+    testCall: s.testCall,
+    toNumber: s.toNumber,
+    createdAt: s.createdAt,
+    answeredAt: s.answeredAt,
+    outcome: s.outcome,
+  }).from(s)
+    .where(and(
+      eq(s.campaignId, campaignId),
+      eq(s.testCall, false),
+      sql`to_char(${s.createdAt} AT TIME ZONE 'America/Chicago', 'YYYY-MM-DD') = ${todayKey}`,
+    ))
+    .orderBy(desc(s.createdAt));
 }
 
 export async function getSession(id: string): Promise<SessionRow | null> {
@@ -224,7 +248,20 @@ export async function listDnc(): Promise<Array<typeof outboundCallDnc.$inferSele
 
 export async function campaignFunnel(campaignId: string): Promise<FunnelCounts & { rates: Record<string, number | null> }> {
   const leads = await listLeads(campaignId);
-  const sessions = await listSessions(campaignId);
+  const s = outboundCallSessions;
+  const sessions = await db.select({
+    testCall: s.testCall,
+    status: s.status,
+    stage: s.stage,
+    outcome: s.outcome,
+    voicemailLeft: s.voicemailLeft,
+    amdResult: s.amdResult,
+    amdDecision: s.amdDecision,
+    transcript: s.transcript,
+    answeredAt: s.answeredAt,
+    createdAt: s.createdAt,
+    durationMs: s.durationMs,
+  }).from(s).where(eq(s.campaignId, campaignId));
   const nonTest = sessions.filter((row) => !row.testCall);
   const dialed = nonTest.length;
   let voicemailLeft = 0;
@@ -264,7 +301,13 @@ export async function campaignFunnel(campaignId: string): Promise<FunnelCounts &
 }
 
 export async function agentStats(campaignId: string): Promise<Array<{ agentId: string; spokenName: string; dialed: number; answered: number; testCalls: number }>> {
-  const sessions = await listSessions(campaignId);
+  const s = outboundCallSessions;
+  const sessions = await db.select({
+    agentId: s.agentId,
+    spokenName: s.spokenName,
+    testCall: s.testCall,
+    answeredAt: s.answeredAt,
+  }).from(s).where(eq(s.campaignId, campaignId)).orderBy(desc(s.createdAt));
   const byAgent = new Map<string, { agentId: string; spokenName: string; dialed: number; answered: number; testCalls: number }>();
   for (const session of sessions) {
     const agentId = session.agentId || 'RT01';
@@ -293,14 +336,26 @@ export async function nextDialableLeads(campaignId: string, limit: number): Prom
 }
 
 export async function activeCallCount(campaignId: string): Promise<number> {
-  const live = await listSessions(campaignId, true);
-  return live.filter((row) => !row.testCall).length;
+  const s = outboundCallSessions;
+  const [row] = await db.select({ count: sql<number>`count(*)::int` }).from(s)
+    .where(and(
+      eq(s.campaignId, campaignId),
+      eq(s.testCall, false),
+      notInArray(s.status, ['ended', 'failed']),
+    ));
+  return Number(row?.count ?? 0);
 }
 
 export async function callsInLastHour(campaignId: string): Promise<number> {
-  const since = Date.now() - 60 * 60_000;
-  const rows = await listSessions(campaignId);
-  return rows.filter((row) => !row.testCall && row.createdAt.getTime() >= since).length;
+  const s = outboundCallSessions;
+  const since = new Date(Date.now() - 60 * 60_000);
+  const [row] = await db.select({ count: sql<number>`count(*)::int` }).from(s)
+    .where(and(
+      eq(s.campaignId, campaignId),
+      eq(s.testCall, false),
+      gte(s.createdAt, since),
+    ));
+  return Number(row?.count ?? 0);
 }
 
 export async function reflagLeadsForStates(campaignId: string, allowedStates: string[]): Promise<number> {
