@@ -513,7 +513,9 @@ export function callerOpening(config: CampaignAgentConfig, _discloseAi = false):
 }
 
 export function decisionMakerFirstName(decisionMakerName: string | null | undefined): string {
-  return decisionMakerName?.trim().split(/\s+/)[0] ?? '';
+  const name = decisionMakerName?.trim() ?? '';
+  if (/^(?:not\b|unknown\b|none\b|n\/?a$|the owner$)/i.test(name)) return '';
+  return name.split(/\s+/)[0] ?? '';
 }
 
 export const WEBSITE_HANDLER_ASK = "Who up there handles everything in regards to y'all's website?";

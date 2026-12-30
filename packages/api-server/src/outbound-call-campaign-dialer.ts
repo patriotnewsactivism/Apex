@@ -10,6 +10,7 @@ import {
   decideDial,
   detectSentiment,
   detectStage,
+  detectDncPhrase,
   isMachineGreeting,
   leadTemplateVars,
   looksLikeHello,
@@ -75,6 +76,7 @@ type LiveRuntime = {
   pendingFinal?: string;
   turnTimer?: ReturnType<typeof setTimeout>;
   playbackToken?: string;
+  playbackEndedAtMs?: number;
 };
 
 const runtime = new Map<string, LiveRuntime>();
@@ -652,18 +654,20 @@ async function appendTranscript(sessionId: string, who: string, text: string): P
   await updateSession(sessionId, { transcript, stage, sentiment });
 }
 
-async function onTranscript(session: SessionRow, text: string, isFinal: boolean): Promise<void> {
+async function onTranscript(session: SessionRow, text: string, isFinal: boolean, speechAtMs: number): Promise<void> {
   text = text.trim();
   if (!text || session.status === 'ended' || session.stage === 'ended' || session.voicemailLeft || session.status === 'voicemail') return;
   const state = runtime.get(session.id);
   if (!state?.answeredAtMs || state.amd.voicemailLeft) return;
+  const campaign = await getCampaign(session.campaignId);
+  if (!campaign || runtime.get(session.id) !== state) return;
+  const config = campaignConfig(campaign);
+  if (config.agent.interruptionHandling !== 'barge_in' && !detectDncPhrase(text)
+    && (state.speaking || (state.playbackEndedAtMs !== undefined && speechAtMs <= state.playbackEndedAtMs))) return;
   if (state.turnTimer) clearTimeout(state.turnTimer);
   const version = (state.turnVersion ?? 0) + 1;
   state.turnVersion = version;
   if (isFinal) state.pendingFinal = [state.pendingFinal, text].filter(Boolean).join(' ');
-  const campaign = await getCampaign(session.campaignId);
-  if (!campaign || state.turnVersion !== version) return;
-  const config = campaignConfig(campaign);
   if (state.speaking && config.agent.interruptionHandling === 'barge_in') await stopSpeaking(session);
   if (state.turnVersion !== version) return;
   // Partial speech invalidates the earlier final's timer; never answer a stale fragment.
@@ -675,7 +679,7 @@ async function onTranscript(session: SessionRow, text: string, isFinal: boolean)
     state.helloTimer = setTimeout(() => { void hangupWithoutGreeting(session.id).catch(() => undefined); }, config.agent.helloTimeoutMs);
   }
   const endpointMs = Math.max(config.agent.silenceEndpointMs, config.cadence.endpointSilenceMs || 800, 700);
-  const delay = state.waitingForHello ? endpointMs + Math.max(config.agent.pauseMs, config.cadence.replyDelayMs || 400) : endpointMs + (config.cadence.replyDelayMs || 400);
+  const delay = state.waitingForHello ? endpointMs + Math.max(config.agent.pauseMs, config.cadence.replyDelayMs || 400) : Math.max(endpointMs, config.cadence.replyDelayMs || 400);
   state.turnTimer = setTimeout(() => {
     void (async () => {
       if (runtime.get(session.id) !== state || state.turnVersion !== version || state.amd.voicemailLeft) return;
@@ -825,7 +829,12 @@ export async function handleCampaignWebhook(body: Record<string, unknown>): Prom
     let token: string | undefined;
     try { token = JSON.parse(Buffer.from(String(payload.client_state ?? ''), 'base64').toString()).playbackToken; } catch { /* Older unrelated playback events carry no token. */ }
     if (!state || !token || state.playbackToken !== token) return;
-    if (eventType.endsWith('.ended')) { state.speaking = false; state.playbackToken = undefined; }
+    if (eventType.endsWith('.ended')) {
+      state.speaking = false;
+      state.playbackToken = undefined;
+      const eventMs = Date.parse(String(data.occurred_at ?? payload.occurred_at ?? ''));
+      if (Number.isFinite(eventMs)) state.playbackEndedAtMs = eventMs;
+    }
     else if (!session.firstWordAt) {
       const eventMs = Date.parse(String(data.occurred_at ?? ''));
       const firstWordAt = Number.isFinite(eventMs) ? new Date(eventMs) : new Date();
@@ -836,7 +845,7 @@ export async function handleCampaignWebhook(body: Record<string, unknown>): Prom
   }
   if (eventType === 'call.transcription') {
     const transcription = payload.transcription_data as { transcript?: string; is_final?: boolean } | undefined;
-    await onTranscript(session, String(transcription?.transcript ?? payload.transcript ?? ''), Boolean(transcription?.is_final ?? true));
+    await onTranscript(session, String(transcription?.transcript ?? payload.transcript ?? ''), Boolean(transcription?.is_final ?? true), Date.parse(String(payload.occurred_at ?? data.occurred_at ?? '')));
     return;
   }
   if (eventType === 'call.recording.saved') {
