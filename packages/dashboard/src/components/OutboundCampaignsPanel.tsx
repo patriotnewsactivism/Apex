@@ -129,19 +129,21 @@ function CampaignControls({ campaignId, detail }: { campaignId: string; detail: 
           {(detail.agents ?? []).map((agent) => `${agent.agentId} as ${agent.spokenName}: ${agent.dialed} dialed, ${agent.answered} answered, ${agent.testCalls} test`).join(' · ')}
         </div>
       )}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))', gap: 8 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: 8 }}>
         {[
-          ['Dialed', funnel.dialed, funnel.rates.closeRate],
-          ['Answered', funnel.answered, funnel.rates.answerRate],
-          ['Decision maker', funnel.reachedDecisionMaker, funnel.rates.decisionMakerRate],
-          ['Interested', funnel.interested, funnel.rates.interestedRate],
-          ['Quote sent', funnel.quoteSent, funnel.rates.quoteRate],
-          ['Closed', funnel.closed, funnel.rates.closeRate],
-        ].map(([label, value, rate]) => (
-          <div key={String(label)} style={{ border: '1px solid var(--color-apex-line)', borderRadius: 8, padding: 10 }}>
+          { label: 'Dialed', value: funnel.dialed, sub: funnel.rates.closeRate == null ? '—' : `${funnel.rates.closeRate}%` },
+          { label: 'Answered', value: funnel.answered, sub: funnel.rates.answerRate == null ? 'human only' : `${funnel.rates.answerRate}% human` },
+          { label: 'Voicemail', value: funnel.voicemail ?? 0, sub: `${funnel.voicemailLeft ?? 0} left · ${funnel.voicemailNoMessage ?? 0} no msg` },
+          { label: 'Minutes today', value: (funnel.minutesToday ?? 0).toFixed(1), sub: 'since midnight CT' },
+          { label: 'Decision maker', value: funnel.reachedDecisionMaker, sub: funnel.rates.decisionMakerRate == null ? '—' : `${funnel.rates.decisionMakerRate}%` },
+          { label: 'Interested', value: funnel.interested, sub: funnel.rates.interestedRate == null ? '—' : `${funnel.rates.interestedRate}%` },
+          { label: 'Quote sent', value: funnel.quoteSent, sub: funnel.rates.quoteRate == null ? '—' : `${funnel.rates.quoteRate}%` },
+          { label: 'Closed', value: funnel.closed, sub: funnel.rates.closeRate == null ? '—' : `${funnel.rates.closeRate}%` },
+        ].map(({ label, value, sub }) => (
+          <div key={label} style={{ border: '1px solid var(--color-apex-line)', borderRadius: 8, padding: 10 }}>
             <div style={{ fontSize: 11, color: 'var(--color-apex-muted)' }}>{label}</div>
             <div style={{ fontSize: 20 }}>{value}</div>
-            <div style={{ fontSize: 11, color: 'var(--color-apex-muted)' }}>{rate == null ? '—' : `${rate}%`}</div>
+            <div style={{ fontSize: 11, color: 'var(--color-apex-muted)' }}>{sub}</div>
           </div>
         ))}
       </div>
@@ -415,6 +417,8 @@ function OfferSettings({ campaignId, offer }: { campaignId: string; offer: any }
     <div style={{ display: 'grid', gap: 8 }}>
       <label>Offer<textarea style={{ ...field, minHeight: 90 }} value={draft.text ?? ''} onChange={(e) => setDraft({ ...draft, text: e.target.value })} /></label>
       <label>Offer expires<input style={field} value={draft.expiresAt ?? ''} onChange={(e) => setDraft({ ...draft, expiresAt: e.target.value })} /></label>
+      <label>Voicemail callback number<input style={field} value={draft.voicemailCallbackNumber ?? '(832) 307-1234'} onChange={(e) => setDraft({ ...draft, voicemailCallbackNumber: e.target.value })} /></label>
+      <label>Voicemail email<input style={field} value={draft.voicemailEmail ?? 'daniel@donmatthews.live'} onChange={(e) => setDraft({ ...draft, voicemailEmail: e.target.value })} /></label>
       <div style={{ fontSize: 12, color: 'var(--color-apex-muted)' }}>{expired ? 'This offer has expired and will not be mentioned on calls.' : 'The agent mentions this offer only until the expiry time.'}</div>
       <button className="btn-secondary" onClick={() => save.mutate()}>Save offer</button>
     </div>

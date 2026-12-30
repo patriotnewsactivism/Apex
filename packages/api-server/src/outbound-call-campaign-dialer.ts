@@ -31,10 +31,25 @@ import {
   resolveCampaignFromNumber,
   formatUsCallerId,
   inboundGreeting,
+  classifyMachineTranscript,
+  extractAppointmentConfirmation,
+  hasRepeatedAgentQuestion,
+  isHoldRequest,
+  isUnintelligibleTranscript,
+  proposeAppointmentSlots,
   type AmdState,
   type OutboundCampaignConfig,
   type ParsedLeadRow,
 } from '@workspace/core';
+import {
+  holdTimeoutMs,
+  notifyOwnerOfAppointment,
+  openerRepromptMs,
+  ringbackTimeoutMs,
+  silenceCheckMs,
+  silenceHangupMs,
+  voicemailSilenceMs,
+} from './outbound-call-campaign-appointment.js';
 import {
   classifyTurnCompleteness,
   danielTurnDelayMs,
@@ -110,6 +125,19 @@ type LiveRuntime = {
   openerTriggeredByEarlySpeech?: boolean;
   openerStartedAtMs?: number;
   streamDriven?: boolean;
+  silenceCheckTimer?: ReturnType<typeof setTimeout> | null;
+  silenceHangupTimer?: ReturnType<typeof setTimeout> | null;
+  silencePrompted?: boolean;
+  ringbackTimer?: ReturnType<typeof setTimeout> | null;
+  openerRepromptTimer?: ReturnType<typeof setTimeout> | null;
+  openerReprompted?: boolean;
+  voicemailSilenceTimer?: ReturnType<typeof setTimeout> | null;
+  waitingForBeep?: boolean;
+  onHoldUntilMs?: number;
+  dtmfZeroSent?: boolean;
+  unintelligibleTurns?: number;
+  appointmentNotified?: boolean;
+  receivedHumanTranscript?: boolean;
 };
 
 const runtime = new Map<string, LiveRuntime>();
@@ -594,6 +622,7 @@ async function onAnswered(session: SessionRow): Promise<void> {
   state.durationTimer = setTimeout(() => {
     void endCallForLimit(session.id, 'max_duration', 'I need to let you go. Thanks for your time. Goodbye.');
   }, maxMs);
+  armRingbackGuard(session.id, state);
   runtime.set(session.id, state);
   if (config.agent.waitForHello) {
     if (state.waitingForHello && !state.openingStarted && !state.amd.voicemailLeft) {
@@ -655,6 +684,168 @@ function clearHelloTimers(state: LiveRuntime | undefined): void {
   state.helloOpenerTimer = null;
   if (state.helloFallbackTimer) clearTimeout(state.helloFallbackTimer);
   state.helloFallbackTimer = null;
+}
+
+function clearWatchdogTimers(state: LiveRuntime | undefined): void {
+  if (!state) return;
+  if (state.silenceCheckTimer) clearTimeout(state.silenceCheckTimer);
+  state.silenceCheckTimer = null;
+  if (state.silenceHangupTimer) clearTimeout(state.silenceHangupTimer);
+  state.silenceHangupTimer = null;
+  if (state.ringbackTimer) clearTimeout(state.ringbackTimer);
+  state.ringbackTimer = null;
+  if (state.openerRepromptTimer) clearTimeout(state.openerRepromptTimer);
+  state.openerRepromptTimer = null;
+  if (state.voicemailSilenceTimer) clearTimeout(state.voicemailSilenceTimer);
+  state.voicemailSilenceTimer = null;
+}
+
+function clearSilenceTimers(state: LiveRuntime | undefined): void {
+  if (!state) return;
+  if (state.silenceCheckTimer) clearTimeout(state.silenceCheckTimer);
+  state.silenceCheckTimer = null;
+  if (state.silenceHangupTimer) clearTimeout(state.silenceHangupTimer);
+  state.silenceHangupTimer = null;
+  if (state.openerRepromptTimer) clearTimeout(state.openerRepromptTimer);
+  state.openerRepromptTimer = null;
+}
+
+function armRingbackGuard(sessionId: string, state: LiveRuntime): void {
+  if (state.ringbackTimer) clearTimeout(state.ringbackTimer);
+  state.ringbackTimer = setTimeout(() => {
+    state.ringbackTimer = null;
+    void (async () => {
+      const live = runtime.get(sessionId);
+      if (!live || live !== state || live.receivedHumanTranscript || live.amd.machineReported || live.waitingForBeep || live.amd.voicemailLeft) return;
+      if (live.onHoldUntilMs && Date.now() < live.onHoldUntilMs) return;
+      const session = await getSession(sessionId);
+      if (!session || session.status === 'ended' || session.voicemailLeft) return;
+      await appendEvent(session.campaignId, 'watchdog', 'Hung up after extended ringback or hold music with no speech.', { callId: session.id, leadId: session.leadId });
+      await updateSession(sessionId, { stage: 'ended', outcome: 'no_decision' });
+      if (session.customerCallControlId) {
+        await telnyx('POST', `/calls/${encodeURIComponent(session.customerCallControlId)}/actions/hangup`, {}).catch(() => undefined);
+      }
+    })().catch(() => undefined);
+  }, ringbackTimeoutMs());
+}
+
+function armPostSpeechWatchdogs(sessionId: string, state: LiveRuntime, config: OutboundCampaignConfig, isOpener = false): void {
+  clearSilenceTimers(state);
+  if (state.amd.machineReported || state.waitingForBeep || state.amd.voicemailLeft) return;
+  const now = Date.now();
+  if (state.onHoldUntilMs && now < state.onHoldUntilMs) {
+    const remaining = state.onHoldUntilMs - now;
+    state.silenceHangupTimer = setTimeout(() => {
+      state.silenceHangupTimer = null;
+      const live = runtime.get(sessionId);
+      if (!live || live !== state) return;
+      live.onHoldUntilMs = undefined;
+      armPostSpeechWatchdogs(sessionId, live, config, false);
+    }, remaining);
+    return;
+  }
+  if (isOpener && !state.openerReprompted) {
+    state.openerRepromptTimer = setTimeout(() => {
+      state.openerRepromptTimer = null;
+      void (async () => {
+        const live = runtime.get(sessionId);
+        if (!live || live !== state || live.openerReprompted || live.receivedHumanTranscript || live.speaking || live.amd.machineReported || live.waitingForBeep || live.amd.voicemailLeft) return;
+        if (live.onHoldUntilMs && Date.now() < live.onHoldUntilMs) return;
+        const session = await getSession(sessionId);
+        if (!session || session.status === 'ended' || session.voicemailLeft) return;
+        live.openerReprompted = true;
+        const reprompt = "Hey, can you hear me okay? Who handles y'all's website?";
+        await speakOnCall(session, reprompt, config);
+        await appendTranscript(sessionId, 'Agent', reprompt);
+        armPostSpeechWatchdogs(sessionId, live, config, false);
+      })().catch(() => undefined);
+    }, openerRepromptMs());
+  }
+  const checkMs = silenceCheckMs();
+  const hangupMs = Math.max(checkMs + 3_000, silenceHangupMs());
+  if (!state.silencePrompted) {
+    state.silenceCheckTimer = setTimeout(() => {
+      state.silenceCheckTimer = null;
+      void (async () => {
+        const live = runtime.get(sessionId);
+        if (!live || live !== state || live.silencePrompted || live.speaking || live.amd.machineReported || live.waitingForBeep || live.amd.voicemailLeft) return;
+        if (live.onHoldUntilMs && Date.now() < live.onHoldUntilMs) return;
+        const session = await getSession(sessionId);
+        if (!session || session.status === 'ended' || session.voicemailLeft) return;
+        live.silencePrompted = true;
+        const checkLine = 'Hello, you still there?';
+        await speakOnCall(session, checkLine, config);
+        await appendTranscript(sessionId, 'Agent', checkLine);
+      })().catch(() => undefined);
+    }, checkMs);
+  }
+  state.silenceHangupTimer = setTimeout(() => {
+    state.silenceHangupTimer = null;
+    void (async () => {
+      const live = runtime.get(sessionId);
+      if (!live || live !== state || live.amd.machineReported || live.waitingForBeep || live.amd.voicemailLeft) return;
+      if (live.onHoldUntilMs && Date.now() < live.onHoldUntilMs) return;
+      const session = await getSession(sessionId);
+      if (!session || session.status === 'ended' || session.voicemailLeft) return;
+      await appendEvent(session.campaignId, 'watchdog', 'Hung up after prolonged dead air from the far end.', { callId: session.id, leadId: session.leadId });
+      await updateSession(sessionId, { stage: 'ended', outcome: 'no_decision' });
+      if (session.customerCallControlId) {
+        await telnyx('POST', `/calls/${encodeURIComponent(session.customerCallControlId)}/actions/hangup`, {}).catch(() => undefined);
+      }
+    })().catch(() => undefined);
+  }, hangupMs);
+}
+
+function resetVoicemailSilenceTimer(sessionId: string, state: LiveRuntime): void {
+  if (state.voicemailSilenceTimer) clearTimeout(state.voicemailSilenceTimer);
+  state.voicemailSilenceTimer = setTimeout(() => {
+    state.voicemailSilenceTimer = null;
+    void (async () => {
+      const live = runtime.get(sessionId);
+      if (!live || live !== state || live.amd.humanLocked || live.amd.voicemailLeft || !live.waitingForBeep) return;
+      live.amd = { ...live.amd, machineReported: true, greetingEnded: true };
+      await handleVoicemail(sessionId);
+    })().catch(() => undefined);
+  }, voicemailSilenceMs());
+}
+
+async function enterVoicemailWait(session: SessionRow, state: LiveRuntime): Promise<void> {
+  if (state.amd.humanLocked || state.amd.voicemailLeft) return;
+  clearHelloTimers(state);
+  clearSilenceTimers(state);
+  if (state.turnTimer) clearTimeout(state.turnTimer);
+  state.waitingForHello = false;
+  state.waitingForBeep = true;
+  state.amd = { ...state.amd, machineReported: true };
+  state.turnVersion = (state.turnVersion ?? 0) + 1;
+  if (state.speaking) await stopSpeaking(session);
+  await updateSession(session.id, { amdDecision: 'machine' });
+  resetVoicemailSilenceTimer(session.id, state);
+}
+
+async function handleIvrTranscript(session: SessionRow, state: LiveRuntime, kind: 'ivr_dtmf' | 'ivr_no_dtmf'): Promise<void> {
+  clearHelloTimers(state);
+  clearSilenceTimers(state);
+  if (state.turnTimer) clearTimeout(state.turnTimer);
+  state.turnVersion = (state.turnVersion ?? 0) + 1;
+  if (state.speaking) await stopSpeaking(session);
+  if (kind === 'ivr_dtmf' && !state.dtmfZeroSent && session.customerCallControlId) {
+    state.dtmfZeroSent = true;
+    state.waitingForHello = true;
+    state.openingStarted = false;
+    try {
+      await telnyx('POST', `/calls/${encodeURIComponent(session.customerCallControlId)}/actions/send_dtmf`, { digits: '0' });
+      await appendEvent(session.campaignId, 'ivr', 'Phone menu detected; sent DTMF 0 to reach an operator.', { callId: session.id, leadId: session.leadId });
+      return;
+    } catch {
+      // Fall through to clean hangup if DTMF fails.
+    }
+  }
+  await appendEvent(session.campaignId, 'ivr', 'Phone menu detected; hanging up cleanly.', { callId: session.id, leadId: session.leadId });
+  await updateSession(session.id, { stage: 'ended', outcome: 'ivr' });
+  if (session.customerCallControlId) {
+    await telnyx('POST', `/calls/${encodeURIComponent(session.customerCallControlId)}/actions/hangup`, {}).catch(() => undefined);
+  }
 }
 
 function noteHelloSpeechActivity(sessionId: string, state: LiveRuntime, delayMs = HELLO_POST_SPEECH_MS): void {
@@ -752,8 +943,20 @@ async function beginConversation(sessionId: string, hello: string, options?: { e
   }
   // Do not lock AMD as human on the initial greeting: a voicemail greeting also starts with speech.
   // Human lock happens when Telnyx AMD reports human or when the caller replies after the opener.
-  if (looksLikeIvrOrAi(hello)) {
-    await endCallForLimit(sessionId, 'ivr', 'Sorry to bother you. I will try another time. Goodbye.');
+  const machineKind = classifyMachineTranscript(hello);
+  if (machineKind === 'voicemail') {
+    await enterVoicemailWait(session, state);
+    return;
+  }
+  if (machineKind === 'ivr_dtmf' || machineKind === 'ivr_no_dtmf') {
+    await handleIvrTranscript(session, state, machineKind);
+    return;
+  }
+  if (isHoldRequest(hello)) {
+    state.onHoldUntilMs = Date.now() + holdTimeoutMs();
+    await speakOnCall(session, 'Sure, no problem.', config);
+    await appendTranscript(sessionId, 'Agent', 'Sure, no problem.');
+    armPostSpeechWatchdogs(sessionId, state, config, false);
     return;
   }
   if (hello === '(answered)' && !options?.earlySpeech) {
@@ -768,6 +971,7 @@ async function beginConversation(sessionId: string, hello: string, options?: { e
     : built.opening;
   await speakOnCall(fresh, opening, config);
   await appendTranscript(sessionId, 'Agent', opening);
+  armPostSpeechWatchdogs(sessionId, state, config, true);
 }
 
 async function endCallForLimit(sessionId: string, outcome: string, reply: string): Promise<void> {
@@ -788,9 +992,17 @@ async function endCallForLimit(sessionId: string, outcome: string, reply: string
 
 async function handleVoicemail(sessionId: string): Promise<void> {
   const session = await getSession(sessionId);
-  if (!session || session.voicemailLeft) return;
+  if (!session || session.status === 'ended' || session.voicemailLeft) return;
   const state = runtime.get(sessionId);
   if (!state || state.amd.humanLocked || !shouldLeaveVoicemail(state.amd)) return;
+  // Lock in-memory first to prevent concurrent double-voicemail, but persist voicemailLeft=true ONLY after playback completes.
+  state.amd = { ...state.amd, voicemailLeft: true };
+  state.waitingForHello = false;
+  state.waitingForBeep = false;
+  state.turnVersion = (state.turnVersion ?? 0) + 1;
+  clearHelloTimers(state);
+  clearWatchdogTimers(state);
+  if (state.turnTimer) clearTimeout(state.turnTimer);
   await stopSpeaking(session);
   const campaign = await getCampaign(session.campaignId);
   const lead = inboundLead(session, session.leadId ? await getLead(session.leadId) : null);
@@ -798,24 +1010,30 @@ async function handleVoicemail(sessionId: string): Promise<void> {
   const config = campaignConfig(campaign);
   const parsed = leadAsParsed(lead);
   const built = buildCallScript(parsed, config, new Date());
-  const message = renderCampaignTemplate(config.agent.voicemailTemplate, leadTemplateVars(parsed, config.agent, built.opening));
-  await updateSession(sessionId, { status: 'voicemail', stage: 'voicemail', outcome: 'voicemail', voicemailLeft: true, amdDecision: 'machine' });
-  if (state) {
-    state.amd = { ...state.amd, voicemailLeft: true };
-    state.waitingForHello = false;
-    state.turnVersion = (state.turnVersion ?? 0) + 1;
-    clearHelloTimers(state);
-    if (state.turnTimer) clearTimeout(state.turnTimer);
+  const message = renderCampaignTemplate(config.agent.voicemailTemplate, leadTemplateVars(parsed, config.agent, built.opening, config.offer));
+  await updateSession(sessionId, { status: 'voicemail', stage: 'voicemail', amdDecision: 'machine' });
+  try {
+    await speakOnCall(session, message, config);
+  } catch (error) {
+    state.amd = { ...state.amd, voicemailLeft: false };
+    await updateSession(sessionId, { outcome: 'voicemail_no_message', voicemailLeft: false });
+    console.warn('[campaign] voicemail playback failed:', error instanceof Error ? error.message : String(error));
+    return;
   }
-  await speakOnCall(session, message, config);
+  const after = await getSession(sessionId);
+  if (!after || after.status === 'ended') {
+    state.amd = { ...state.amd, voicemailLeft: false };
+    return;
+  }
+  await updateSession(sessionId, { status: 'voicemail', stage: 'voicemail', outcome: 'voicemail', voicemailLeft: true, amdDecision: 'machine' });
   await appendTranscript(sessionId, 'Agent', message);
   if (session.customerCallControlId) {
     setTimeout(() => {
       void telnyx('POST', `/calls/${encodeURIComponent(session.customerCallControlId!)}/actions/hangup`, {}).catch(() => undefined);
     }, 12_000);
   }
-  if (!session.testCall) await patchLead(lead.id, { callStatus: 'voicemail', outcome: 'voicemail' });
-  await appendEvent(session.campaignId, 'voicemail', `Left a short voicemail for ${lead.businessName}.`, { callId: session.id, leadId: lead.id });
+  if (!session.testCall && lead.id) await patchLead(lead.id, { callStatus: 'voicemail', outcome: 'voicemail' });
+  await appendEvent(session.campaignId, 'voicemail', `Left a short voicemail for ${lead.businessName}.`, { callId: session.id, leadId: lead.id || null });
 }
 
 async function appendTranscript(sessionId: string, who: string, text: string): Promise<void> {
@@ -838,11 +1056,22 @@ async function onTranscript(session: SessionRow, text: string, isFinal: boolean,
   if (source === 'telnyx' && state.streamDriven && streamSttActive(session.customerCallControlId)) return;
   // If the opener already fired on early speech/energy, ignore the trailing transcript echo
   // of that same greeting (e.g. "Hello?") so it does not barge in or start a second turn.
+  clearSilenceTimers(state);
+  state.silencePrompted = false;
+  if (state.waitingForBeep) {
+    resetVoicemailSilenceTimer(session.id, state);
+    return;
+  }
+  const transcriptKind = !state.amd.humanLocked ? classifyMachineTranscript(text) : 'human';
+  if (transcriptKind === 'voicemail') {
+    await enterVoicemailWait(session, state);
+    return;
+  }
+  if (transcriptKind === 'ivr_dtmf' || transcriptKind === 'ivr_no_dtmf') {
+    await handleIvrTranscript(session, state, transcriptKind);
+    return;
+  }
   if (!state.waitingForHello && state.openingStarted && state.openerTriggeredByEarlySpeech) {
-    if (!state.amd.humanLocked && isMachineGreeting(text)) {
-      if (state.speaking) await stopSpeaking(session);
-      return;
-    }
     if (isEarlyOpenerGreetingEcho(state, text)) return;
   }
   if (config.agent.interruptionHandling !== 'barge_in' && !detectDncPhrase(text)
@@ -940,6 +1169,7 @@ function scriptedTurnFor(fresh: SessionRow, lead: LeadRow, text: string, config:
     at: new Date(),
     elapsedMs: Date.now() - answeredAtMs,
     introEmailSent: Boolean(lead.introEmailSentAt),
+    isInbound: Boolean(fresh.conferenceName?.startsWith('occ-in-')),
   });
 }
 
@@ -954,6 +1184,8 @@ function scriptedTurnIsLocked(turn: { hangup: boolean; stage: string }, utteranc
 
 async function brainReplyFor(fresh: SessionRow, lead: LeadRow, text: string, config: OutboundCampaignConfig, scriptedReply: string): Promise<BrainResult> {
   const parsed = leadAsParsed(lead);
+  const tz = timezoneForLead(parsed.state, parsed.phoneE164) || 'America/Chicago';
+  const [s1, s2] = proposeAppointmentSlots(new Date(), tz);
   return generateBrainReply({
     transcript: fresh.transcript,
     lastUtterance: text,
@@ -962,6 +1194,8 @@ async function brainReplyFor(fresh: SessionRow, lead: LeadRow, text: string, con
     sellerName: config.agent.sellerName,
     spokenName: config.agent.spokenName,
     offerText: config.offer?.text,
+    isInbound: Boolean(fresh.conferenceName?.startsWith('occ-in-')),
+    proposedSlots: [s1.label, s2.label],
   });
 }
 
@@ -980,17 +1214,37 @@ async function prefetchBrainReply(sessionId: string, utterance: string): Promise
 
 async function processTranscriptTurn(session: SessionRow, text: string, config: OutboundCampaignConfig, version: number): Promise<void> {
   const state = runtime.get(session.id);
-  const lead = inboundLead(session, session.leadId ? await getLead(session.leadId) : null);
+  const matchedLead = session.leadId ? await getLead(session.leadId) : (session.toNumber ? await findLeadByPhone(session.toNumber) : null);
+  const lead = inboundLead(session, matchedLead);
   if (!state || state.turnVersion !== version) return;
   if (!state.amd.humanLocked && (state.amd.machineReported || isMachineGreeting(text))) {
-    if (state.speaking) await stopSpeaking(session);
+    await enterVoicemailWait(session, state);
     return;
+  }
+  state.receivedHumanTranscript = true;
+  if (state.ringbackTimer) { clearTimeout(state.ringbackTimer); state.ringbackTimer = null; }
+  if (isHoldRequest(text)) {
+    state.onHoldUntilMs = Date.now() + holdTimeoutMs();
+  } else {
+    state.onHoldUntilMs = undefined;
   }
   state.amd = lockHuman(state.amd);
   await updateSession(session.id, { amdDecision: 'human' });
   await appendTranscript(session.id, 'Them', text);
   const fresh = await getSession(session.id);
   if (!fresh || fresh.status === 'ended' || fresh.stage === 'ended' || state.turnVersion !== version) return;
+
+  // Loop & unintelligible-audio guard
+  if (isUnintelligibleTranscript(text)) {
+    state.unintelligibleTurns = (state.unintelligibleTurns ?? 0) + 1;
+  } else {
+    state.unintelligibleTurns = 0;
+  }
+  if ((state.unintelligibleTurns ?? 0) >= 3 || hasRepeatedAgentQuestion(fresh.transcript, 3)) {
+    await endCallForLimit(session.id, 'loop_ended', "Sounds like we have a rough connection, I'll let you go and try again later. Have a good day.");
+    return;
+  }
+
   const turn = scriptedTurnFor(fresh, lead, text, config);
   if (state.turnVersion !== version || runtime.get(session.id) !== state) return;
   let reply = turn.reply;
@@ -1026,6 +1280,54 @@ async function processTranscriptTurn(session: SessionRow, text: string, config: 
   }
   if (turn.capturedEmail) await saveCapturedEmail(lead, fresh, turn.capturedEmail);
   if (turn.emailDeclined) await saveEmailDeclined(lead, fresh);
+
+  // Appointment confirmation: store callbackAt, capturedEmail, outcome 'appointment_set', log 'appointment' event, and notify Matthew via SMS (no live transfer).
+  const tz = timezoneForLead(lead.state, lead.phoneE164) || 'America/Chicago';
+  const proposedSlots = proposeAppointmentSlots(new Date(), tz);
+  const appt = extractAppointmentConfirmation({
+    transcript: fresh.transcript,
+    lastUtterance: text,
+    proposedSlots,
+    timeZone: tz,
+    defaultPhone: session.toNumber,
+    existingEmail: turn.capturedEmail || fresh.capturedEmail || lead.capturedEmail || lead.businessEmail,
+  });
+  if (appt.confirmed && appt.callbackAt) {
+    const apptEmail = appt.email || turn.capturedEmail || fresh.capturedEmail || null;
+    await updateSession(session.id, {
+      callbackAt: appt.callbackAt,
+      ...(apptEmail ? { capturedEmail: apptEmail } : {}),
+      outcome: 'appointment_set',
+      stage: 'booking',
+    });
+    if (!session.testCall && lead.id) {
+      await patchLead(lead.id, {
+        outcome: 'appointment_set',
+        ...(apptEmail ? { capturedEmail: apptEmail } : {}),
+      });
+    }
+    if (!state.appointmentNotified) {
+      state.appointmentNotified = true;
+      const contactName = fresh.websiteContactName || lead.websiteContactName || lead.decisionMakerName || 'Contact';
+      const phone = appt.phone || session.toNumber;
+      await appendEvent(session.campaignId, 'appointment', `Appointment set with ${lead.businessName} for ${appt.callbackAt}.`, {
+        callId: session.id,
+        leadId: lead.id || null,
+        detail: { businessName: lead.businessName, contactName, callbackAt: appt.callbackAt, phone, email: apptEmail },
+      });
+      await notifyOwnerOfAppointment({
+        businessName: lead.businessName,
+        contactName,
+        callbackAt: appt.callbackAt,
+        phone,
+        email: apptEmail,
+      });
+    }
+  }
+
+  if (!turn.hangup) {
+    armPostSpeechWatchdogs(session.id, state, config, false);
+  }
   if (turn.stage === 'dnc' && lead.phoneE164) {
     await addDnc(lead.phoneE164, text, 'spoken_opt_out', session.campaignId);
     if (!session.testCall) await patchLead(lead.id, { callStatus: 'dnc', outcome: 'dnc' });
@@ -1046,6 +1348,12 @@ async function onHangup(session: SessionRow, recordingUrl?: string | null, hangu
   const answeredAt = session.answeredAt;
   const ringMs = answeredAt ? Math.max(0, answeredAt.getTime() - session.createdAt.getTime()) : Math.max(0, endedAt.getTime() - session.createdAt.getTime());
   const durationMs = answeredAt ? Math.max(0, endedAt.getTime() - answeredAt.getTime()) : 0;
+  const liveState = runtime.get(session.id);
+  const finalOutcome = session.voicemailLeft
+    ? 'voicemail'
+    : ((liveState?.amd.machineReported || liveState?.waitingForBeep) && !['appointment_set', 'dnc'].includes(session.outcome ?? ''))
+      ? 'voicemail_no_message'
+      : session.outcome;
   const ended = await updateSession(session.id, {
     status: 'ended',
     endedAt,
@@ -1053,8 +1361,8 @@ async function onHangup(session: SessionRow, recordingUrl?: string | null, hangu
     ringMs,
     durationMs,
     recordingUrl: recordingUrl ?? session.recordingUrl,
-    summary: summarizeTranscript(session.transcript, session.voicemailLeft ? 'voicemail' : session.outcome),
-    outcome: session.voicemailLeft ? 'voicemail' : session.outcome,
+    summary: summarizeTranscript(session.transcript, finalOutcome),
+    outcome: finalOutcome,
   });
   await logCampaignCallFinal(session.id, { hangupCause: hangupCause ?? session.hangupCause });
   // Owner rehearsals must never contact a selected lead by email.
@@ -1064,6 +1372,7 @@ async function onHangup(session: SessionRow, recordingUrl?: string | null, hangu
   if (state?.durationTimer) clearTimeout(state.durationTimer);
   if (state?.turnTimer) clearTimeout(state.turnTimer);
   clearHelloTimers(state);
+  clearWatchdogTimers(state);
   runtime.delete(session.id);
   closeCampaignStream(session.customerCallControlId);
   if (session.leadId && !session.testCall) {
@@ -1116,10 +1425,15 @@ export async function handleCampaignWebhook(body: Record<string, unknown>): Prom
     });
     if (live.amd.machineReported && !live.amd.humanLocked) {
       clearHelloTimers(live);
+      clearSilenceTimers(live);
       if (live.turnTimer) clearTimeout(live.turnTimer);
       live.waitingForHello = false;
+      live.waitingForBeep = !shouldLeaveVoicemail(live.amd);
       live.turnVersion = (live.turnVersion ?? 0) + 1;
       if (live.speaking) await stopSpeaking(session);
+      if (!shouldLeaveVoicemail(live.amd)) {
+        resetVoicemailSilenceTimer(session.id, live);
+      }
     }
     if (shouldLeaveVoicemail(live.amd)) await handleVoicemail(session.id);
     return;
