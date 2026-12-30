@@ -2584,6 +2584,8 @@ export const api = {
     testCall: (id: string, phone: string, leadId: string) => apiFetch(`/outbound-campaigns/${encodeURIComponent(id)}/test-call`, { method: 'POST', body: JSON.stringify({ phone, leadId }) }),
     join: (id: string, callId: string, role: 'monitor' | 'whisper' | 'barge') =>
       apiFetch(`/outbound-campaigns/${encodeURIComponent(id)}/calls/${encodeURIComponent(callId)}/join`, { method: 'POST', body: JSON.stringify({ role }) }),
+    mute: (id: string, callId: string, muted: boolean) =>
+      apiFetch<{ ok: boolean; callId: string; muted: boolean; audioStopConfirmed: boolean }>(`/outbound-campaigns/${encodeURIComponent(id)}/calls/${encodeURIComponent(callId)}/mute`, { method: 'POST', body: JSON.stringify({ muted }) }),
     takeover: (id: string, callId: string) =>
       apiFetch(`/outbound-campaigns/${encodeURIComponent(id)}/calls/${encodeURIComponent(callId)}/takeover`, { method: 'POST' }),
   },

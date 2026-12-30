@@ -9,7 +9,13 @@ import {spawnSync} from 'node:child_process';
 const root=fileURLToPath(new URL('../',import.meta.url));
 const dir=mkdtempSync(join(tmpdir(),'apex-daniel-rehearsal-'));
 const read=(path)=>readFileSync(join(root,path),'utf8');
-const write=(name,text)=>writeFileSync(join(dir,name),text,{mode:0o600});
+const write=(name,text)=>{
+  if(name==='dialer.ts'){
+    writeFileSync(join(dir,'outbound-call-campaign-mute.ts'),read('packages/api-server/src/outbound-call-campaign-mute.ts'),{mode:0o600});
+    text=text.replaceAll("'./outbound-call-campaign-mute.js'","'./outbound-call-campaign-mute.ts'");
+  }
+  writeFileSync(join(dir,name),text,{mode:0o600});
+};
 try {
   const core=read('packages/core/src/outbound-call-campaign.ts').replaceAll("from './ai-call-consent.js'","from './ai-call-consent.ts'").replaceAll("from './campaign-followup-email.js'","from './campaign-followup-email.ts'").replaceAll("from './newsroom-calls.js'","from './newsroom-calls.ts'").replaceAll("from './outbound-call-campaign-helpers.js'","from './outbound-call-campaign-helpers.ts'");
   const dialer=read('packages/api-server/src/outbound-call-campaign-dialer.ts').replaceAll("'@workspace/core'","'./test-core.ts'").replaceAll("'./outbound-call-campaign-crm.js'","'./mock-crm.ts'").replaceAll("'./outbound-call-campaign-followup.js'","'./mock-followup.ts'").replaceAll("'./outbound-call-campaign-store.js'","'./mock-store.ts'").replaceAll("'./outbound-call-campaign-brain.js'","'./outbound-call-campaign-brain.ts'").replaceAll("'./outbound-call-campaign-stream.js'","'./outbound-call-campaign-stream.ts'").replaceAll("'./outbound-call-campaign-appointment.js'","'./outbound-call-campaign-appointment.ts'");
