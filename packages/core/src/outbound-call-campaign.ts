@@ -1420,6 +1420,7 @@ export function summarizeTranscript(transcript: string, outcome: string | null):
 export interface FunnelCounts {
   dialed: number;
   answered: number;
+  pickupHangup: number;
   voicemail: number;
   voicemailLeft: number;
   voicemailNoMessage: number;
@@ -1594,6 +1595,7 @@ function upgradeAllowedStates(states: string[]): string[] {
 
 export const CAMPAIGN_CALL_OUTCOMES = [
   'connected',
+  'pickup_hangup',
   'voicemail',
   'voicemail_no_message',
   'appointment_set',

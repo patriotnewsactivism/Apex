@@ -51,20 +51,40 @@ export function plainEnglishWebsiteProblem(problem: string | null | undefined): 
   if (!raw) return 'an issue on your website';
   const lower = raw.toLowerCase();
 
-  // Specific high-signal business-owner phrasing first
   if (/online\s+order|ordering\s+link|order\s+link|checkout\s+link/i.test(lower) && /broken|dead|fail|404|500|not\s+work|error|down/i.test(lower)) {
     return 'your online ordering link is broken';
   }
-  if (/\b(ssl|tls|self[-\s]?signed|expired.*cert|cert.*expired|err_cert|security\s+warning|not\s+secure|insecure|https\s+error)\b/i.test(lower)) {
+  if (/\b(hacked|hijacked|gambling|casino|slot[-\s]?gambling|malware|phishing|spam\s+(?:site|page))\b/i.test(lower)) {
+    return 'your website is redirecting visitors to an unrelated spam page';
+  }
+  if (/\b(parked\s+domain|buy\s+it\s+here|domain\s+for\s+sale|afternic|sedo|hugedomains)\b/i.test(lower)) {
+    return 'your website is showing a parked domain page right now';
+  }
+  if (/\b(account\s+suspended|suspended\s+page|hosting\s+suspended)\b/i.test(lower)) {
+    return 'your website is showing an account suspended page right now';
+  }
+  if (/\b(under\s+con(?:st|t)ruction|coming\s+soon|placeholder\s+page|setup\s+complete|default\s+.*hosting\s+page)\b/i.test(lower)) {
+    return 'your website is showing an under-construction placeholder page';
+  }
+  if (/\b(index\s+of\s*\/|directory\s+listing)\b/i.test(lower)) {
+    return 'your website is showing a broken blank directory page';
+  }
+  if (/\b(domain\s+(?:registration\s+)?(?:has\s+)?expired|expired\s+domain|website\s+expired|this\s+domain\s+is\s+expired)\b/i.test(lower)) {
+    return 'your website domain looks like it expired';
+  }
+  if (/\b(connectyourdomain|isn't\s+connected\s+to\s+a\s+site|domain\s+not\s+connected)\b/i.test(lower)) {
+    return "your website domain isn't connected properly right now";
+  }
+  if (/\b(ssl|tls|self[-\s]?signed|expired.*cert|cert.*expired|hostname\s+mismatch|err_cert|security\s+warning|not\s+secure|insecure|https\s+(?:error|handshake))\b/i.test(lower)) {
     return "your site's showing a security warning to visitors";
   }
-  if (/\b(nxdomain|err_name_not_resolved|enotfound|dns\s+(error|fail|issue|missing)|dead\s+domain|domain\s+(expired|down|not\s+resolv))\b/i.test(lower)) {
+  if (/\b(nxdomain|err_name_not_resolved|enotfound|does\s+not\s+resolve|no\s+longer\s+exists|dns\s+(?:error|fail|issue|missing)|dead\s+domain)\b/i.test(lower)) {
     return "your website wasn't loading when I checked";
   }
-  if (/\b(http\s*5\d\d|status\s*5\d\d|\b50[0-4]\b|internal\s+server\s+error|server\s+error|bad\s+gateway|service\s+unavailable)\b/i.test(lower)) {
+  if (/\b(http\s*5\d\d|status\s*5\d\d|\b50[0-4]\b|internal\s+server\s+error|server\s+error|critical\s+error|temporarily\s+offline|bad\s+gateway|service\s+unavailable)\b/i.test(lower)) {
     return 'your website was showing an error page when I checked';
   }
-  if (/\b(http\s*4\d\d|status\s*4\d\d|\b40[34]\b|page\s+not\s+found|404\s+not\s+found|forbidden|access\s+denied)\b/i.test(lower)) {
+  if (/\b(http\s*4\d\d|status\s*4\d\d|\b40[34]\b|page\s+not\s+found|404|forbidden|access\s+denied)\b/i.test(lower)) {
     return "your website wasn't coming up properly when I checked";
   }
   if (/\b(timeout|timed\s+out|etimedout|econnrefused|connection\s+refused|unreachable|won't\s+load|wouldn't\s+load|does\s+not\s+load|doesn't\s+load|site\s+down|website\s+down)\b/i.test(lower)) {
@@ -73,25 +93,22 @@ export function plainEnglishWebsiteProblem(problem: string | null | undefined): 
   if (/\b(no\s+website|missing\s+website|facebook\s+only|only\s+facebook|no\s+site)\b/i.test(lower)) {
     return "you don't have a dedicated website up right now";
   }
-  if (/\b(mobile|phone|viewport|responsive|small\s+screen)\b/i.test(lower) && !RAW_TECH_RE.test(lower.replace(/\bviewport\b/gi, ''))) {
+  if (/\b(mobile|phone|viewport|responsive|small\s+screen)\b/i.test(lower) && !RAW_TECH_RE.test(lower.replace(/\bviewport\b/gi, '')) && raw.split(/\s+/).length <= 12) {
     return "your website doesn't display well on a phone";
   }
   if (/\b(squarespace|booksy|wix|weebly|godaddy|wordpress|shopify)\b/i.test(lower)) {
     return 'your current site looks outdated and could be much easier for customers to use on their phone';
   }
-  if (RAW_TECH_RE.test(raw) || /https?:\/\//i.test(raw)) {
-    // Strip parenthetical tech notes and URLs; if nothing natural remains, use plain fallback.
-    const stripped = raw
-      .replace(/https?:\/\/\S+/gi, '')
-      .replace(/\([^)]*\)/g, ' ')
-      .replace(new RegExp(RAW_TECH_RE.source, 'gi'), ' ')
-      .replace(/[\/;:|]+/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim();
-    if (!stripped || stripped.split(/\s+/).length < 3 || RAW_TECH_RE.test(stripped)) {
-      return "your website wasn't working properly when I checked";
-    }
-    return stripped.charAt(0).toLowerCase() + stripped.slice(1);
+  // Never read raw research notes containing colons, quotes, domains, phone numbers, tech tokens, or > 14 words.
+  const looksLikeRawResearchNote =
+    RAW_TECH_RE.test(raw)
+    || /https?:\/\//i.test(raw)
+    || /\b[a-z0-9-]+\.(?:com|net|org|co|io|biz|info|us)\b/i.test(raw)
+    || /[:;'"“”‘’()]/.test(raw)
+    || /\b\d{3}[-.)\s]\d{3}/.test(raw)
+    || raw.split(/\s+/).length > 14;
+  if (looksLikeRawResearchNote) {
+    return "your website wasn't working properly when I checked";
   }
   return raw.charAt(0).toLowerCase() + raw.slice(1);
 }
@@ -111,7 +128,8 @@ export function isHoldRequest(text: string): boolean {
 
 export type MachineTranscriptKind = 'ivr_dtmf' | 'ivr_no_dtmf' | 'voicemail' | 'human';
 
-const VOICEMAIL_TRANSCRIPT_RE = /\b(leave (?:a |your )?message|after the (?:tone|beep)|at the (?:tone|beep)|voicemail|voice mail|mailbox|please record|record your (?:message|name)|not available|unavailable|cannot take your call|can't take your call|can't come to the phone|cannot come to the phone|unable to answer|reached the voicemail|no one is available|hang up or press|when you have finished recording|has been forwarded to|forwarded to voicemail|your call has been forwarded)\b|^\s*beep[.!\s]*$/i;
+const VOICEMAIL_TRANSCRIPT_RE = /\b(leave (?:a |your |a brief )?message|leave your name|after the (?:tone|beep)|at the (?:tone|beep)|at the sound of|voicemail|voice mail|voice messaging|mailbox|please record|record your (?:message|name)|not available|not around|unavailable|cannot take your call|can't take your call|can't come to the phone|cannot come to the phone|can't get to the phone|couldn't get to the phone|away from the phone|unable to answer|reached the voicemail|no one is available|hang up or press|when you have finished recording|has been forwarded to|forwarded to|your call has been forwarded)\b|^\s*beep[.!\s]*$/i;
+
 
 const IVR_DTMF_RE = /\b(press\s+(?:one|two|three|four|five|six|seven|eight|nine|zero|1|2|3|4|5|6|7|8|9|0|star|pound)|for\s+(?:sales|english|spanish|billing|support|service|appointments?|the\s+operator|more\s+options)|para\s+espa[nñ]ol|main\s+menu|dial\s+by\s+name|if\s+you\s+know\s+your\s+party|enter\s+(?:your\s+|the\s+)?(?:area\s+code|extension|phone\s+number|party)|dial\s+(?:zero|0|the\s+extension)|stay\s+on\s+the\s+line\s+for\s+(?:the\s+)?operator)\b/i;
 
@@ -429,3 +447,34 @@ export function extractCallbackDay(text: string): string | null {
   const val = m[1]!.trim();
   return val.charAt(0).toUpperCase() + val.slice(1).toLowerCase();
 }
+
+const SHORT_GREETING_ONLY_RE = /^(hello|hi|hey|yes|yeah|yep|speaking|good morning|good afternoon|this is [a-z]+)[.!?,\s]*$/i;
+
+/**
+ * True when a human answered, Daniel started his opener or pitch, and the person
+ * hung up before a real exchange (no substantive caller turns).
+ */
+export function isPickupHangupSession(session: SessionStatsRow): boolean {
+  if (!session.answeredAt) return false;
+  if (classifySessionVoicemail(session) !== null) return false;
+  const outcome = (session.outcome ?? '').trim().toLowerCase();
+  if (['voicemail', 'voicemail_no_message', 'appointment_set', 'interested', 'callback_requested', 'dnc', 'not_interested', 'wrong_contact', 'ivr', 'deposit_intent', 'quote_sent', 'closed'].includes(outcome)) {
+    return false;
+  }
+  const transcript = (session.transcript ?? '').trim();
+  if (!transcript) return false;
+  const lines = transcript.split('\n').map((l) => l.trim()).filter(Boolean);
+  const agentLines = lines.filter((l) => /^Agent:/i.test(l));
+  if (agentLines.length === 0) return false;
+  const callerLines = lines
+    .filter((l) => /^Them:/i.test(l))
+    .map((l) => l.replace(/^Them:\s*/i, '').trim())
+    .filter(Boolean);
+  if (callerLines.length === 0) return true;
+  if (callerLines.length === 1) {
+    const words = callerLines[0]!.split(/\s+/).filter(Boolean);
+    if (words.length <= 4 && SHORT_GREETING_ONLY_RE.test(callerLines[0]!)) return true;
+  }
+  return false;
+}
+

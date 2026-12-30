@@ -119,6 +119,7 @@ function CampaignControls({ campaignId, detail }: { campaignId: string; detail: 
         {[
           { label: 'Dialed', value: funnel.dialed, sub: funnel.rates.closeRate == null ? '—' : `${funnel.rates.closeRate}%` },
           { label: 'Answered', value: funnel.answered, sub: funnel.rates.answerRate == null ? 'human only' : `${funnel.rates.answerRate}% human` },
+          { label: 'Pickup hangup', value: funnel.pickupHangup ?? 0, sub: 'hung up on opener' },
           { label: 'Voicemail', value: funnel.voicemail ?? 0, sub: `${funnel.voicemailLeft ?? 0} left · ${funnel.voicemailNoMessage ?? 0} no msg` },
           { label: 'Minutes today', value: (funnel.minutesToday ?? 0).toFixed(1), sub: 'since midnight CT' },
           { label: 'Decision maker', value: funnel.reachedDecisionMaker, sub: funnel.rates.decisionMakerRate == null ? '—' : `${funnel.rates.decisionMakerRate}%` },
