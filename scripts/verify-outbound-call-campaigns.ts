@@ -208,6 +208,20 @@ assert.match(helloTurn.reply, /looking for Maria/);
 assert.doesNotMatch(helloTurn.reply, /I noticed|attractive online presence|Thanks Maria/);
 assert.equal(helloTurn.hangup, false);
 
+
+for (const answer of ['Alright', 'Hello', 'Yes']) {
+  const alreadyAsked = nextConversationTurn({
+    transcript: "Agent: Hey, this is Daniel with Don Matthews Design, I'm looking for Maria.\nThem: " + answer,
+    lastUtterance: answer,
+    stage: 'opening',
+    lead: txLead,
+    config,
+    opening,
+  });
+  assert.match(alreadyAsked.reply, /handles everything in regards to y'all's website/);
+  assert.doesNotMatch(alreadyAsked.reply, /looking for Maria/);
+}
+
 const wrongOnce = nextConversationTurn({
   transcript: 'Them: Hello?\nAgent: Hi, is Maria Chen available?\nThem: I am not Maria Chen, you have the wrong person.',
   lastUtterance: 'I am not Maria Chen, you have the wrong person.',
