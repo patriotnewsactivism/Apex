@@ -679,9 +679,13 @@ async function onTranscript(session: SessionRow, text: string, isFinal: boolean,
     state.helloTimer = setTimeout(() => { void hangupWithoutGreeting(session.id).catch(() => undefined); }, config.agent.helloTimeoutMs);
   }
   const endpointMs = Math.max(config.agent.silenceEndpointMs, config.cadence.endpointSilenceMs || 800, 700);
+  // Daniel receives a final transcript. Use one settling window instead of stacking two waits.
+  const daniel = config.agent.agentId === 'RT01' && config.agent.spokenName === 'Daniel';
   const delay = state.waitingForHello
     ? Math.min(1000, Math.max(500, config.agent.pauseMs))
-    : endpointMs + (config.cadence.replyDelayMs || 400);
+    : daniel
+      ? Math.max(500, Math.min(750, config.agent.silenceEndpointMs))
+      : endpointMs + (config.cadence.replyDelayMs || 400);
   state.turnTimer = setTimeout(() => {
     void (async () => {
       if (runtime.get(session.id) !== state || state.turnVersion !== version || state.amd.voicemailLeft) return;
