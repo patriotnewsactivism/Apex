@@ -32,7 +32,26 @@ import {
   campaignCallLogBody,
   dispositionFromCall,
   CAMPAIGN_CALL_OUTCOMES,
+  resolveCampaignFromNumber,
+  inboundGreeting,
+  DANIEL_FROM_NUMBER,
+  spokenWebsiteProblem,
 } from '../packages/core/src/outbound-call-campaign.ts';
+import {
+  applyAmdEvent,
+  emptyAmdState,
+  lockHuman,
+  shouldLeaveVoicemail,
+} from '../packages/core/src/campaign-amd.ts';
+import {
+  declinesEmail,
+  extractSpokenEmail,
+  followUpSubjectIsPersonal,
+  phoneNumbersIn,
+  renderFollowUpEmail,
+  spellEmailForSpeech,
+} from '../packages/core/src/campaign-followup-email.ts';
+import { ccForFrom, normalizeResendFrom } from '../packages/core/src/resend-client.ts';
 import { readFileSync } from 'node:fs';
 
 const csv = `business_name,industry,what_they_do,city,state,website_url,website_problem,problem_verified_on,main_phone,phone_line_type,business_email,decision_maker_name,decision_maker_title,decision_maker_direct_contact,years_in_business,google_rating,google_reviews,call_opener,sources,notes
@@ -61,7 +80,7 @@ assert.equal(config.agent.spokenName, 'Daniel');
 assert.equal(config.agent.callerName, 'Daniel');
 assert.match(callerOpening(config.agent, false), /this is Daniel with Don Matthews Design/);
 assert.equal(config.agent.sellerName, 'Don Matthews Design');
-assert.equal(config.agent.callbackNumber, '(346) 646-0065');
+assert.equal(config.agent.callbackNumber, '(832) 307-1234');
 assert.equal(config.agent.waitForHello, true);
 assert.equal(config.cadence.ringTimeoutSecs, 40);
 assert.equal(config.cadence.maxCallSeconds, 240);
@@ -340,7 +359,8 @@ assert.equal(capped.outcome, 'max_duration');
 
 const voicemail = renderCampaignTemplate(config.agent.voicemailTemplate, leadTemplateVars(txLead, config.agent, opening));
 assert.match(voicemail, /Hey, it's Daniel with Don Matthews Design/);
-assert.match(voicemail, /\(346\) 646-0065/);
+assert.match(voicemail, /\(832\) 307-1234/);
+assert.doesNotMatch(voicemail, /646-0065/);
 assert.doesNotMatch(voicemail, /Web Design/);
 
 const spoken = [
@@ -434,5 +454,132 @@ assert.match(dialer, /logCampaignCallStart/);
 assert.match(dialer, /logCampaignCallFinal/);
 assert.match(dialer, /reconcileOutboundCampaignCalls/);
 assert.match(dialer, /saveWebsiteContact/);
+assert.match(dialer, /sendCampaignFollowUp/);
+
+const rendered = renderFollowUpEmail({
+  firstName: 'Maria Chen',
+  websiteUrl: 'https://acme.test',
+  businessName: 'Acme Plumbing',
+  websiteProblem: 'the homepage returns a 404',
+  settings: { postalAddress: '', signaturePhone: '(832) 307-1234' },
+});
+assert.equal(rendered.from, 'Daniel <daniel@donmatthews.live>');
+assert.equal(rendered.replyTo, 'wtpjournalism@gmail.com');
+assert.equal(rendered.subject, 'Following up on our call');
+assert.equal(followUpSubjectIsPersonal(rendered.subject), true);
+assert.match(rendered.text, /https:\/\/donmatthews\.live/);
+assert.match(rendered.text, /just reply here/);
+assert.match(rendered.text, /Thanks,\nDaniel\n\(832\) 307-1234/);
+assert.doesNotMatch(rendered.text, /646-0065|Don Matthews Design|\(346\)|\$|offer|List-Unsubscribe/i);
+assert.deepEqual(phoneNumbersIn(rendered.text), ['(832) 307-1234']);
+assert.doesNotMatch(rendered.text, /<html|<img|button/i);
+assert.equal(defaultCampaignConfig().followUp.signaturePhone, '(832) 307-1234');
+const withPhone = renderFollowUpEmail({
+  firstName: 'Maria',
+  websiteUrl: 'https://acme.test',
+  businessName: 'Acme Plumbing',
+  websiteProblem: 'the homepage returns a 404',
+  settings: { postalAddress: '', signaturePhone: '(832) 307-9999' },
+});
+assert.deepEqual(phoneNumbersIn(withPhone.text), ['(832) 307-9999']);
+assert.doesNotMatch(withPhone.text, /646-0065|\(832\) 307-1234/);
+const withAddress = renderFollowUpEmail({
+  firstName: 'Maria',
+  businessName: 'Acme Plumbing',
+  websiteProblem: 'the homepage returns a 404',
+  settings: { postalAddress: 'Don Matthews Design, Houston, TX', signaturePhone: '' },
+});
+assert.match(withAddress.text, /Don Matthews Design, Houston, TX/);
+assert.equal(extractSpokenEmail('sarah at acme dot com'), 'sarah@acme.com');
+assert.match(spellEmailForSpeech('sarah@acme.com'), /at/);
+assert.equal(declinesEmail('I would rather not give an email'), true);
+
+assert.equal(normalizeResendFrom('Daniel with Don Matthews Design <daniel@donmatthews.live>'), 'Daniel <daniel@donmatthews.live>');
+assert.deepEqual(ccForFrom('Daniel <daniel@donmatthews.live>'), ['don@donmatthews.live']);
+assert.deepEqual(ccForFrom('BuildMyBot Sales <sales@buildmybot.app>'), []);
+assert.equal(ccForFrom('Daniel <daniel@donmatthews.live>', [], { APEX_DONMATTHEWS_CC_EMAIL: 'owner@example.com' })[0], 'owner@example.com');
+
+const afterClose = nextConversationTurn({
+  transcript: `Agent: ${confirmed.reply}\nThem: Mostly word of mouth.\nAgent: ${pitched.reply}\nThem: Yeah.\nAgent: ${afterPain.reply}\nThem: Maybe.\nAgent: ${afterFix.reply}\nThem: Okay.\nAgent: ${afterWork.reply}\nThem: Sure.`,
+  lastUtterance: 'Sure.',
+  stage: 'decision_maker',
+  lead: txLead,
+  config,
+  opening,
+  at: duringOffer,
+});
+assert.match(afterClose.reply, /still the best email/);
+assert.doesNotMatch(afterClose.reply, /646-0065/);
+
+const readback = nextConversationTurn({
+  transcript: `Agent: ${afterClose.reply}\nThem: sarah at acme dot com`,
+  lastUtterance: 'sarah at acme dot com',
+  stage: 'decision_maker',
+  lead: txLead,
+  config,
+  opening,
+});
+assert.equal(readback.capturedEmail, 'sarah@acme.com');
+assert.match(readback.reply, /Did I get that right/);
+
+const declined = nextConversationTurn({
+  transcript: `Agent: ${afterClose.reply}\nThem: I'd rather not give an email.`,
+  lastUtterance: "I'd rather not give an email.",
+  stage: 'decision_maker',
+  lead: txLead,
+  config,
+  opening,
+});
+assert.equal(declined.emailDeclined, true);
+
+const followupSender = readFileSync(new URL('../packages/api-server/src/outbound-call-campaign-followup.ts', import.meta.url), 'utf8');
+assert.match(followupSender, /RESEND_DONMATTHEWS_API_KEY/);
+assert.doesNotMatch(followupSender, /RESEND_API_KEY/);
+assert.match(followupSender, /email sender not configured/);
+assert.doesNotMatch(followupSender, /List-Unsubscribe/);
+
+assert.equal(resolveCampaignFromNumber(config.agent), '+18323071234');
+assert.equal(resolveCampaignFromNumber({ ...config.agent, fromNumber: '', reps: [] }), '+18323071234');
+assert.equal(DANIEL_FROM_NUMBER, '+18323071234');
+const dialerSource = readFileSync(new URL('../packages/api-server/src/outbound-call-campaign-dialer.ts', import.meta.url), 'utf8');
+assert.match(dialerSource, /resolveCampaignFromNumber\(config\.agent\)/);
+assert.doesNotMatch(dialerSource, /APEX_FRONT_DESK_NUMBER|TELNYX_FROM_NUMBER/);
+assert.match(dialerSource, /from,/);
+assert.match(dialerSource, /answering_machine_detection: 'premium'/);
+assert.equal(resolveCampaignFromNumber({ ...config.agent, fromNumber: '+18329757665', reps: [] }), null);
+assert.equal(resolveCampaignFromNumber({ ...config.agent, fromNumber: '+13466461352', reps: [] }), null);
+assert.equal(resolveCampaignFromNumber({ ...config.agent, fromNumber: '+12813065750', reps: [] }), null);
+assert.equal(resolveCampaignFromNumber({ ...config.agent, fromNumber: '+13466460065', reps: [] }), null);
+assert.match(voicemail, /noticed 404 homepage/);
+assert.equal(spokenWebsiteProblem('Homepage returns a 404.'), 'homepage returns a 404');
+
+let amd = emptyAmdState();
+amd = applyAmdEvent(amd, 'call.machine.detection.ended', { result: 'not_sure' });
+assert.equal(shouldLeaveVoicemail(amd), false);
+amd = applyAmdEvent(emptyAmdState(), 'call.machine.detection.ended', { result: 'machine' });
+assert.equal(shouldLeaveVoicemail(amd), false);
+amd = applyAmdEvent(amd, 'call.machine.greeting.ended', { result: 'beep_detected' });
+assert.equal(shouldLeaveVoicemail(amd), true);
+amd = lockHuman(amd);
+assert.equal(shouldLeaveVoicemail(amd), false);
+const helloHuman = nextConversationTurn({
+  transcript: 'Them: Hello?',
+  lastUtterance: 'Hello?',
+  stage: 'opening',
+  lead: txLead,
+  config,
+  opening,
+});
+assert.doesNotMatch(helloHuman.reply, /taking a look|call back/i);
+
+assert.match(inboundGreeting({ matched: true, businessName: 'Acme Plumbing', websiteProblem: 'the homepage returns a 404' }), /thanks for calling back/);
+assert.match(inboundGreeting({ matched: false }), /Don Matthews Design/);
+assert.match(dialerSource, /call.initiated/);
+assert.match(dialerSource, /actions\/answer/);
+const upgrade = readFileSync(new URL('../packages/api-server/src/websocket-upgrade.ts', import.meta.url), 'utf8');
+assert.match(upgrade, /\/api\/outbound-campaigns\/media/);
+const frontDesk = readFileSync(new URL('../packages/api-server/src/routes/telnyx-webhook.ts', import.meta.url), 'utf8');
+assert.match(frontDesk, /\+18323071234/);
+assert.match(frontDesk, /handleCampaignWebhook/);
 
 console.log('verify-outbound-call-campaigns: ok');

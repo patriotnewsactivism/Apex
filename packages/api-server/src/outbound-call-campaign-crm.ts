@@ -20,11 +20,11 @@ function rowsOf<T>(result: unknown): T[] {
   return Array.isArray(rows) ? rows : [];
 }
 
-export async function ensureLeadContact(lead: LeadRow, toNumber: string): Promise<string | null> {
+export async function ensureLeadContact(lead: LeadRow, _toNumber: string): Promise<string | null> {
   if (lead.contactId) return lead.contactId;
   try {
-    const contactId = await findOrCreateContact(db, toNumber || lead.phoneE164 || '', {
-      name: lead.decisionMakerName,
+    const contactId = await findOrCreateContact(db, lead.phoneE164 || lead.businessEmail || '', {
+      name: lead.decisionMakerName || lead.businessName,
       organizationName: lead.businessName,
       source: 'outbound_campaign',
     });

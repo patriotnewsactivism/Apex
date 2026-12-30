@@ -214,7 +214,7 @@ async function main(): Promise<void> {
   console.log('\n── wiring ──');
   const alerts = read('packages/core/src/operator-alerts.ts');
   const gate = alerts.indexOf('assertSendAllowed(jobId');
-  check('provider calls come after assertSendAllowed', gate > 0 && alerts.indexOf('fetchImpl(TELNYX_MESSAGES_URL') > gate && alerts.indexOf('fetchImpl(RESEND_EMAILS_URL') > gate);
+  check('provider calls come after assertSendAllowed', gate > 0 && alerts.indexOf('fetchImpl(TELNYX_MESSAGES_URL') > gate && alerts.indexOf('postResendEmail(') > gate);
   const intake = read('packages/api-server/src/routes/pilot-intake.ts');
   check('pilot intake alerts only on a new application', /rows\.length > 0[\s\S]{0,200}notifyOperatorOfPilotApplication/.test(intake));
   check('pilot intake does not wait on the alert', !/await\s+notifyOperatorOfPilotApplication/.test(intake));

@@ -5,8 +5,7 @@ import { unresolvedMergeTokens } from './outbound-policy.js';
 import { emailGreetingName } from './sales-playbooks.js';
 import { assertContactSendable, commitSendRecord } from './crm/store.js';
 import { SendBlockedError, newReplyToken, replyDomain, replyToAddress } from './crm/pure.js';
-
-const RESEND_API_URL = 'https://api.resend.com/emails';
+import { postResendEmail } from './resend-client.js';
 
 export function resendFromAddress(): string | null {
   // Never default to a hardcoded personal domain. Resend rejects unverified
@@ -273,30 +272,26 @@ export async function deliverQueuedEmailSend(
   }
 
   try {
-    const res = await fetch(RESEND_API_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
-      body: JSON.stringify({
-        from,
-        to: [email],
-        subject,
-        html: bodyHtml,
-        text: bodyText,
-        ...(replyTo ? { reply_to: replyTo } : {}),
-        headers: {
-          'Message-ID': emailMessageId,
-          ...(postal ? unsubscribeHeaders(unsubscribeLink, options.unsubscribeEmail ?? null) : {}),
-        },
-        tags: [{ name: 'apex_send_id', value: sendId }],
-      }),
+    const sent = await postResendEmail({
+      apiKey,
+      from,
+      to: [email],
+      subject,
+      html: bodyHtml,
+      text: bodyText,
+      ...(replyTo ? { replyTo } : {}),
+      headers: {
+        'Message-ID': emailMessageId,
+        ...(postal ? unsubscribeHeaders(unsubscribeLink, options.unsubscribeEmail ?? null) : {}),
+      },
+      tags: [{ name: 'apex_send_id', value: sendId }],
     });
 
-    if (!res.ok) {
-      const errText = await res.text().catch(() => '');
-      return fail('failed', `Resend ${res.status}: ${errText.slice(0, 300)}`);
+    if (!sent.ok || !sent.id) {
+      return fail('failed', sent.error || `Resend ${sent.status}`);
     }
 
-    const data = await res.json() as { id: string };
+    const data = { id: sent.id };
     await commitSendRecord(async (tx) => {
       await tx.update(emailSends)
         .set({ status: 'sent', providerId: data.id, sentAt: new Date(), errorMessage: null })
