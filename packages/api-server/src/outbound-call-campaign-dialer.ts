@@ -137,6 +137,35 @@ export function resolveDanielEmotion(emotion: string | null | undefined): string
   return e;
 }
 
+/** Exact playback duration (ms) of a PCM RIFF/WAVE buffer. */
+export function wavDurationMs(bytes: Uint8Array | null | undefined): number | null {
+  if (!bytes || bytes.length <= 44) return null;
+  if (bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46) {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const byteRate = view.getUint32(28, true);
+    if (byteRate > 0) {
+      let dataBytes = bytes.length - 44;
+      for (let off = 12; off + 8 <= bytes.length; ) {
+        const id = String.fromCharCode(bytes[off]!, bytes[off + 1]!, bytes[off + 2]!, bytes[off + 3]!);
+        const size = view.getUint32(off + 4, true);
+        if (id === 'data') { dataBytes = Math.min(size, bytes.length - (off + 8)); break; }
+        off += 8 + size + (size % 2);
+      }
+      return Math.max(500, Math.round((dataBytes / byteRate) * 1000));
+    }
+  }
+  // Fallback for 24 kHz 16-bit mono PCM (48,000 bytes/sec)
+  return Math.max(500, Math.round(((bytes.length - 44) / 48_000) * 1000));
+}
+
+/** Fallback hangup cap for voicemail playback when Telnyx omits call.playback.ended (~2 s after exact audio end). */
+export function voicemailHangupFallbackMs(wavMs: number | null | undefined, message: string): number {
+  const estMs = wavMs && wavMs > 0
+    ? wavMs
+    : Math.max(5_000, Math.round((message.trim().split(/\s+/).filter(Boolean).length / 2.6) * 1000));
+  return Math.max(6_000, Math.min(35_000, estMs + 2_000));
+}
+
 type LiveRuntime = {
   speaking: boolean;
   waitingForHello: boolean;
@@ -179,6 +208,7 @@ type LiveRuntime = {
   receivedHumanTranscript?: boolean;
   ringbackJunkSeen?: boolean;
   onPlaybackEnded?: () => void;
+  lastPlaybackDurationMs?: number | null;
   transferAttempted?: boolean;
   transferPhase?: 'handoff' | 'ringing' | 'connected' | 'done';
   transferTimer?: ReturnType<typeof setTimeout> | null;
@@ -438,6 +468,7 @@ async function speakOnCallUnchecked(session: SessionRow, text: string, config: O
       // Recipient speech or hangup may have canceled this generation while TTS was in flight.
       if (isAgentMuted(session.id) || runtime.get(session.id)?.playbackToken !== playbackToken) return;
       onIssued?.();
+      state.lastPlaybackDurationMs = wavDurationMs(audio.bytes);
       const audioId = rememberAudio(audio.bytes, audio.contentType);
       const key = process.env.TELNYX_CALL_BRIDGE_WEBHOOK_SECRET || process.env.OUTBOUND_CAMPAIGN_WEBHOOK_SECRET || process.env.TELNYX_ASSISTANT_WEBHOOK_SECRET || '';
       await telnyx('POST', `/calls/${encodeURIComponent(session.customerCallControlId)}/actions/playback_start`, {
@@ -980,6 +1011,50 @@ async function handleIvrTranscript(session: SessionRow, state: LiveRuntime, kind
   }
 }
 
+async function handleAiReceptionist(
+  session: SessionRow,
+  state: LiveRuntime,
+  config: OutboundCampaignConfig,
+  lead: LeadRow,
+): Promise<void> {
+  if (state.amd.voicemailLeft) return;
+  state.amd = { ...state.amd, voicemailLeft: true };
+  clearHelloTimers(state);
+  clearWatchdogTimers(state);
+  if (state.turnTimer) { clearTimeout(state.turnTimer); state.turnTimer = undefined; }
+  state.waitingForHello = false;
+  state.waitingForBeep = false;
+  state.turnVersion = (state.turnVersion ?? 0) + 1;
+  if (state.speaking) await stopSpeaking(session);
+  const seller = config.agent.sellerName?.trim() || 'Don Matthews Design';
+  const who = config.agent.spokenName?.trim() || 'Daniel';
+  const reply = `Thanks so much! Please let the office know ${who} with ${seller} called about their website — they can reach me at 8 3 2, 3 0 7, 1 2 3 4 or daniel at don matthews dot live. Have a great day, goodbye.`;
+  await speakOnCall(session, reply, config, { atomic: true });
+  await appendTranscript(session.id, 'Agent', reply);
+  await updateSession(session.id, { status: 'ended', stage: 'ended', outcome: 'ai_receptionist' });
+  if (!session.testCall && lead.id) await patchLead(lead.id, { outcome: 'ai_receptionist' });
+  await appendEvent(session.campaignId, 'ai_receptionist', `Conversational AI receptionist answered for ${lead.businessName}; left brief callback note and ended politely (no text sent).`, {
+    callId: session.id,
+    leadId: lead.id || null,
+  });
+  if (session.customerCallControlId) {
+    const ccid = session.customerCallControlId;
+    let hungUp = false;
+    const hangupAfterTail = () => {
+      if (hungUp) return;
+      hungUp = true;
+      setTimeout(() => {
+        const hangup = () => { void telnyx('POST', `/calls/${encodeURIComponent(ccid)}/actions/hangup`, {}).catch(() => undefined); };
+        if (isAgentMuted(session.id)) agentMuteState(session.id)!.deferredHangups.push(hangup);
+        else hangup();
+      }, 1_000);
+    };
+    state.onPlaybackEnded = hangupAfterTail;
+    if (!state.speaking) hangupAfterTail();
+    else setTimeout(() => { if (!hungUp) hangupAfterTail(); }, voicemailHangupFallbackMs(state.lastPlaybackDurationMs, reply));
+  }
+}
+
 function noteHelloSpeechActivity(sessionId: string, state: LiveRuntime, delayMs = HELLO_POST_SPEECH_MS): void {
   if (isAgentMuted(sessionId)) return;
   if (!state.waitingForHello || state.openingStarted || state.amd.voicemailLeft) return;
@@ -1102,6 +1177,10 @@ async function beginConversation(sessionId: string, hello: string, options?: { e
     return;
   }
   const machineKind = classifyMachineTranscript(hello);
+  if (machineKind === 'ai_receptionist') {
+    await handleAiReceptionist(session, state, config, lead);
+    return;
+  }
   if (machineKind === 'voicemail') {
     await enterVoicemailWait(session, state);
     return;
@@ -1224,17 +1303,19 @@ async function handleVoicemail(sessionId: string): Promise<void> {
         const hangup = () => { void telnyx('POST', `/calls/${encodeURIComponent(ccid)}/actions/hangup`, {}).catch(() => undefined); };
         if (isAgentMuted(sessionId)) agentMuteState(sessionId)!.deferredHangups.push(hangup);
         else hangup();
-      }, 1_500);
+      }, 1_000);
     };
-    // Hang up only after Telnyx playback.ended / speak.ended or stream onEnd fires (60 s safety cap).
+    // Hang up ~1 s after Telnyx playback.ended / speak.ended fires, with exact WAV-duration fallback so
+    // a missed webhook never leaves 45 s of dead air and never cuts off the message.
     state.onPlaybackEnded = hangupAfterTail;
     if (!state.speaking) {
       hangupAfterTail();
     } else {
+      const fallbackMs = voicemailHangupFallbackMs(state.lastPlaybackDurationMs, message);
       setTimeout(() => {
         const live = runtime.get(sessionId);
         if (live && !hungUp) hangupAfterTail();
-      }, 60_000);
+      }, fallbackMs);
     }
 
   }
@@ -1288,6 +1369,11 @@ async function onTranscript(session: SessionRow, text: string, isFinal: boolean,
   state.silencePrompted = false;
   if (state.waitingForBeep) {
     resetVoicemailSilenceTimer(session.id, state);
+    return;
+  }
+  if (classifyMachineTranscript(text) === 'ai_receptionist') {
+    const matchedLead = session.leadId ? await getLead(session.leadId) : (session.toNumber ? await findLeadByPhone(session.toNumber) : null);
+    await handleAiReceptionist(session, state, config, inboundLead(session, matchedLead));
     return;
   }
   const transcriptKind = !state.amd.humanLocked ? classifyMachineTranscript(text) : 'human';
@@ -1988,8 +2074,12 @@ export async function handleCampaignWebhook(body: Record<string, unknown>): Prom
   if (eventType === 'call.playback.started' || eventType === 'call.speak.started' || eventType === 'call.playback.ended' || eventType === 'call.speak.ended') {
     const state = runtime.get(session.id);
     let token: string | undefined;
-    try { token = JSON.parse(Buffer.from(String(payload.client_state ?? ''), 'base64').toString()).playbackToken; } catch { /* Older unrelated playback events carry no token. */ }
-    if (!state || !token || state.playbackToken !== token) return;
+    try { token = JSON.parse(Buffer.from(String(payload.client_state ?? ''), 'base64').toString()).playbackToken; } catch { /* Telnyx may send call-level client_state without playbackToken. */ }
+    const cmdId = typeof payload.command_id === 'string' && payload.command_id.trim() ? payload.command_id.trim() : undefined;
+    const matchedToken = token || cmdId;
+    if (!state) return;
+    if (matchedToken && state.playbackToken && matchedToken !== state.playbackToken) return;
+    if (!matchedToken && !state.speaking) return;
     if (eventType.endsWith('.ended')) {
       state.speaking = false;
       state.playbackToken = undefined;

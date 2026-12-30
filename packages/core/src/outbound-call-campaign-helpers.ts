@@ -126,7 +126,9 @@ export function isHoldRequest(text: string): boolean {
   return HUMAN_HOLD_RE.test(t);
 }
 
-export type MachineTranscriptKind = 'ivr_dtmf' | 'ivr_no_dtmf' | 'voicemail' | 'human';
+export type MachineTranscriptKind = 'ivr_dtmf' | 'ivr_no_dtmf' | 'ai_receptionist' | 'voicemail' | 'human';
+
+const AI_RECEPTIONIST_RE = /\b(?:ai|a\.?i\.?|virtual|digital|automated)\s+(?:receptionist|assistant|concierge|front\s+desk|agent)\b|\b(?:i(?:'m| am)|my name is [a-z]+,?)\s+(?:an?\s+)?(?:ai|a\.?i\.?|virtual)\s+(?:receptionist|assistant)\b/i;
 
 const VOICEMAIL_TRANSCRIPT_RE = /\b(leave (?:a |your |a brief )?message|leave your name|after the (?:tone|beep)|at the (?:tone|beep)|at the sound of|voicemail|voice mail|voice messaging|mailbox|please record|record your (?:message|name)|not available|not around|unavailable|cannot take your call|can't take your call|can't come to the phone|cannot come to the phone|can't get to the phone|couldn't get to the phone|away from the phone|unable to answer|reached the voicemail|no one is available|hang up or press|when you have finished recording|has been forwarded to|forwarded to|your call has been forwarded)\b|^\s*beep[.!\s]*$/i;
 
@@ -142,6 +144,10 @@ const IVR_NO_DTMF_RE = /\b(your\s+call\s+is\s+(?:very\s+)?important\s+to\s+us|al
 export function classifyMachineTranscript(text: string): MachineTranscriptKind {
   const t = text.trim();
   if (!t) return 'human';
+  // Detect conversational AI receptionists BEFORE voicemail so lines like
+  // "My name is Katie, an AI receptionist... if you'd like to leave a message"
+  // do not trigger the raw voicemail script.
+  if (AI_RECEPTIONIST_RE.test(t)) return 'ai_receptionist';
   if (VOICEMAIL_TRANSCRIPT_RE.test(t)) return 'voicemail';
   if (IVR_DTMF_RE.test(t)) return 'ivr_dtmf';
   if (isHoldRequest(t)) return 'human';
