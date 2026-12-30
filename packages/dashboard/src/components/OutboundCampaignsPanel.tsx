@@ -397,6 +397,8 @@ function CadenceSettings({ campaignId, config }: { campaignId: string; config: a
       <label>Max attempts<input style={field} type="number" value={cadence.maxAttempts} onChange={(e) => setCadence({ ...cadence, maxAttempts: Number(e.target.value) })} /></label>
       <label>Window start hour<input style={field} type="number" value={cadence.windowStartHour} onChange={(e) => setCadence({ ...cadence, windowStartHour: Number(e.target.value) })} /></label>
       <label>Window end hour<input style={field} type="number" value={cadence.windowEndHour} onChange={(e) => setCadence({ ...cadence, windowEndHour: Number(e.target.value) })} /></label>
+      <label>Ring timeout (seconds)<input style={field} type="number" value={cadence.ringTimeoutSecs ?? 40} onChange={(e) => setCadence({ ...cadence, ringTimeoutSecs: Number(e.target.value) })} /></label>
+      <label>Max call length (seconds)<input style={field} type="number" value={cadence.maxCallSeconds ?? 240} onChange={(e) => setCadence({ ...cadence, maxCallSeconds: Number(e.target.value) })} /></label>
       <label style={{ display: 'flex', gap: 8 }}><input type="checkbox" checked={compliance.recordingDisclosure} onChange={(e) => setCompliance({ ...compliance, recordingDisclosure: e.target.checked })} /> Recording announcement (off by default)</label>
       <label style={{ display: 'flex', gap: 8 }}><input type="checkbox" checked={compliance.landlineOnlyUnlessConsent} onChange={(e) => setCompliance({ ...compliance, landlineOnlyUnlessConsent: e.target.checked })} /> Landline only unless consent recorded</label>
       <div style={{ fontSize: 13 }}>Allowed states (all-party consent states start unchecked)</div>

@@ -13,6 +13,7 @@ import {
   isMachineGreeting,
   leadTemplateVars,
   looksLikeHello,
+  looksLikeIvrOrAi,
   nextConversationTurn,
   normalizeNanpPhone,
   renderCampaignTemplate,
@@ -51,6 +52,8 @@ type LiveRuntime = {
   speaking: boolean;
   waitingForHello: boolean;
   helloTimer: ReturnType<typeof setTimeout> | null;
+  durationTimer: ReturnType<typeof setTimeout> | null;
+  answeredAtMs: number | null;
   lastSpeakText: string;
 };
 
@@ -210,7 +213,7 @@ function leadAsParsed(lead: LeadRow): ParsedLeadRow {
 
 async function speakOnCall(session: SessionRow, text: string, config: OutboundCampaignConfig): Promise<void> {
   if (!session.customerCallControlId) return;
-  const state = runtime.get(session.id) ?? { speaking: false, waitingForHello: false, helloTimer: null, lastSpeakText: '' };
+  const state = runtime.get(session.id) ?? { speaking: false, waitingForHello: false, helloTimer: null, durationTimer: null, answeredAtMs: null, lastSpeakText: '' };
   state.speaking = true;
   state.lastSpeakText = text;
   runtime.set(session.id, state);
@@ -307,13 +310,13 @@ export async function placeCampaignCall(input: {
     conferenceName: `occ-${sessionId}`,
     transcript: '',
   });
-  runtime.set(sessionId, { speaking: false, waitingForHello: config.agent.waitForHello, helloTimer: null, lastSpeakText: '' });
+  runtime.set(sessionId, { speaking: false, waitingForHello: config.agent.waitForHello, helloTimer: null, durationTimer: null, answeredAtMs: null, lastSpeakText: '' });
   const json = await telnyx('POST', '/calls', {
     connection_id: connectionId,
     from,
     to: input.toNumber,
     webhook_url: hook,
-    timeout_secs: 30,
+    timeout_secs: config.cadence.ringTimeoutSecs || 40,
     answering_machine_detection: 'detect',
     conference_config: {
       conference_name: session.conferenceName,
@@ -411,8 +414,14 @@ async function onAnswered(session: SessionRow): Promise<void> {
       }
     }
   }
-  const state = runtime.get(session.id) ?? { speaking: false, waitingForHello: true, helloTimer: null, lastSpeakText: '' };
+  const state = runtime.get(session.id) ?? { speaking: false, waitingForHello: true, helloTimer: null, durationTimer: null, answeredAtMs: null, lastSpeakText: '' };
   state.waitingForHello = config.agent.waitForHello;
+  state.answeredAtMs = Date.now();
+  if (state.durationTimer) clearTimeout(state.durationTimer);
+  const maxMs = (config.cadence.maxCallSeconds || 240) * 1000;
+  state.durationTimer = setTimeout(() => {
+    void endCallForLimit(session.id, 'max_duration', 'I need to let you go. Thanks for your time. Goodbye.');
+  }, maxMs);
   runtime.set(session.id, state);
   if (config.agent.waitForHello) {
     state.helloTimer = setTimeout(() => {
@@ -439,6 +448,10 @@ async function beginConversation(sessionId: string, hello: string): Promise<void
   if (state) state.waitingForHello = false;
   const helloAt = session.helloAt ?? new Date();
   await updateSession(sessionId, { helloAt, transcript: `${session.transcript}\nThem: ${hello}`.trim() });
+  if (looksLikeIvrOrAi(hello)) {
+    await endCallForLimit(sessionId, 'ivr', 'Sorry to bother you. I will try another time. Goodbye.');
+    return;
+  }
   if (isMachineGreeting(hello)) {
     await handleVoicemail(sessionId);
     return;
@@ -451,6 +464,22 @@ async function beginConversation(sessionId: string, hello: string): Promise<void
   const ask = parsed.decisionMakerName ? ` Hi, is ${parsed.decisionMakerName} available?` : '';
   await speakOnCall(fresh, `${built.opening}${ask}`.trim(), config);
   await appendTranscript(sessionId, 'Agent', `${built.opening}${ask}`.trim());
+}
+
+async function endCallForLimit(sessionId: string, outcome: string, reply: string): Promise<void> {
+  const session = await getSession(sessionId);
+  if (!session || session.status === 'ended') return;
+  const campaign = await getCampaign(session.campaignId);
+  if (!campaign) return;
+  const config = campaignConfig(campaign);
+  await speakOnCall(session, reply, config);
+  await appendTranscript(sessionId, 'Agent', reply);
+  await updateSession(sessionId, { stage: 'ended', outcome });
+  if (session.customerCallControlId) {
+    setTimeout(() => {
+      void telnyx('POST', `/calls/${encodeURIComponent(session.customerCallControlId!)}/actions/hangup`, {}).catch(() => undefined);
+    }, 2500);
+  }
 }
 
 async function handleVoicemail(sessionId: string): Promise<void> {
@@ -504,6 +533,7 @@ async function onTranscript(session: SessionRow, text: string, isFinal: boolean)
   const fresh = await getSession(session.id);
   if (!fresh || fresh.status === 'ended') return;
   await new Promise((resolve) => setTimeout(resolve, config.agent.silenceEndpointMs));
+  const answeredAtMs = runtime.get(session.id)?.answeredAtMs ?? (fresh.answeredAt ? fresh.answeredAt.getTime() : Date.now());
   const turn = nextConversationTurn({
     transcript: fresh.transcript,
     lastUtterance: text,
@@ -512,6 +542,7 @@ async function onTranscript(session: SessionRow, text: string, isFinal: boolean)
     config,
     opening: buildCallScript(leadAsParsed(lead), config, new Date()).opening,
     at: new Date(),
+    elapsedMs: Date.now() - answeredAtMs,
   });
   await speakOnCall(fresh, turn.reply, config);
   await appendTranscript(session.id, 'Agent', turn.reply);
@@ -540,6 +571,7 @@ async function onHangup(session: SessionRow, recordingUrl?: string | null): Prom
   });
   const state = runtime.get(session.id);
   if (state?.helloTimer) clearTimeout(state.helloTimer);
+  if (state?.durationTimer) clearTimeout(state.durationTimer);
   runtime.delete(session.id);
   if (session.leadId && !session.testCall) {
     const lead = await getLead(session.leadId);
@@ -599,12 +631,14 @@ export async function joinLiveCall(sessionId: string, role: 'monitor' | 'whisper
   const from = session.fromNumber || '+18323071234';
   const hook = webhookUrl();
   if (!connectionId || !hook) throw new Error('Call bridge connection is not configured.');
+  const campaign = await getCampaign(session.campaignId);
+  const ringTimeoutSecs = campaign ? campaignConfig(campaign).cadence.ringTimeoutSecs || 40 : 40;
   const json = await telnyx('POST', '/calls', {
     connection_id: connectionId,
     from,
     to: operator,
     webhook_url: hook,
-    timeout_secs: 30,
+    timeout_secs: ringTimeoutSecs,
     conference_config: {
       conference_name: session.conferenceName,
       start_conference_on_enter: false,

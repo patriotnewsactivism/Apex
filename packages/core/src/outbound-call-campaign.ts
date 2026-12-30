@@ -174,6 +174,8 @@ export interface CampaignCadenceConfig {
   windowStartHour: number;
   windowEndHour: number;
   weekdaysOnly: boolean;
+  ringTimeoutSecs: number;
+  maxCallSeconds: number;
 }
 
 export interface CampaignComplianceConfig {
@@ -298,6 +300,8 @@ export function defaultCampaignConfig(env: NodeJS.ProcessEnv = process.env): Out
       windowStartHour: 9,
       windowEndHour: 17,
       weekdaysOnly: true,
+      ringTimeoutSecs: 40,
+      maxCallSeconds: 240,
     },
     compliance: {
       guardrailsOn: true,
@@ -667,18 +671,40 @@ export function detectDncPhrase(text: string): boolean {
     || /^\s*stop\s*[.!]?\s*$/i.test(text);
 }
 
+export function looksLikeWrongContact(text: string): boolean {
+  return /\b(not the right (person|contact)|wrong (person|number|contact)|i('m| am) not|this is not|isn't (here|available)|is not (here|available)|not available|no longer (here|works)|doesn'?t work here|don'?t know (him|her|them)|you('ve| have) the wrong|not (him|her|them)|she'?s not|he'?s not|not here|in a meeting|front desk)\b/i.test(text);
+}
+
+export function confirmsDecisionMaker(text: string, decisionMakerName: string | null | undefined): boolean {
+  if (looksLikeWrongContact(text)) return false;
+  const value = text.toLowerCase();
+  if (/\b(speaking|that'?s me|this is (she|he|me)|i am the owner|i'?m the owner|yes,? (this is|speaking)|you('ve| have) got (him|her|me))\b/.test(value)) return true;
+  const name = (decisionMakerName ?? '').trim().toLowerCase();
+  if (!name || name === 'the owner') return false;
+  const parts = name.split(/\s+/).filter((part) => part.length > 1);
+  const first = parts[0];
+  if (!first) return false;
+  const escaped = first.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`\\b(this is|i am|i'm|it's|it is)\\s+${escaped}\\b`).test(value);
+}
+
+export function looksLikeIvrOrAi(text: string): boolean {
+  return /\b(press (one|two|three|1|2|3|0|star)|for (sales|english|spanish|the operator)|para espa[nñ]ol|your call is important|please hold|main menu|automated (system|attendant|assistant|voice)|virtual assistant|i('m| am) an? (ai|automated)|dial by name|if you know your party|leave a message after)\b/i.test(text);
+}
+
 export function detectStage(text: string, current: CallStage = 'opening'): CallStage {
   const value = text.toLowerCase();
   if (detectDncPhrase(text)) return 'dnc';
-  if (/\b(voicemail|leave a message|after the tone|mailbox)\b/.test(value)) return 'voicemail';
+  if (looksLikeIvrOrAi(text) || /\b(voicemail|leave a message|after the tone|mailbox)\b/.test(value)) return 'voicemail';
   if (/\b(not interested|no thanks|don't need|do not need)\b/.test(value)) return 'not_interested';
+  if (looksLikeWrongContact(text)) return 'gatekeeper';
   if (/\b(call (me )?back|try (me )?later|another time)\b/.test(value)) return 'callback';
   if (/\b(book|schedule|calendar|tomorrow|quote|send (me )?a quote)\b/.test(value)) return 'booking';
   if (/\b(deposit|two fifty|250|start (the|this) (job|work)|let's do it|lets do it)\b/.test(value)) return 'interested';
   if (/\b(interested|sounds good|tell me more|how much|pricing)\b/.test(value)) return 'interested';
   if (/\b(too expensive|already have|no budget|who is this)\b/.test(value)) return 'objection';
-  if (/\b(this is|speaking|that's me|i am the owner|owner)\b/.test(value) && current !== 'gatekeeper') return 'decision_maker';
-  if (/\b(he's not|she's not|not available|in a meeting|who('s| is) calling|front desk|hold on)\b/.test(value)) return 'gatekeeper';
+  if (confirmsDecisionMaker(text, null) && current !== 'gatekeeper') return 'decision_maker';
+  if (/\b(who('s| is) calling|hold on)\b/.test(value)) return 'gatekeeper';
   return current;
 }
 
@@ -690,6 +716,20 @@ export function detectSentiment(text: string): CallSentiment {
   return 'neutral';
 }
 
+const CALLBACK_ASK = 'Who is the best person to speak with, what time works, and is there a callback number or email I should use?';
+
+function agentTurnCount(transcript: string): number {
+  return transcript.split('\n').filter((line) => line.startsWith('Agent:')).length;
+}
+
+function pitchAlreadySpoken(transcript: string): boolean {
+  return /\b(i noticed|year-end 2026 special|we can fix or rebuild)\b/i.test(transcript);
+}
+
+function callbackAlreadyAsked(transcript: string): boolean {
+  return /best person to speak with/i.test(transcript);
+}
+
 export function nextConversationTurn(input: {
   transcript: string;
   lastUtterance: string;
@@ -698,11 +738,24 @@ export function nextConversationTurn(input: {
   config: OutboundCampaignConfig;
   opening: string;
   at?: Date;
+  elapsedMs?: number;
 }): { reply: string; stage: CallStage; hangup: boolean; outcome: string | null } {
   const utterance = input.lastUtterance.trim();
   const at = input.at ?? new Date();
   const offerLine = activeOfferSpeech(input.config, at);
   const closeAsk = `I can book a quick callback with ${input.config.offer?.callbackWith || 'Don'}, or note a $${input.config.offer?.depositUsd ?? 250} deposit if you want us to start. Which do you prefer?`;
+  const name = input.lead.decisionMakerName || 'the owner';
+  const maxMs = (input.config.cadence.maxCallSeconds || 240) * 1000;
+  const wrap = (outcome: string, reply = 'Thanks for your time. Have a good day.') => ({
+    reply, stage: 'ended' as const, hangup: true, outcome,
+  });
+
+  if ((input.elapsedMs ?? 0) >= maxMs) {
+    return wrap('max_duration', 'I need to let you go. Thanks for your time. Goodbye.');
+  }
+  if (agentTurnCount(input.transcript) >= 8) {
+    return wrap('loop_ended', 'I do not want to keep you. Thanks for your time. Goodbye.');
+  }
   if (asksIfHumanOrAi(utterance)) {
     return { reply: truthfulAiAnswer(input.config.agent), stage: input.stage, hangup: false, outcome: null };
   }
@@ -714,9 +767,10 @@ export function nextConversationTurn(input: {
       outcome: 'dnc',
     };
   }
-  const stage = detectStage(utterance, input.stage);
-  const name = input.lead.decisionMakerName || 'the owner';
-  if (stage === 'voicemail') {
+  if (looksLikeIvrOrAi(utterance)) {
+    return wrap('ivr', 'Sorry to bother you. I will try another time. Goodbye.');
+  }
+  if (isMachineGreeting(utterance) || detectStage(utterance, input.stage) === 'voicemail') {
     const vars = leadTemplateVars(input.lead, input.config.agent, input.opening);
     return {
       reply: renderCampaignTemplate(input.config.agent.voicemailTemplate, vars),
@@ -725,12 +779,38 @@ export function nextConversationTurn(input: {
       outcome: 'voicemail',
     };
   }
+
+  const stage = detectStage(utterance, input.stage);
+  const wrongContact = looksLikeWrongContact(utterance) || input.stage === 'gatekeeper' || stage === 'gatekeeper';
+  if (wrongContact && !confirmsDecisionMaker(utterance, input.lead.decisionMakerName)) {
+    if (callbackAlreadyAsked(input.transcript)) {
+      return wrap('wrong_contact', 'Thanks, that helps. I will follow up with the right person. Have a good day.');
+    }
+    return { reply: `Thanks. ${CALLBACK_ASK}`, stage: 'gatekeeper', hangup: false, outcome: null };
+  }
   if (stage === 'not_interested') {
     return { reply: 'Thanks for your time. Have a good day.', stage, hangup: true, outcome: 'not_interested' };
   }
   if (stage === 'callback') {
-    return { reply: 'Of course. When is a better time to call back?', stage, hangup: false, outcome: 'callback_requested' };
+    if (callbackAlreadyAsked(input.transcript)) {
+      return wrap('callback_requested', 'Thanks. I will pass that along. Have a good day.');
+    }
+    return { reply: `Of course. ${CALLBACK_ASK}`, stage: 'callback', hangup: false, outcome: 'callback_requested' };
   }
+
+  const confirmed = confirmsDecisionMaker(utterance, input.lead.decisionMakerName) || input.stage === 'decision_maker' || input.stage === 'interested' || input.stage === 'booking';
+  if (!confirmed) {
+    if (callbackAlreadyAsked(input.transcript)) {
+      return wrap('no_decision', 'Thanks for your time. Have a good day.');
+    }
+    return {
+      reply: `I'm calling for ${name}. Are they available?`,
+      stage: 'opening',
+      hangup: false,
+      outcome: null,
+    };
+  }
+
   if (/\b(deposit|two fifty|\$?250)\b/i.test(utterance)) {
     return {
       reply: `I'll note that you want to put down the $${input.config.offer?.depositUsd ?? 250} deposit. ${input.config.offer?.callbackWith || 'Don'} will confirm the start. What time should we call you back?`,
@@ -740,6 +820,9 @@ export function nextConversationTurn(input: {
     };
   }
   if (stage === 'booking' || stage === 'interested') {
+    if (pitchAlreadySpoken(input.transcript) && /\b(which do you prefer|callback with)\b/i.test(input.transcript)) {
+      return wrap(stage === 'booking' ? 'callback_requested' : 'interested', 'Thanks. I will pass that along. Have a good day.');
+    }
     return {
       reply: closeAsk,
       stage: stage === 'booking' ? 'booking' : 'interested',
@@ -747,22 +830,19 @@ export function nextConversationTurn(input: {
       outcome: stage === 'booking' ? 'callback_requested' : 'interested',
     };
   }
-  if (stage === 'gatekeeper') {
-    return { reply: `Thanks. Is ${name} available, or is there a better time to reach them?`, stage, hangup: false, outcome: null };
-  }
-  if (stage === 'decision_maker' || input.stage === 'opening') {
-    const problem = input.lead.websiteProblem || 'an issue on the website';
-    return {
-      reply: `Thanks ${name}. I noticed ${problem}. ${offerLine || 'We can fix or rebuild the site.'} ${closeAsk}`.replace(/\s+/g, ' ').trim(),
-      stage: 'decision_maker',
-      hangup: false,
-      outcome: null,
-    };
-  }
   if (stage === 'objection') {
     return { reply: 'Understood. If it helps later, we can send a short quote with no obligation.', stage, hangup: false, outcome: null };
   }
-  return { reply: closeAsk, stage, hangup: false, outcome: null };
+  if (pitchAlreadySpoken(input.transcript)) {
+    return { reply: closeAsk, stage: 'decision_maker', hangup: false, outcome: null };
+  }
+  const problem = input.lead.websiteProblem || 'an issue on the website';
+  return {
+    reply: `Thanks. I noticed ${problem}. ${offerLine || 'We can fix or rebuild the site.'} ${closeAsk}`.replace(/\s+/g, ' ').trim(),
+    stage: 'decision_maker',
+    hangup: false,
+    outcome: null,
+  };
 }
 
 export function summarizeTranscript(transcript: string, outcome: string | null): string {
@@ -839,6 +919,8 @@ export function mergeConfig(base: OutboundCampaignConfig, patch: Partial<{
       maxAttempts: clampInt(patch.cadence?.maxAttempts ?? base.cadence.maxAttempts, 1, 8),
       windowStartHour: clampInt(patch.cadence?.windowStartHour ?? base.cadence.windowStartHour, 0, 23),
       windowEndHour: clampInt(patch.cadence?.windowEndHour ?? base.cadence.windowEndHour, 1, 24),
+      ringTimeoutSecs: clampInt(patch.cadence?.ringTimeoutSecs ?? base.cadence.ringTimeoutSecs ?? 40, 15, 90),
+      maxCallSeconds: clampInt(patch.cadence?.maxCallSeconds ?? base.cadence.maxCallSeconds ?? 240, 60, 600),
     },
     offer: {
       text: patch.offer?.text ?? base.offer?.text ?? DEFAULT_OFFER_TEXT,
@@ -874,7 +956,7 @@ export function looksLikeHello(text: string): boolean {
 }
 
 export function isMachineGreeting(text: string): boolean {
-  return /\b(leave a message|after the tone|voicemail|mailbox|not available|please record)\b/i.test(text);
+  return /\b(leave a message|after the tone|voicemail|mailbox|please record)\b/i.test(text);
 }
 
 export function flagLeadForState(state: string | null | undefined, allowedStates: string[]): string | null {

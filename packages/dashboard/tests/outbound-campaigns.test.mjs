@@ -18,5 +18,7 @@ test('live monitor exposes listen, takeover, test call, and Start', () => {
   assert.match(panel, /Archie/);
   assert.match(panel, /Jameson/);
   assert.match(panel, /Corey/);
+  assert.match(panel, /Ring timeout/);
+  assert.match(panel, /Max call length/);
   assert.doesNotMatch(panel, /Tyler/);
 });
