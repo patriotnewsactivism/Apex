@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   claimOperator,
   detectTransferIntent,
@@ -11,7 +11,7 @@ import {
   stripTransferToken,
   transferEnabled,
 } from '../outbound-call-campaign-transfer.js';
-import { cleanSpokenReply } from '../outbound-call-campaign-brain.js';
+import { buildBrainMessages, cleanSpokenReply, type BrainInput } from '../outbound-call-campaign-brain.js';
 
 const pitch = [
   "Agent: Hi, this is Daniel with Don Matthews Design. Who handles y'all's website?",
@@ -72,13 +72,44 @@ describe('transfer token', () => {
   });
 });
 
+describe('transfer prompt', () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const input: BrainInput = {
+    transcript: 'Agent: Hey, this is Daniel.',
+    lastUtterance: 'Can I talk to Don?',
+    lead: { businessName: 'Lone Star Plumbing' },
+    scriptedReply: 'Let us book a time.',
+  };
+
+  it('books appointments by default and only asks for transfers when opted in', () => {
+    vi.stubEnv('OUTBOUND_DANIEL_TRANSFER', undefined);
+    for (const value of [undefined, '', 'off']) {
+      vi.stubEnv('OUTBOUND_DANIEL_TRANSFER', value);
+      const sys = buildBrainMessages(input)[0]!.content;
+      expect(sys).toContain('do NOT transfer');
+      expect(sys).toContain('lock in an appointment with Don yourself');
+      expect(sys).not.toContain('[TRANSFER]');
+    }
+    vi.stubEnv('OUTBOUND_DANIEL_TRANSFER', 'on');
+    expect(buildBrainMessages(input)[0]!.content).toContain('[TRANSFER]');
+    const inbound = buildBrainMessages({ ...input, isInbound: true })[0]!.content;
+    expect(inbound).toContain('do NOT transfer');
+    expect(inbound).not.toContain('[TRANSFER]');
+  });
+});
+
 describe('kill switch and operator occupancy', () => {
   afterEach(() => resetOperatorPresenceForTests());
 
-  it('is on by default and off when OUTBOUND_DANIEL_TRANSFER=off', () => {
-    expect(transferEnabled({})).toBe(true);
+  it('is off by default and on only when OUTBOUND_DANIEL_TRANSFER explicitly enables it', () => {
+    expect(transferEnabled({})).toBe(false);
+    expect(transferEnabled({ OUTBOUND_DANIEL_TRANSFER: '' })).toBe(false);
     expect(transferEnabled({ OUTBOUND_DANIEL_TRANSFER: 'off' })).toBe(false);
     expect(transferEnabled({ OUTBOUND_DANIEL_TRANSFER: 'OFF' })).toBe(false);
+    expect(transferEnabled({ OUTBOUND_DANIEL_TRANSFER: 'unexpected' })).toBe(false);
+    for (const value of ['on', ' ON ', 'true', '1']) {
+      expect(transferEnabled({ OUTBOUND_DANIEL_TRANSFER: value })).toBe(true);
+    }
   });
 
   it('lets only one live call hold Matthew at a time', () => {

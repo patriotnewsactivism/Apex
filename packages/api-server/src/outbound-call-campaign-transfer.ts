@@ -6,12 +6,14 @@
 // the call's Telnyx conference. The pure decision helpers live here so they can
 // be unit tested without the database or Telnyx; the dialer owns the call flow.
 
+import { isLiveTransferEnabled } from './outbound-call-campaign-appointment.js';
+
 export const TRANSFER_TOKEN = '[TRANSFER]';
 const TRANSFER_TOKEN_RE = /\[\s*transfer\s*\]/i;
 
-/** Kill switch: OUTBOUND_DANIEL_TRANSFER=off disables automatic transfers. Default on. */
+/** Opt-in: automatic transfers are OFF unless OUTBOUND_DANIEL_TRANSFER is on, true or 1. */
 export function transferEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  return String(env.OUTBOUND_DANIEL_TRANSFER ?? '').trim().toLowerCase() !== 'off';
+  return isLiveTransferEnabled(env);
 }
 
 /** How long Matthew's phone rings before Daniel takes the call back. */

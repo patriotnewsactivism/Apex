@@ -64,6 +64,7 @@ export * from './ai-call-consent-store.js';
 export * from './newsroom-calls.js';
 export * from './newsroom-calls-store.js';
 export * from './outbound-call-campaign.js';
+export * from './outbound-call-campaign-helpers.js';
 export * from './send-safeguard.js';
 export * from './calendar-invite.js';
 export * from './send-safeguard-execute.js';
