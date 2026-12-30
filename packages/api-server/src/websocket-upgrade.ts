@@ -51,6 +51,15 @@ function getRouter(httpServer: Server): UpgradeRouter {
 
     const route = router.routes.get(url.pathname);
     if (!route) {
+      // Telnyx media and campaign listen-in use their own upgrade listener
+      // (query-string key or ticket). Do not 404 those paths here.
+      if (
+        url.pathname === '/api/outbound-campaigns/media'
+        || url.pathname === '/api/outbound-campaigns/listen'
+        || url.pathname === '/api/voice/telnyx-media'
+      ) {
+        return;
+      }
       rejectUpgrade(socket, 404, 'Not Found', 'unknown path');
       return;
     }

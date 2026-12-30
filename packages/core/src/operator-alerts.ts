@@ -19,8 +19,9 @@ import {
   type SendChannel,
 } from './send-safeguard.js';
 
+import { postResendEmail } from './resend-client.js';
+
 const TELNYX_MESSAGES_URL = 'https://api.telnyx.com/v2/messages';
-const RESEND_EMAILS_URL = 'https://api.resend.com/emails';
 
 export interface OperatorAlertDelivery {
   channel: 'sms' | 'email';
@@ -79,23 +80,29 @@ async function deliver(
   }
 
   try {
-    const res = channel === 'sms'
-      ? await fetchImpl(TELNYX_MESSAGES_URL, {
+    if (channel === 'sms') {
+      const res = await fetchImpl(TELNYX_MESSAGES_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${provider.key}` },
         body: JSON.stringify({ from: provider.from, to: destination, text }),
-      })
-      : await fetchImpl(RESEND_EMAILS_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${provider.key}` },
-        body: JSON.stringify({ from: provider.from, to: [destination], subject: OPERATOR_ALERT_MESSAGES[kind].emailSubject, text }),
       });
-    const body = res.ok ? await res.json().catch(() => null) as { id?: string; data?: { id?: string } } | null : null;
-    const externalId = body?.data?.id ?? body?.id ?? null;
-    await recordOutboundSendResult(jobId, recipientId, res.ok ? 'sent' : 'failed', externalId).catch(() => undefined);
-    return res.ok
+      const body = res.ok ? await res.json().catch(() => null) as { data?: { id?: string } } | null : null;
+      await recordOutboundSendResult(jobId, recipientId, res.ok ? 'sent' : 'failed', body?.data?.id ?? null).catch(() => undefined);
+      return res.ok
+        ? { channel, to: masked, status: 'sent' }
+        : { channel, to: masked, status: 'failed', reason: `provider ${res.status}` };
+    }
+    const sent = await postResendEmail({
+      apiKey: provider.key,
+      from: provider.from,
+      to: [destination],
+      subject: OPERATOR_ALERT_MESSAGES[kind].emailSubject,
+      text,
+    }, fetchImpl);
+    await recordOutboundSendResult(jobId, recipientId, sent.ok ? 'sent' : 'failed', sent.id).catch(() => undefined);
+    return sent.ok
       ? { channel, to: masked, status: 'sent' }
-      : { channel, to: masked, status: 'failed', reason: `provider ${res.status}` };
+      : { channel, to: masked, status: 'failed', reason: sent.error || `provider ${sent.status}` };
   } catch {
     await recordOutboundSendResult(jobId, recipientId, 'failed').catch(() => undefined);
     return { channel, to: masked, status: 'failed', reason: 'provider unreachable' };

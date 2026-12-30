@@ -23,5 +23,8 @@ test('live monitor exposes listen, takeover, test call, and Start', () => {
   assert.match(panel, /Callback number/);
   assert.match(panel, /Website contact/);
   assert.match(panel, /Speaking rate/);
+  assert.match(panel, /Send follow-up email/);
+  assert.match(panel, /Follow-up signature phone/);
+  assert.doesNotMatch(panel, /646-0065[\s\S]{0,40}Following up/);
   assert.doesNotMatch(panel, /Tyler/);
 });

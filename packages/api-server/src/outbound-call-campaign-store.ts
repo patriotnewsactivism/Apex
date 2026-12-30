@@ -67,6 +67,11 @@ export async function listLeads(campaignId: string): Promise<LeadRow[]> {
   return db.select().from(outboundCallLeads).where(eq(outboundCallLeads.campaignId, campaignId)).orderBy(desc(outboundCallLeads.updatedAt)).limit(500);
 }
 
+export async function findLeadByPhone(phoneE164: string): Promise<LeadRow | null> {
+  const [row] = await db.select().from(outboundCallLeads).where(eq(outboundCallLeads.phoneE164, phoneE164)).orderBy(desc(outboundCallLeads.updatedAt)).limit(1);
+  return row ?? null;
+}
+
 export async function getLead(id: string): Promise<LeadRow | null> {
   const [row] = await db.select().from(outboundCallLeads).where(eq(outboundCallLeads.id, id)).limit(1);
   return row ?? null;

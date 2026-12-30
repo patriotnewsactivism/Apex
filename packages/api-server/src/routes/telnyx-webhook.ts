@@ -2,6 +2,7 @@ import { Router } from 'express';
 import crypto from 'crypto';
 import { answerAndStartStreaming } from '../telnyx-deepgram-agent.js';
 import { processTelnyxAssistantLifecycleEvent } from './telnyx-assistant.js';
+import { handleCampaignInboundCall, handleCampaignWebhook } from '../outbound-call-campaign-dialer.js';
 
 // ─── Telnyx Webhook Route ─────────────────────────────────────────────────────
 //
@@ -74,9 +75,19 @@ export function createTelnyxWebhookRouter(): Router {
         `[Telnyx Webhook] ${event.event_type} — call_control_id=${callControlId}`,
       );
 
+      const dialedNumber = String(payload.to ?? '');
+      const danielLine = dialedNumber === '+18323071234' || dialedNumber === '18323071234';
+      if (danielLine || event.event_type !== 'call.initiated') {
+        void handleCampaignWebhook(req.body as Record<string, unknown>).catch((err: unknown) => {
+          console.error('[Telnyx Webhook] campaign handler failed:', err instanceof Error ? err.message : String(err));
+        });
+      }
+
       switch (event.event_type) {
         case 'call.initiated': {
           // Answer inbound calls only (direction === 'incoming').
+          if (danielLine) break;
+
           if (payload.direction !== 'incoming') {
             console.info(
               `[Telnyx Webhook] Skipping outbound leg ${callControlId}`,

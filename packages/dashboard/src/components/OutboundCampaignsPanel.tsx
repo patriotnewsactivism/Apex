@@ -343,7 +343,8 @@ function AgentSettings({ campaignId, config }: { campaignId: string; config: any
         </button>
       ))}
       <label>Business name<input style={field} value={draft.sellerName} onChange={(e) => setDraft({ ...draft, sellerName: e.target.value })} /></label>
-      <label>Callback number<input style={field} value={draft.callbackNumber ?? '(346) 646-0065'} onChange={(e) => setDraft({ ...draft, callbackNumber: e.target.value })} /></label>
+      <label>Caller ID (from-number)<input style={field} value={draft.fromNumber ?? '+18323071234'} onChange={(e) => setDraft({ ...draft, fromNumber: e.target.value })} /></label>
+      <label>Callback number<input style={field} value={draft.callbackNumber ?? '(832) 307-1234'} onChange={(e) => setDraft({ ...draft, callbackNumber: e.target.value })} /></label>
       <label>Voicemail<textarea style={{ ...field, minHeight: 90 }} value={draft.voicemailTemplate ?? ''} onChange={(e) => setDraft({ ...draft, voicemailTemplate: e.target.value })} /></label>
       <label>Speed {draft.speakingRate}<input type="range" min={0.6} max={1.5} step={0.05} value={draft.speakingRate} onChange={(e) => setDraft({ ...draft, speakingRate: Number(e.target.value) })} /></label>
       <label>Emotion
@@ -359,7 +360,44 @@ function AgentSettings({ campaignId, config }: { campaignId: string; config: any
       <label style={{ display: 'flex', gap: 8 }}><input type="checkbox" checked={draft.interruptionHandling === 'barge_in'} onChange={(e) => setDraft({ ...draft, interruptionHandling: e.target.checked ? 'barge_in' : 'wait' })} /> Stop talking immediately when interrupted</label>
       <label>Script<textarea style={{ ...field, minHeight: 120 }} value={draft.scriptTemplate} onChange={(e) => setDraft({ ...draft, scriptTemplate: e.target.value })} /></label>
       <OfferSettings campaignId={campaignId} offer={config.offer} />
+      <FollowUpSettings campaignId={campaignId} followUp={config.followUp} lead={null} />
       <button className="btn-primary" onClick={() => save.mutate()}>Save agent settings</button>
+    </div>
+  );
+}
+
+function FollowUpSettings({ campaignId, followUp }: { campaignId: string; followUp: any; lead: null }) {
+  const queryClient = useQueryClient();
+  const [draft, setDraft] = useState(followUp ?? { enabled: true, postalAddress: '', signaturePhone: '(832) 307-1234' });
+  useEffect(() => setDraft(followUp ?? { enabled: true, postalAddress: '', signaturePhone: '(832) 307-1234' }), [followUp]);
+  const save = useMutation({
+    mutationFn: () => api.outboundCampaigns.patch(campaignId, { config: { followUp: draft } }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['outbound-campaign', campaignId] }),
+  });
+  const preview = [
+    'Hey Maria,',
+    '',
+    'Thanks for taking a minute to talk with me today. Like I mentioned, when someone pulls up acme.test right now 404 homepage, so folks searching for you are hitting a dead end.',
+    '',
+    "That's an easy fix for us. Here's some of our work so you can see what I mean: https://donmatthews.live",
+    '',
+    'If you want to get it handled, just reply here.',
+    '',
+    'Thanks,',
+    'Daniel',
+    draft.signaturePhone ? draft.signaturePhone : '',
+    draft.postalAddress ? draft.postalAddress : '',
+    '',
+    "If you'd rather not hear from me again, just reply and let me know.",
+  ].filter((line, index, all) => line !== '' || all[index - 1] !== '').join('\n');
+  return (
+    <div style={{ display: 'grid', gap: 8 }}>
+      <label style={{ display: 'flex', gap: 8 }}><input type="checkbox" checked={draft.enabled !== false} onChange={(e) => setDraft({ ...draft, enabled: e.target.checked })} /> Send follow-up email</label>
+      <label>Follow-up postal address<input style={field} value={draft.postalAddress ?? ''} onChange={(e) => setDraft({ ...draft, postalAddress: e.target.value })} placeholder="Leave empty to omit the address line" /></label>
+      <label>Follow-up signature phone<input style={field} value={draft.signaturePhone ?? ''} onChange={(e) => setDraft({ ...draft, signaturePhone: e.target.value })} placeholder="(832) 307-1234" /></label>
+      <div style={{ fontSize: 12, color: 'var(--color-apex-muted)' }}>From Daniel &lt;daniel@donmatthews.live&gt;. Plain text. Subject: Following up on our call.</div>
+      <pre style={{ whiteSpace: 'pre-wrap', fontSize: 12, margin: 0 }}>{preview}</pre>
+      <button className="btn-secondary" onClick={() => save.mutate()}>Save follow-up email</button>
     </div>
   );
 }

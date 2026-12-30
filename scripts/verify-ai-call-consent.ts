@@ -250,7 +250,7 @@ async function main(): Promise<void> {
     check('sending stops on bounces and complaints', emailReputationStop({ sent: 100, bounced: 5, complained: 0 }) !== null && emailReputationStop({ sent: 1000, bounced: 0, complained: 2 }) !== null);
     check('a clean run carries on', emailReputationStop({ sent: 0, bounced: 0, complained: 0 }) === null && emailReputationStop({ sent: 1000, bounced: 10, complained: 0 }) === null && emailReputationStop({ sent: 40, bounced: 2, complained: 1 }) === null);
     const delivery = read('packages/core/src/email-delivery.ts');
-    check('live email without a working unsubscribe is refused before Resend is called', delivery.includes('Live email needs a working unsubscribe') && delivery.indexOf('Live email needs a working unsubscribe') < delivery.indexOf('fetch(RESEND_API_URL'));
+    check('live email without a working unsubscribe is refused before Resend is called', delivery.includes('Live email needs a working unsubscribe') && delivery.indexOf('Live email needs a working unsubscribe') < delivery.indexOf('await postResendEmail('));
   }
 
   console.log('── wiring ──');

@@ -22,10 +22,21 @@ import {
   stripStageDirections,
   timezoneForLead,
   localClock,
+  applyAmdEvent,
+  emptyAmdState,
+  lockHuman,
+  shouldLeaveVoicemail,
+  amdDecisionLabel,
+  resolveCampaignFromNumber,
+  formatUsCallerId,
+  inboundGreeting,
+  type AmdState,
   type OutboundCampaignConfig,
   type ParsedLeadRow,
 } from '@workspace/core';
 import { listUnloggedSessions, logCampaignCallFinal, logCampaignCallStart, saveWebsiteContact } from './outbound-call-campaign-crm.js';
+import { saveCapturedEmail, saveEmailDeclined, sendCampaignFollowUp } from './outbound-call-campaign-followup.js';
+import { inIntroEmailWindow } from '@workspace/core';
 import {
   activeCallCount,
   addDnc,
@@ -35,6 +46,7 @@ import {
   getCampaign,
   getLead,
   getSession,
+  findLeadByPhone,
   getSessionByControlId,
   insertSession,
   isDnc,
@@ -57,6 +69,7 @@ type LiveRuntime = {
   durationTimer: ReturnType<typeof setTimeout> | null;
   answeredAtMs: number | null;
   lastSpeakText: string;
+  amd: AmdState;
 };
 
 const runtime = new Map<string, LiveRuntime>();
@@ -216,7 +229,7 @@ function leadAsParsed(lead: LeadRow): ParsedLeadRow {
 async function speakOnCall(session: SessionRow, text: string, config: OutboundCampaignConfig): Promise<void> {
   text = stripStageDirections(text);
   if (!session.customerCallControlId) return;
-  const state = runtime.get(session.id) ?? { speaking: false, waitingForHello: false, helloTimer: null, durationTimer: null, answeredAtMs: null, lastSpeakText: '' };
+  const state = runtime.get(session.id) ?? { speaking: false, waitingForHello: false, helloTimer: null, durationTimer: null, answeredAtMs: null, lastSpeakText: '', amd: emptyAmdState() };
   state.speaking = true;
   state.lastSpeakText = text;
   runtime.set(session.id, state);
@@ -292,10 +305,13 @@ export async function placeCampaignCall(input: {
   if (!campaign) throw new Error('Campaign not found.');
   const config = campaignConfig(campaign);
   const connectionId = process.env.TELNYX_CALL_BRIDGE_CONNECTION_ID;
-  const from = process.env.APEX_FRONT_DESK_NUMBER || process.env.TELNYX_FROM_NUMBER || '+18323071234';
+  const from = resolveCampaignFromNumber(config.agent);
   const hook = webhookUrl();
   if (!process.env.TELNYX_API_KEY || !connectionId || !hook) {
     throw new Error('TELNYX_API_KEY, TELNYX_CALL_BRIDGE_CONNECTION_ID, and a Telnyx webhook secret are required to dial.');
+  }
+  if (!from) {
+    throw new Error('This campaign agent has no from-number. Set the RT01 caller ID before dialing.');
   }
   const sessionId = randomUUID();
   const session = await insertSession({
@@ -313,7 +329,7 @@ export async function placeCampaignCall(input: {
     conferenceName: `occ-${sessionId}`,
     transcript: '',
   });
-  runtime.set(sessionId, { speaking: false, waitingForHello: config.agent.waitForHello, helloTimer: null, durationTimer: null, answeredAtMs: null, lastSpeakText: '' });
+  runtime.set(sessionId, { speaking: false, waitingForHello: false, helloTimer: null, durationTimer: null, answeredAtMs: null, lastSpeakText: '', amd: emptyAmdState() });
   await logCampaignCallStart(session, input.lead);
   let json: Record<string, unknown>;
   try {
@@ -323,7 +339,7 @@ export async function placeCampaignCall(input: {
     to: input.toNumber,
     webhook_url: hook,
     timeout_secs: config.cadence.ringTimeoutSecs || 40,
-    answering_machine_detection: 'detect',
+    answering_machine_detection: 'premium',
     conference_config: {
       conference_name: session.conferenceName,
       start_conference_on_enter: true,
@@ -365,6 +381,101 @@ export async function startTestCall(campaignId: string, toNumber: string, leadId
   return placeCampaignCall({ campaignId, lead, toNumber: phone, testCall: true });
 }
 
+function inboundLead(session: SessionRow, lead: LeadRow | null): LeadRow {
+  if (lead) return lead;
+  return {
+    id: '',
+    campaignId: session.campaignId,
+    contactId: session.crmContactId,
+    businessName: 'Don Matthews Design',
+    industry: '',
+    whatTheyDo: '',
+    city: '',
+    state: '',
+    websiteUrl: '',
+    websiteProblem: '',
+    problemVerifiedOn: '',
+    mainPhone: session.toNumber,
+    phoneE164: session.toNumber,
+    phoneLineType: '',
+    businessEmail: '',
+    decisionMakerName: '',
+    decisionMakerTitle: '',
+    decisionMakerDirectContact: '',
+    yearsInBusiness: '',
+    googleRating: '',
+    googleReviews: '',
+    callOpener: '',
+    sources: '',
+    notes: '',
+    websiteContactName: null,
+    websiteContactRole: null,
+    capturedEmail: null,
+    emailDeclined: false,
+    emailUnsubscribed: false,
+    followUpEmailSentAt: null,
+    introEmailSentAt: null,
+    introEmailStatus: null,
+    introResendId: null,
+    callAfter: null,
+    consentRecorded: false,
+    callStatus: 'connected',
+    attempts: 0,
+    outcome: null,
+    followUpAt: null,
+    skipReason: null,
+    lastAttemptAt: null,
+    lastAttemptLocalDay: null,
+    lastAttemptLocalHour: null,
+    createdAt: session.createdAt,
+    updatedAt: session.updatedAt,
+  } as LeadRow;
+}
+
+export async function handleCampaignInboundCall(payload: Record<string, unknown>, callControlId: string): Promise<void> {
+  await onInboundInitiated(payload, callControlId);
+}
+
+async function onInboundInitiated(payload: Record<string, unknown>, callControlId: string): Promise<void> {
+  const direction = String(payload.direction ?? '');
+  if (direction && direction !== 'incoming') return;
+  const to = String(payload.to ?? '');
+  const from = String(payload.from ?? '');
+  const campaigns = await listCampaigns();
+  const campaign = campaigns.find((row) => resolveCampaignFromNumber(campaignConfig(row).agent) === to) ?? campaigns[0];
+  if (!campaign) return;
+  const config = campaignConfig(campaign);
+  const ourNumber = resolveCampaignFromNumber(config.agent);
+  if (!ourNumber || (to && to !== ourNumber)) return;
+  const caller = normalizeNanpPhone(from) || from;
+  const lead = caller ? await findLeadByPhone(caller) : null;
+  const sessionId = randomUUID();
+  const session = await insertSession({
+    id: sessionId,
+    campaignId: campaign.id,
+    leadId: lead?.id ?? null,
+    agentId: 'RT01',
+    spokenName: 'Daniel',
+    testCall: false,
+    status: 'ringing',
+    stage: 'opening',
+    sentiment: 'unknown',
+    toNumber: caller || from,
+    fromNumber: ourNumber,
+    conferenceName: `occ-in-${sessionId}`,
+    customerCallControlId: callControlId,
+    transcript: '',
+  });
+  runtime.set(sessionId, { speaking: false, waitingForHello: false, helloTimer: null, durationTimer: null, answeredAtMs: null, lastSpeakText: '', amd: emptyAmdState() });
+  if (lead) await logCampaignCallStart(session, lead);
+  await telnyx('POST', `/calls/${encodeURIComponent(callControlId)}/actions/answer`, {});
+  await appendEvent(campaign.id, 'inbound', `Inbound call from ${caller || 'unknown'} answered by Daniel.`, {
+    callId: sessionId,
+    leadId: lead?.id ?? null,
+    detail: { matched: Boolean(lead), caller },
+  });
+}
+
 async function onAnswered(session: SessionRow): Promise<void> {
   const campaign = await getCampaign(session.campaignId);
   if (!campaign) return;
@@ -403,8 +514,8 @@ async function onAnswered(session: SessionRow): Promise<void> {
       }
     }
   }
-  const state = runtime.get(session.id) ?? { speaking: false, waitingForHello: true, helloTimer: null, durationTimer: null, answeredAtMs: null, lastSpeakText: '' };
-  state.waitingForHello = config.agent.waitForHello;
+  const state = runtime.get(session.id) ?? { speaking: false, waitingForHello: false, helloTimer: null, durationTimer: null, answeredAtMs: null, lastSpeakText: '', amd: emptyAmdState() };
+  state.waitingForHello = false;
   state.answeredAtMs = Date.now();
   if (state.durationTimer) clearTimeout(state.durationTimer);
   const maxMs = (config.cadence.maxCallSeconds || 240) * 1000;
@@ -412,14 +523,9 @@ async function onAnswered(session: SessionRow): Promise<void> {
     void endCallForLimit(session.id, 'max_duration', 'I need to let you go. Thanks for your time. Goodbye.');
   }, maxMs);
   runtime.set(session.id, state);
-  if (config.agent.waitForHello) {
-    state.helloTimer = setTimeout(() => {
-      void beginConversation(session.id, '(silence)');
-    }, config.agent.helloTimeoutMs);
-  } else {
-    await beginConversation(session.id, 'Hello?');
-  }
-  await appendEvent(session.campaignId, 'answered', `${session.testCall ? 'Test call' : 'Call'} answered. Waiting for the other party to speak first.`, {
+  await updateSession(session.id, { amdDecision: 'human' });
+  await beginConversation(session.id, '(answered)');
+  await appendEvent(session.campaignId, 'answered', `${session.testCall ? 'Test call' : 'Call'} answered. Daniel said the live opener and is waiting for a reply.`, {
     callId: session.id,
     leadId: session.leadId,
   });
@@ -429,29 +535,37 @@ async function beginConversation(sessionId: string, hello: string): Promise<void
   const session = await getSession(sessionId);
   if (!session || session.status === 'ended' || session.firstWordAt) return;
   const campaign = await getCampaign(session.campaignId);
-  const lead = session.leadId ? await getLead(session.leadId) : null;
-  if (!campaign || !lead) return;
+  const lead = inboundLead(session, session.leadId ? await getLead(session.leadId) : null);
+  if (!campaign) return;
   const config = campaignConfig(campaign);
   const state = runtime.get(sessionId);
   if (state?.helloTimer) clearTimeout(state.helloTimer);
   if (state) state.waitingForHello = false;
   const helloAt = session.helloAt ?? new Date();
-  await updateSession(sessionId, { helloAt, transcript: `${session.transcript}\nThem: ${hello}`.trim() });
+  if (hello !== '(answered)') {
+    await updateSession(sessionId, { helloAt, transcript: `${session.transcript}\nThem: ${hello}`.trim() });
+  } else {
+    await updateSession(sessionId, { helloAt });
+  }
+  if (hello !== '(answered)' && hello !== '(silence)') {
+    const stateNow = runtime.get(sessionId);
+    if (stateNow) stateNow.amd = lockHuman(stateNow.amd);
+    await updateSession(sessionId, { amdDecision: 'human' });
+  }
   if (looksLikeIvrOrAi(hello)) {
     await endCallForLimit(sessionId, 'ivr', 'Sorry to bother you. I will try another time. Goodbye.');
     return;
   }
-  if (isMachineGreeting(hello)) {
-    await handleVoicemail(sessionId);
-    return;
-  }
   await new Promise((resolve) => setTimeout(resolve, config.cadence.replyDelayMs || 400));
   const fresh = await getSession(sessionId);
-  if (!fresh || fresh.status === 'ended') return;
+  if (!fresh || fresh.status === 'ended' || fresh.voicemailLeft) return;
   const parsed = leadAsParsed(lead);
   const built = buildCallScript(parsed, config, new Date());
-  await speakOnCall(fresh, built.opening, config);
-  await appendTranscript(sessionId, 'Agent', built.opening);
+  const opening = session.conferenceName?.startsWith('occ-in-')
+    ? inboundGreeting({ matched: Boolean(session.leadId), businessName: lead.businessName, websiteProblem: lead.websiteProblem })
+    : built.opening;
+  await speakOnCall(fresh, opening, config);
+  await appendTranscript(sessionId, 'Agent', opening);
 }
 
 async function endCallForLimit(sessionId: string, outcome: string, reply: string): Promise<void> {
@@ -472,15 +586,21 @@ async function endCallForLimit(sessionId: string, outcome: string, reply: string
 
 async function handleVoicemail(sessionId: string): Promise<void> {
   const session = await getSession(sessionId);
-  if (!session) return;
+  if (!session || session.voicemailLeft) return;
+  const state = runtime.get(sessionId);
+  if (!state || state.amd.humanLocked || !shouldLeaveVoicemail(state.amd)) return;
+  if (session.customerCallControlId) {
+    await telnyx('POST', `/calls/${encodeURIComponent(session.customerCallControlId)}/actions/playback_stop`, {}).catch(() => undefined);
+  }
   const campaign = await getCampaign(session.campaignId);
-  const lead = session.leadId ? await getLead(session.leadId) : null;
-  if (!campaign || !lead) return;
+  const lead = inboundLead(session, session.leadId ? await getLead(session.leadId) : null);
+  if (!campaign) return;
   const config = campaignConfig(campaign);
   const parsed = leadAsParsed(lead);
   const built = buildCallScript(parsed, config, new Date());
   const message = renderCampaignTemplate(config.agent.voicemailTemplate, leadTemplateVars(parsed, config.agent, built.opening));
-  await updateSession(sessionId, { status: 'voicemail', stage: 'voicemail' });
+  await updateSession(sessionId, { status: 'voicemail', stage: 'voicemail', outcome: 'voicemail', voicemailLeft: true, amdDecision: 'machine' });
+  if (state) state.amd = { ...state.amd, voicemailLeft: true };
   await speakOnCall(session, message, config);
   await appendTranscript(sessionId, 'Agent', message);
   if (session.customerCallControlId) {
@@ -504,18 +624,19 @@ async function appendTranscript(sessionId: string, who: string, text: string): P
 async function onTranscript(session: SessionRow, text: string, isFinal: boolean): Promise<void> {
   if (!text.trim()) return;
   const campaign = await getCampaign(session.campaignId);
-  const lead = session.leadId ? await getLead(session.leadId) : null;
-  if (!campaign || !lead) return;
+  const lead = inboundLead(session, session.leadId ? await getLead(session.leadId) : null);
+  if (!campaign) return;
   const config = campaignConfig(campaign);
   const state = runtime.get(session.id);
   if (state?.speaking && config.agent.interruptionHandling === 'barge_in') {
     await stopSpeaking(session);
   }
-  if (state?.waitingForHello) {
-    if (!isFinal && !looksLikeHello(text) && !isMachineGreeting(text)) return;
-    await beginConversation(session.id, text);
-    return;
+  if (text.trim()) {
+    const live = runtime.get(session.id);
+    if (live) live.amd = lockHuman(live.amd);
+    await updateSession(session.id, { amdDecision: 'human' });
   }
+  if (session.voicemailLeft || session.status === 'voicemail') return;
   if (!isFinal) return;
   await appendTranscript(session.id, 'Them', text);
   const fresh = await getSession(session.id);
@@ -533,6 +654,7 @@ async function onTranscript(session: SessionRow, text: string, isFinal: boolean)
     opening: buildCallScript(leadAsParsed(lead), config, new Date()).opening,
     at: new Date(),
     elapsedMs: Date.now() - answeredAtMs,
+    introEmailSent: Boolean(lead.introEmailSentAt),
   });
   await speakOnCall(fresh, turn.reply, config);
   await appendTranscript(session.id, 'Agent', turn.reply);
@@ -546,6 +668,8 @@ async function onTranscript(session: SessionRow, text: string, isFinal: boolean)
       bestTime: turn.websiteContact.bestTime,
     });
   }
+  if (turn.capturedEmail) await saveCapturedEmail(lead, fresh, turn.capturedEmail);
+  if (turn.emailDeclined) await saveEmailDeclined(lead, fresh);
   if (turn.stage === 'dnc' && lead.phoneE164) {
     await addDnc(lead.phoneE164, text, 'spoken_opt_out', session.campaignId);
     if (!session.testCall) await patchLead(lead.id, { callStatus: 'dnc', outcome: 'dnc' });
@@ -573,9 +697,11 @@ async function onHangup(session: SessionRow, recordingUrl?: string | null, hangu
     ringMs,
     durationMs,
     recordingUrl: recordingUrl ?? session.recordingUrl,
-    summary: summarizeTranscript(session.transcript, session.outcome),
+    summary: summarizeTranscript(session.transcript, session.voicemailLeft ? 'voicemail' : session.outcome),
+    outcome: session.voicemailLeft ? 'voicemail' : session.outcome,
   });
   await logCampaignCallFinal(session.id, { hangupCause: hangupCause ?? session.hangupCause });
+  await sendCampaignFollowUp(session.id);
   const state = runtime.get(session.id);
   if (state?.helloTimer) clearTimeout(state.helloTimer);
   if (state?.durationTimer) clearTimeout(state.durationTimer);
@@ -604,14 +730,31 @@ export async function handleCampaignWebhook(body: Record<string, unknown>): Prom
   const callControlId = String(payload.call_control_id ?? '');
   if (!callControlId) return;
   const session = await getSessionByControlId(callControlId);
-  if (!session) return;
+  if (!session) {
+    if (eventType === 'call.initiated') await onInboundInitiated(payload, callControlId);
+    return;
+  }
   if (eventType === 'call.answered' && session.customerCallControlId === callControlId) {
     await onAnswered(session);
     return;
   }
-  if (eventType === 'call.machine.detection.ended' || eventType === 'call.machine.premium.detection.ended') {
-    const result = String(payload.result ?? '');
-    if (/machine|fax/i.test(result)) await handleVoicemail(session.id);
+  if (
+    eventType === 'call.machine.detection.ended'
+    || eventType === 'call.machine.premium.detection.ended'
+    || eventType === 'call.machine.greeting.ended'
+    || eventType === 'call.machine.premium.greeting.ended'
+  ) {
+    const live = runtime.get(session.id) ?? { speaking: false, waitingForHello: false, helloTimer: null, durationTimer: null, answeredAtMs: null, lastSpeakText: '', amd: emptyAmdState() };
+    live.amd = applyAmdEvent(live.amd, eventType, { result: String(payload.result ?? '') });
+    runtime.set(session.id, live);
+    const decision = amdDecisionLabel(live.amd);
+    await updateSession(session.id, { amdResult: live.amd.lastResult || eventType, amdDecision: decision });
+    await appendEvent(session.campaignId, 'amd', `AMD ${eventType}: ${live.amd.lastResult || 'no result'} → ${decision}.`, {
+      callId: session.id,
+      leadId: session.leadId,
+      detail: { eventType, result: live.amd.lastResult, decision },
+    });
+    if (shouldLeaveVoicemail(live.amd)) await handleVoicemail(session.id);
     return;
   }
   if (eventType === 'call.transcription') {
@@ -670,7 +813,8 @@ export async function joinLiveCall(sessionId: string, role: 'monitor' | 'whisper
   const operator = process.env.TELNYX_OWNER_NUMBER || process.env.OUTBOUND_CAMPAIGN_OPERATOR_NUMBER;
   if (!operator) throw new Error('Set TELNYX_OWNER_NUMBER so Apex can ring your phone into the call.');
   const connectionId = process.env.TELNYX_CALL_BRIDGE_CONNECTION_ID;
-  const from = session.fromNumber || '+18323071234';
+  const from = session.fromNumber;
+  if (!from) throw new Error('This call has no campaign from-number.');
   const hook = webhookUrl();
   if (!connectionId || !hook) throw new Error('Call bridge connection is not configured.');
   const campaign = await getCampaign(session.campaignId);
@@ -743,9 +887,12 @@ export async function runOutboundCampaignsOnce(): Promise<void> {
     const hour = await callsInLastHour(campaign.id);
     const slots = Math.max(0, Math.min(config.cadence.concurrency - live, config.cadence.callsPerHour - hour));
     if (slots <= 0) continue;
-    const leads = await nextDialableLeads(campaign.id, slots);
+    const leads = await nextDialableLeads(campaign.id, Math.max(slots, 20));
+    let dialed = 0;
     for (const lead of leads) {
       const parsed = leadAsParsed(lead);
+      const tzGuess = timezoneForLead(lead.state, lead.phoneE164);
+      if (dialed >= slots) continue;
       const decision = decideDial({
         lead: parsed,
         config,
@@ -767,6 +914,7 @@ export async function runOutboundCampaignsOnce(): Promise<void> {
       const clock = tz ? localClock(new Date(), tz) : null;
       try {
         await placeCampaignCall({ campaignId: campaign.id, lead, toNumber: lead.phoneE164!, testCall: false });
+        dialed += 1;
         if (clock) await patchLead(lead.id, { lastAttemptLocalDay: clock.day, lastAttemptLocalHour: clock.hour });
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Dial failed';

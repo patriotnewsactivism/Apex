@@ -4,6 +4,12 @@
 // Storage and dialing live outside this file. See docs/OUTBOUND_CALL_CAMPAIGNS.md.
 
 import { normalizeNanpPhone } from './ai-call-consent.js';
+import {
+  declinesEmail,
+  extractSpokenEmail,
+  followUpEmailAsk,
+  followUpEmailConfirm,
+} from './campaign-followup-email.js';
 import { timezonesForPhone } from './newsroom-calls.js';
 
 export const OUTBOUND_CAMPAIGN_KIND = 'web_design_outbound';
@@ -86,7 +92,8 @@ export const DEFAULT_OFFER_TEXT =
 export const DEFAULT_OFFER_EXPIRES_AT = '2026-12-31T23:59:59-06:00';
 
 export const DEFAULT_SELLER_NAME = 'Don Matthews Design';
-export const DEFAULT_CALLBACK_NUMBER = '(346) 646-0065';
+export const DEFAULT_CALLBACK_NUMBER = '';
+export const PREVIOUS_CALLBACK_NUMBER = '(346) 646-0065';
 export const PREVIOUS_SELLER_NAME = 'Don Matthews Web Design';
 
 export const PREVIOUS_SCRIPT_TEMPLATE = [
@@ -145,12 +152,16 @@ export type LeadCallStatus =
   | 'dnc'
   | 'blocked';
 
+export const DANIEL_FROM_NUMBER = '+18323071234';
+export const BLOCKED_CAMPAIGN_FROM_NUMBERS = ['+18329757665', '+13466461352', '+12813065750', '+13466460065'];
+
 export interface SalesRepAgent {
   id: string;
   spokenName: string;
   voiceProvider: 'cartesia' | 'telnyx';
   voiceId: string;
   voiceName: string;
+  fromNumber: string;
 }
 
 export const DEFAULT_SALES_REPS: SalesRepAgent[] = [
@@ -160,8 +171,27 @@ export const DEFAULT_SALES_REPS: SalesRepAgent[] = [
     voiceProvider: 'cartesia',
     voiceId: CARTESIA_DANIEL_VOICE_ID,
     voiceName: CARTESIA_DANIEL_VOICE_NAME,
+    fromNumber: DANIEL_FROM_NUMBER,
   },
 ];
+
+export function formatUsCallerId(e164: string): string {
+  const digits = e164.replace(/\D/g, '');
+  const local = digits.length === 11 && digits.startsWith('1') ? digits.slice(1) : digits;
+  if (local.length !== 10) return e164;
+  return `(${local.slice(0, 3)}) ${local.slice(3, 6)}-${local.slice(6)}`;
+}
+
+export function resolveCampaignFromNumber(config: Pick<CampaignAgentConfig, 'fromNumber' | 'agentId' | 'reps'>): string | null {
+  const rep = config.reps?.find((row) => row.id === config.agentId);
+  const envNumber = process.env.OUTBOUND_CAMPAIGN_FROM_NUMBER?.trim();
+  const raw = (config.fromNumber || rep?.fromNumber || envNumber || DANIEL_FROM_NUMBER).trim();
+  if (!raw) return null;
+  const digits = raw.replace(/\D/g, '');
+  const e164 = digits.length === 10 ? `+1${digits}` : digits.length === 11 && digits.startsWith('1') ? `+${digits}` : raw.startsWith('+') ? raw : null;
+  if (!e164 || BLOCKED_CAMPAIGN_FROM_NUMBERS.includes(e164)) return null;
+  return e164;
+}
 
 export interface CampaignOfferConfig {
   text: string;
@@ -192,6 +222,7 @@ export interface CampaignAgentConfig {
   callerName: string;
   sellerName: string;
   callbackNumber: string;
+  fromNumber: string;
 }
 
 export interface CampaignCadenceConfig {
@@ -223,11 +254,22 @@ export interface CampaignComplianceConfig {
   aiDisclosureByState: Record<string, boolean>;
 }
 
+export interface CampaignFollowUpConfig {
+  enabled: boolean;
+  postalAddress: string;
+  signaturePhone: string;
+  emailToCallDelayHours: number;
+  emailWindowStartHour: number;
+  emailWindowEndHour: number;
+  emailPreferredDays: string[];
+}
+
 export interface OutboundCampaignConfig {
   agent: CampaignAgentConfig;
   cadence: CampaignCadenceConfig;
   compliance: CampaignComplianceConfig;
   offer: CampaignOfferConfig;
+  followUp: CampaignFollowUpConfig;
 }
 
 export interface ParsedLeadRow {
@@ -317,7 +359,8 @@ export function defaultCampaignConfig(env: NodeJS.ProcessEnv = process.env): Out
       voicemailTemplate: DEFAULT_VOICEMAIL_TEMPLATE,
       callerName: env.OUTBOUND_CAMPAIGN_CALLER_NAME?.trim() || 'Daniel',
       sellerName: seller === PREVIOUS_SELLER_NAME ? DEFAULT_SELLER_NAME : seller,
-      callbackNumber: env.OUTBOUND_CAMPAIGN_CALLBACK_NUMBER?.trim() || DEFAULT_CALLBACK_NUMBER,
+      callbackNumber: spokenCallbackNumber(env.OUTBOUND_CAMPAIGN_CALLBACK_NUMBER),
+      fromNumber: process.env.OUTBOUND_CAMPAIGN_FROM_NUMBER?.trim() || DANIEL_FROM_NUMBER,
     },
     offer: {
       text: DEFAULT_OFFER_TEXT,
@@ -351,7 +394,30 @@ export function defaultCampaignConfig(env: NodeJS.ProcessEnv = process.env): Out
       allowedStates: [...DEFAULT_ALLOWED_STATES],
       aiDisclosureByState: {},
     },
+    followUp: {
+      enabled: true,
+      postalAddress: (env.FOLLOWUP_POSTAL_ADDRESS ?? '').trim(),
+      signaturePhone: (env.FOLLOWUP_SIGNATURE_PHONE ?? '(832) 307-1234').trim(),
+      emailToCallDelayHours: Number(env.EMAIL_TO_CALL_DELAY_HOURS || 3) || 3,
+      emailWindowStartHour: 8,
+      emailWindowEndHour: 11,
+      emailPreferredDays: ['Tue', 'Wed', 'Thu'],
+    },
   };
+}
+
+export function spokenWebsiteProblem(problem: string | null | undefined): string {
+  const trimmed = (problem ?? '').trim().replace(/[.]+$/, '');
+  if (!trimmed) return 'a problem on the website';
+  return trimmed.charAt(0).toLowerCase() + trimmed.slice(1);
+}
+
+export function spokenCallbackNumber(value: string | null | undefined, fromNumber = DANIEL_FROM_NUMBER): string {
+  const raw = (value ?? '').trim();
+  if (!raw || raw === PREVIOUS_CALLBACK_NUMBER || raw.replace(/\D/g, '') === '3466460065') {
+    return formatUsCallerId(fromNumber || DANIEL_FROM_NUMBER);
+  }
+  return raw;
 }
 
 export function normalizeState(value: string | null | undefined): string | null {
@@ -641,14 +707,14 @@ export function leadTemplateVars(
     decision_maker_name: lead.decisionMakerName || '',
     decision_maker_title: lead.decisionMakerTitle || '',
     business_name: lead.businessName,
-    website_problem: lead.websiteProblem || 'a problem on the website',
+    website_problem: spokenWebsiteProblem(lead.websiteProblem),
     call_opener: stripStageDirections(lead.callOpener || ''),
     city: lead.city || '',
     state: lead.state || '',
     what_they_do: lead.whatTheyDo || '',
     caller_name: config.spokenName || config.callerName,
     seller_name: spokenSellerName(config),
-    callback_number: config.callbackNumber?.trim() || DEFAULT_CALLBACK_NUMBER,
+    callback_number: spokenCallbackNumber(config.callbackNumber, config.fromNumber || DANIEL_FROM_NUMBER),
     offer: '',
   };
 }
@@ -926,6 +992,8 @@ export interface ConversationTurn {
   hangup: boolean;
   outcome: string | null;
   websiteContact?: { name: string; role: string | null; bestTime: string | null } | null;
+  capturedEmail?: string | null;
+  emailDeclined?: boolean;
 }
 
 export function nextConversationTurn(input: {
@@ -937,6 +1005,7 @@ export function nextConversationTurn(input: {
   opening: string;
   at?: Date;
   elapsedMs?: number;
+  introEmailSent?: boolean;
 }): ConversationTurn {
   const utterance = input.lastUtterance.trim();
   const at = input.at ?? new Date();
@@ -972,7 +1041,7 @@ export function nextConversationTurn(input: {
   if (looksLikeIvrOrAi(utterance)) {
     return wrap('ivr', 'Sorry to bother you. I will try another time. Goodbye.');
   }
-  if (isMachineGreeting(utterance) || detectStage(utterance, input.stage) === 'voicemail') {
+  if (detectStage(utterance, input.stage) === 'voicemail' && isMachineGreeting(utterance) && input.stage === 'voicemail') {
     const vars = leadTemplateVars(input.lead, input.config.agent, input.opening);
     return {
       reply: renderCampaignTemplate(input.config.agent.voicemailTemplate, vars),
@@ -1087,7 +1156,24 @@ export function nextConversationTurn(input: {
   if (stage === 'objection') {
     return { reply: 'Understood. If it helps later, we can send a short quote with no obligation.', stage, hangup: false, outcome: null };
   }
-  if (!rapportAsked(input.transcript) && !/i noticed/i.test(input.transcript)) {
+  if (/best email to send you|Let me read that back|still the best email/i.test(input.transcript)) {
+    return emailTurn(input.transcript, utterance, input.lead.businessEmail || '');
+  }
+  if (input.introEmailSent && !/how's your day going/i.test(input.transcript)) {
+    return { reply: "Hey, how's your day going?", stage: 'decision_maker', hangup: false, outcome: null };
+  }
+  if (input.introEmailSent && !/sent y'all an email earlier/i.test(input.transcript)) {
+    const sawIt = /\b(saw|read|got|opened) (it|the email|your email)\b/i.test(utterance);
+    return {
+      reply: sawIt
+        ? "Oh good, glad it came through. I sent y'all an email earlier, not sure if you saw it or not..."
+        : "I sent y'all an email earlier, not sure if you saw it or not...",
+      stage: 'decision_maker',
+      hangup: false,
+      outcome: null,
+    };
+  }
+  if (!input.introEmailSent && !rapportAsked(input.transcript) && !/i noticed/i.test(input.transcript)) {
     return { reply: `Gotcha. ${rapportQuestion(input.lead)}`, stage: 'decision_maker', hangup: false, outcome: null };
   }
   if (!/i noticed/i.test(input.transcript)) {
@@ -1118,8 +1204,26 @@ export function nextConversationTurn(input: {
       outcome: null,
     };
   }
-  if (pitchAlreadySpoken(input.transcript) && /one-page site is \$500|quick call with Don/i.test(input.transcript)) {
-    return { reply: closeAsk, stage: 'decision_maker', hangup: false, outcome: null };
+  if (/quick call with Don|best email to send you|Let me read that back|still the best email/i.test(input.transcript)) {
+    return emailTurn(input.transcript, utterance, input.lead.businessEmail || '');
+  }
+  const knownEmail = (input.lead.businessEmail || '').trim();
+  if (/quick call with Don/i.test(input.transcript) && knownEmail && !/still the best email/i.test(input.transcript)) {
+    return {
+      reply: `Is ${knownEmail} still the best email for you?`,
+      stage: 'decision_maker',
+      hangup: false,
+      outcome: null,
+    };
+  }
+  if (knownEmail && /still the best email/i.test(input.transcript) && /\b(yes|yeah|yep|that's fine|that works)\b/i.test(utterance)) {
+    return {
+      reply: 'Gotcha. Thanks for your time.',
+      stage: 'ended',
+      hangup: true,
+      outcome: 'interested',
+      capturedEmail: knownEmail.toLowerCase(),
+    };
   }
   const offer = activeOfferSpeech(input.config, at);
   return {
@@ -1128,6 +1232,54 @@ export function nextConversationTurn(input: {
     hangup: false,
     outcome: null,
   };
+}
+
+function emailTurn(transcript: string, utterance: string, knownEmail = ''): ConversationTurn {
+  if (knownEmail && !/still the best email/i.test(transcript) && !/best email to send you/i.test(transcript) && !/Let me read that back/i.test(transcript)) {
+    return { reply: `Is ${knownEmail} still the best email for you?`, stage: 'decision_maker', hangup: false, outcome: null };
+  }
+  if (knownEmail && /still the best email/i.test(transcript) && !/best email to send you/i.test(transcript)) {
+    if (declinesEmail(utterance)) {
+      return { reply: 'No problem. Thanks for your time.', stage: 'ended', hangup: true, outcome: 'interested', emailDeclined: true };
+    }
+    const corrected = extractSpokenEmail(utterance);
+    if (corrected) return { reply: followUpEmailConfirm(corrected), stage: 'decision_maker', hangup: false, outcome: null, capturedEmail: corrected };
+  }
+  const pending = transcript.match(/Let me read that back: ([^\n]+)\. Did I get that right\?/i);
+  if (pending) {
+    if (/\b(yes|yeah|yep|correct|that's right|thats right)\b/i.test(utterance)) {
+      const spelled = pending[1]!.toLowerCase().replace(/,\s*/g, '').replace(/\bat\b/g, '@').replace(/\bdot\b/g, '.');
+      const email = extractSpokenEmail(spelled) ?? extractSpokenEmail(transcript);
+      return {
+        reply: 'Gotcha. I’ll send those examples over. Thanks for your time.',
+        stage: 'ended',
+        hangup: true,
+        outcome: 'interested',
+        capturedEmail: email,
+      };
+    }
+    const corrected = extractSpokenEmail(utterance);
+    if (corrected) {
+      return { reply: followUpEmailConfirm(corrected), stage: 'decision_maker', hangup: false, outcome: null };
+    }
+    return { reply: followUpEmailAsk(), stage: 'decision_maker', hangup: false, outcome: null };
+  }
+  if (/best email to send you/i.test(transcript)) {
+    if (declinesEmail(utterance)) {
+      return {
+        reply: 'No problem. Thanks for your time.',
+        stage: 'ended',
+        hangup: true,
+        outcome: 'interested',
+        emailDeclined: true,
+      };
+    }
+    const email = extractSpokenEmail(utterance);
+    if (email) {
+      return { reply: followUpEmailConfirm(email), stage: 'decision_maker', hangup: false, outcome: null, capturedEmail: email };
+    }
+  }
+  return { reply: followUpEmailAsk(), stage: 'decision_maker', hangup: false, outcome: null };
 }
 
 export function summarizeTranscript(transcript: string, outcome: string | null): string {
@@ -1163,6 +1315,7 @@ export function mergeConfig(base: OutboundCampaignConfig, patch: Partial<{
   cadence: Partial<CampaignCadenceConfig>;
   compliance: Partial<CampaignComplianceConfig>;
   offer: Partial<CampaignOfferConfig>;
+  followUp: Partial<CampaignFollowUpConfig>;
 }>): OutboundCampaignConfig {
   const allowed = upgradeAllowedStates(
     patch.compliance?.allowedStates
@@ -1175,6 +1328,7 @@ export function mergeConfig(base: OutboundCampaignConfig, patch: Partial<{
     voiceProvider: rep.voiceProvider === 'telnyx' ? 'telnyx' as const : 'cartesia' as const,
     voiceId: String(rep.voiceId || CARTESIA_DANIEL_VOICE_ID),
     voiceName: String(rep.voiceName || 'Daniel'),
+    fromNumber: String(rep.fromNumber || (rep.id === 'RT01' ? DANIEL_FROM_NUMBER : '')).trim(),
   }));
   const agentId = String(patch.agent?.agentId ?? base.agent.agentId ?? 'RT01').trim().toUpperCase() || 'RT01';
   const active = reps.find((rep) => rep.id === agentId) ?? reps[0] ?? DEFAULT_SALES_REPS[0]!;
@@ -1198,7 +1352,11 @@ export function mergeConfig(base: OutboundCampaignConfig, patch: Partial<{
       waitForHello: patch.agent?.waitForHello ?? base.agent.waitForHello,
       emotion: (patch.agent?.emotion ?? base.agent.emotion) || 'calm',
       sellerName: spokenSellerName({ sellerName: patch.agent?.sellerName ?? base.agent.sellerName }),
-      callbackNumber: (patch.agent?.callbackNumber ?? base.agent.callbackNumber ?? DEFAULT_CALLBACK_NUMBER).trim() || DEFAULT_CALLBACK_NUMBER,
+      fromNumber: String(patch.agent?.fromNumber ?? base.agent.fromNumber ?? active.fromNumber ?? '').trim(),
+      callbackNumber: spokenCallbackNumber(
+        patch.agent?.callbackNumber ?? base.agent.callbackNumber ?? DEFAULT_CALLBACK_NUMBER,
+        String(patch.agent?.fromNumber ?? base.agent.fromNumber ?? active.fromNumber ?? DANIEL_FROM_NUMBER),
+      ),
       scriptTemplate: upgradeTemplate(patch.agent?.scriptTemplate ?? base.agent.scriptTemplate, PREVIOUS_SCRIPT_TEMPLATE, DEFAULT_SCRIPT_TEMPLATE),
       voicemailTemplate: upgradeTemplate(patch.agent?.voicemailTemplate ?? base.agent.voicemailTemplate, PREVIOUS_VOICEMAIL_TEMPLATE, DEFAULT_VOICEMAIL_TEMPLATE),
     },
@@ -1233,6 +1391,15 @@ export function mergeConfig(base: OutboundCampaignConfig, patch: Partial<{
         ...(patch.compliance?.aiDisclosureByState ?? {}),
       },
     },
+    followUp: {
+      enabled: patch.followUp?.enabled ?? base.followUp?.enabled ?? true,
+      postalAddress: (patch.followUp?.postalAddress ?? base.followUp?.postalAddress ?? '').trim(),
+      signaturePhone: (patch.followUp?.signaturePhone ?? base.followUp?.signaturePhone ?? '(832) 307-1234').trim(),
+      emailToCallDelayHours: Math.min(24, Math.max(1, Number(patch.followUp?.emailToCallDelayHours ?? base.followUp?.emailToCallDelayHours ?? 3) || 3)),
+      emailWindowStartHour: Math.min(11, Math.max(0, Number(patch.followUp?.emailWindowStartHour ?? base.followUp?.emailWindowStartHour ?? 8))),
+      emailWindowEndHour: Math.min(16, Math.max(1, Number(patch.followUp?.emailWindowEndHour ?? base.followUp?.emailWindowEndHour ?? 11))),
+      emailPreferredDays: (patch.followUp?.emailPreferredDays ?? base.followUp?.emailPreferredDays ?? ['Tue', 'Wed', 'Thu']).map(String),
+    },
   };
 }
 
@@ -1258,6 +1425,19 @@ export function looksLikeHello(text: string): boolean {
 
 export function isMachineGreeting(text: string): boolean {
   return /\b(leave a message|after the tone|voicemail|mailbox|please record)\b/i.test(text);
+}
+
+export function inboundGreeting(input: {
+  matched: boolean;
+  businessName?: string | null;
+  websiteProblem?: string | null;
+}): string {
+  if (input.matched) {
+    const problem = input.websiteProblem?.trim();
+    const about = problem ? ` I was calling about ${input.businessName || 'your business'} because ${problem}.` : '';
+    return `Hey, thanks for calling back, this is Daniel with Don Matthews Design.${about} How's your day going?`;
+  }
+  return "Hey, thanks for calling Don Matthews Design, this is Daniel. How can I help you?";
 }
 
 export function flagLeadForState(state: string | null | undefined, allowedStates: string[]): string | null {
@@ -1404,4 +1584,31 @@ export function campaignCallLogBody(log: CampaignCallLogRecord): string {
     log.summary,
     log.transcript ? `Transcript:\n${log.transcript}` : 'Transcript: none.',
   ].filter(Boolean).join('\n');
+}
+
+export function inIntroEmailWindow(
+  at: Date,
+  timeZone: string,
+  followUp: Pick<CampaignFollowUpConfig, 'emailWindowStartHour' | 'emailWindowEndHour' | 'emailPreferredDays'>,
+): boolean {
+  const clock = localClock(at, timeZone);
+  if (!clock) return false;
+  const days = followUp.emailPreferredDays?.length ? followUp.emailPreferredDays : ['Tue', 'Wed', 'Thu'];
+  if (!days.includes(clock.weekday)) return false;
+  return clock.hour >= followUp.emailWindowStartHour && clock.hour < followUp.emailWindowEndHour;
+}
+
+export function scheduleCallAfterIntro(sentAt: Date, delayHours: number, timeZone: string): Date {
+  const candidate = new Date(sentAt.getTime() + Math.max(1, delayHours) * 3_600_000);
+  const clock = localClock(candidate, timeZone);
+  const sameDayOk = clock && clock.hour < 16 && clock.weekday !== 'Sat' && clock.weekday !== 'Sun';
+  if (sameDayOk) return candidate;
+  let cursor = candidate;
+  for (let step = 0; step < 24 * 8; step += 1) {
+    cursor = new Date(cursor.getTime() + 3_600_000);
+    const next = localClock(cursor, timeZone);
+    if (!next || next.weekday === 'Sat' || next.weekday === 'Sun') continue;
+    if (next.hour === 10 && next.day !== clock?.day) return cursor;
+  }
+  return candidate;
 }

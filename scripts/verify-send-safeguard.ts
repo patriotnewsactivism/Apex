@@ -388,7 +388,7 @@ async function main(): Promise<void> {
   const email = read('packages/core/src/email-delivery.ts');
   check(
     'email safeguard runs before Resend',
-    email.indexOf('assertSendAllowed(') < email.indexOf('fetch(RESEND_API_URL'),
+    email.indexOf('assertSendAllowed(') < email.indexOf('await postResendEmail('),
   );
   const cartesiaSales = read('packages/api-server/src/routes/cartesia-sales.ts');
   const bookStart = cartesiaSales.indexOf("router.post('/tools/book-consultation'");

@@ -113,7 +113,7 @@ console.log('\n── send safeguard sits in front of every live provider call �
 check(
   'shared email delivery calls assertSendAllowed before Resend',
   email.includes('assertSendAllowed') &&
-    email.indexOf('assertSendAllowed') < email.indexOf('fetch(RESEND_API_URL'),
+    email.indexOf('assertSendAllowed') < email.indexOf('await postResendEmail('),
 );
 check(
   'operator SMS calls assertSendAllowed before Telnyx',
@@ -148,7 +148,7 @@ console.log('\n── irreversible send paths cannot bypass the evaluator ──
 check(
   'shared email delivery calls assertOutboundAllowed before Resend',
   email.includes("assertOutboundAllowed") &&
-    email.indexOf('assertOutboundAllowed') < email.indexOf("fetch(RESEND_API_URL"),
+    email.indexOf('assertOutboundAllowed') < email.indexOf('await postResendEmail('),
 );
 check(
   'one-off email passes lead identity into compliance',
