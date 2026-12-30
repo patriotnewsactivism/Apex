@@ -103,7 +103,9 @@ export function streamSpeechActive(callControlId: string | null | undefined): bo
 
 function deepgramUrl(): string {
   const endpointing = Number(process.env.OUTBOUND_STREAM_ENDPOINTING_MS) || 250;
-  const utteranceEnd = Number(process.env.OUTBOUND_STREAM_UTTERANCE_END_MS) || 700;
+  // Deepgram rejects utterance_end_ms below 1000 (handshake fails, socket closes 1006,
+  // and every call falls back to slow Telnyx transcription). Clamp to its minimum.
+  const utteranceEnd = Math.max(1000, Number(process.env.OUTBOUND_STREAM_UTTERANCE_END_MS) || 1000);
   const params = new URLSearchParams({
     model: process.env.OUTBOUND_STREAM_STT_MODEL || 'nova-3',
     encoding: 'mulaw',
