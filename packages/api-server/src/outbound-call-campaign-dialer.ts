@@ -35,6 +35,13 @@ import {
   type OutboundCampaignConfig,
   type ParsedLeadRow,
 } from '@workspace/core';
+import {
+  classifyTurnCompleteness,
+  danielTurnDelayMs,
+  generateBrainReply,
+  repeatsEarlierLine,
+  type BrainResult,
+} from './outbound-call-campaign-brain.js';
 import { listUnloggedSessions, logCampaignCallFinal, logCampaignCallStart, saveWebsiteContact } from './outbound-call-campaign-crm.js';
 import { saveCapturedEmail, saveEmailDeclined, sendCampaignFollowUp } from './outbound-call-campaign-followup.js';
 import { inIntroEmailWindow } from '@workspace/core';
@@ -77,6 +84,7 @@ type LiveRuntime = {
   turnTimer?: ReturnType<typeof setTimeout>;
   playbackToken?: string;
   playbackEndedAtMs?: number;
+  brainPrefetch?: { version: number; promise: Promise<BrainResult> };
 };
 
 const runtime = new Map<string, LiveRuntime>();
@@ -681,11 +689,18 @@ async function onTranscript(session: SessionRow, text: string, isFinal: boolean,
   const endpointMs = Math.max(config.agent.silenceEndpointMs, config.cadence.endpointSilenceMs || 800, 700);
   // Daniel receives a final transcript. Use one settling window instead of stacking two waits.
   const daniel = config.agent.agentId === 'RT01' && config.agent.spokenName === 'Daniel';
+  // Daniel: semantic end-of-turn. cadence.minSilenceMs, cadence.endpointSilenceMs and
+  // cadence.replyDelayMs are deliberately not used here, so they cannot add seconds.
   const delay = state.waitingForHello
     ? Math.min(1000, Math.max(500, config.agent.pauseMs))
     : daniel
-      ? Math.max(500, Math.min(750, config.agent.silenceEndpointMs))
+      ? danielTurnDelayMs(state.pendingFinal || text, config.agent.silenceEndpointMs)
       : endpointMs + (config.cadence.replyDelayMs || 400);
+  // Start the LLM reply while the end-of-turn settle window runs, so it adds no delay.
+  if (daniel && !state.waitingForHello && state.openingStarted && classifyTurnCompleteness(state.pendingFinal || text) !== 'hold') {
+    const utterance = state.pendingFinal || text;
+    state.brainPrefetch = { version, promise: prefetchBrainReply(session.id, utterance).catch(() => ({ reply: null, provider: 'none', latencyMs: 0, reason: 'error' })) };
+  }
   state.turnTimer = setTimeout(() => {
     void (async () => {
       if (runtime.get(session.id) !== state || state.turnVersion !== version || state.amd.voicemailLeft) return;
@@ -704,17 +719,13 @@ async function onTranscript(session: SessionRow, text: string, isFinal: boolean,
   }, delay);
 }
 
-async function processTranscriptTurn(session: SessionRow, text: string, config: OutboundCampaignConfig, version: number): Promise<void> {
-  const state = runtime.get(session.id);
-  const lead = inboundLead(session, session.leadId ? await getLead(session.leadId) : null);
-  if (!state || state.turnVersion !== version) return;
-  state.amd = lockHuman(state.amd);
-  await updateSession(session.id, { amdDecision: 'human' });
-  await appendTranscript(session.id, 'Them', text);
-  const fresh = await getSession(session.id);
-  if (!fresh || fresh.status === 'ended' || fresh.stage === 'ended' || state.turnVersion !== version) return;
-  const answeredAtMs = runtime.get(session.id)?.answeredAtMs ?? (fresh.answeredAt ? fresh.answeredAt.getTime() : Date.now());
-  const turn = nextConversationTurn({
+function isDaniel(config: OutboundCampaignConfig): boolean {
+  return config.agent.agentId === 'RT01' && config.agent.spokenName === 'Daniel';
+}
+
+function scriptedTurnFor(fresh: SessionRow, lead: LeadRow, text: string, config: OutboundCampaignConfig) {
+  const answeredAtMs = runtime.get(fresh.id)?.answeredAtMs ?? (fresh.answeredAt ? fresh.answeredAt.getTime() : Date.now());
+  return nextConversationTurn({
     transcript: fresh.transcript,
     lastUtterance: text,
     stage: fresh.stage as never,
@@ -725,10 +736,75 @@ async function processTranscriptTurn(session: SessionRow, text: string, config: 
     elapsedMs: Date.now() - answeredAtMs,
     introEmailSent: Boolean(lead.introEmailSentAt),
   });
+}
+
+/** Scripted turns that must stay exactly as scripted: compliance, endings, voicemail, AI disclosure. */
+function scriptedTurnIsLocked(turn: { hangup: boolean; stage: string }, utterance: string, config: OutboundCampaignConfig): boolean {
+  if (turn.hangup) return true;
+  if (['dnc', 'ended', 'voicemail', 'not_interested'].includes(turn.stage)) return true;
+  if (/\b(are you|is this|am i talking to)\b.*\b(ai|a\.?i\.?|robot|bot|real person|human|computer|recording)\b|\b(ai|robot|bot)\b\s*\?/i.test(utterance)) return true;
+  void config;
+  return false;
+}
+
+async function brainReplyFor(fresh: SessionRow, lead: LeadRow, text: string, config: OutboundCampaignConfig, scriptedReply: string): Promise<BrainResult> {
+  const parsed = leadAsParsed(lead);
+  return generateBrainReply({
+    transcript: fresh.transcript,
+    lastUtterance: text,
+    lead: parsed,
+    scriptedReply,
+    sellerName: config.agent.sellerName,
+    spokenName: config.agent.spokenName,
+    offerText: config.offer?.text,
+  });
+}
+
+async function prefetchBrainReply(sessionId: string, utterance: string): Promise<BrainResult> {
+  const session = await getSession(sessionId);
+  if (!session) return { reply: null, provider: 'none', latencyMs: 0, reason: 'no_session' };
+  const campaign = await getCampaign(session.campaignId);
+  if (!campaign) return { reply: null, provider: 'none', latencyMs: 0, reason: 'no_campaign' };
+  const config = campaignConfig(campaign);
+  const lead = inboundLead(session, session.leadId ? await getLead(session.leadId) : null);
+  const withUtterance = { ...session, transcript: `${session.transcript}\nThem: ${utterance}`.trim() };
+  const scripted = scriptedTurnFor(withUtterance, lead, utterance, config);
+  if (scriptedTurnIsLocked(scripted, utterance, config)) return { reply: null, provider: 'none', latencyMs: 0, reason: 'scripted_locked' };
+  return brainReplyFor(withUtterance, lead, utterance, config, scripted.reply);
+}
+
+async function processTranscriptTurn(session: SessionRow, text: string, config: OutboundCampaignConfig, version: number): Promise<void> {
+  const state = runtime.get(session.id);
+  const lead = inboundLead(session, session.leadId ? await getLead(session.leadId) : null);
+  if (!state || state.turnVersion !== version) return;
+  state.amd = lockHuman(state.amd);
+  await updateSession(session.id, { amdDecision: 'human' });
+  await appendTranscript(session.id, 'Them', text);
+  const fresh = await getSession(session.id);
+  if (!fresh || fresh.status === 'ended' || fresh.stage === 'ended' || state.turnVersion !== version) return;
+  const turn = scriptedTurnFor(fresh, lead, text, config);
   if (state.turnVersion !== version || runtime.get(session.id) !== state) return;
-  await speakOnCall(fresh, turn.reply, config);
+  let reply = turn.reply;
+  if (isDaniel(config) && !scriptedTurnIsLocked(turn, text, config)) {
+    const pre = state.brainPrefetch && state.brainPrefetch.version === version ? state.brainPrefetch.promise : null;
+    state.brainPrefetch = undefined;
+    const hold = classifyTurnCompleteness(text) === 'hold';
+    let brain: BrainResult = hold
+      ? { reply: 'Sure, no problem. Take your time.', provider: 'hold', latencyMs: 0 }
+      : pre ? await pre : await brainReplyFor(fresh, lead, text, config, turn.reply);
+    if (state.turnVersion !== version || runtime.get(session.id) !== state) return;
+    if (brain.reply && !repeatsEarlierLine(brain.reply, fresh.transcript)) reply = brain.reply;
+    else if (repeatsEarlierLine(reply, fresh.transcript)) {
+      // Scripted fallback repeated itself (the Dec 30 "Gotcha. What's their name?" loop).
+      reply = /\bname\b/i.test(reply)
+        ? "Sorry, I didn't catch that. Who should I ask for, and when's a good time to reach them?"
+        : "Sorry, could you say that again?";
+    }
+    if (brain.reason) console.info(`[campaign] Daniel brain fallback (${brain.reason}) after ${brain.latencyMs} ms`);
+  }
+  await speakOnCall(fresh, reply, config);
   if (state.turnVersion !== version || runtime.get(session.id) !== state) return;
-  await appendTranscript(session.id, 'Agent', turn.reply);
+  await appendTranscript(session.id, 'Agent', reply);
   await updateSession(session.id, { stage: turn.stage, outcome: turn.outcome ?? fresh.outcome });
   if (turn.websiteContact?.name) {
     await saveWebsiteContact({
