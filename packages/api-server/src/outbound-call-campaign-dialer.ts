@@ -679,7 +679,9 @@ async function onTranscript(session: SessionRow, text: string, isFinal: boolean,
     state.helloTimer = setTimeout(() => { void hangupWithoutGreeting(session.id).catch(() => undefined); }, config.agent.helloTimeoutMs);
   }
   const endpointMs = Math.max(config.agent.silenceEndpointMs, config.cadence.endpointSilenceMs || 800, 700);
-  const delay = state.waitingForHello ? endpointMs + Math.max(config.agent.pauseMs, config.cadence.replyDelayMs || 400) : endpointMs + (config.cadence.replyDelayMs || 400);
+  const delay = state.waitingForHello
+    ? Math.min(1000, Math.max(500, config.agent.pauseMs))
+    : endpointMs + (config.cadence.replyDelayMs || 400);
   state.turnTimer = setTimeout(() => {
     void (async () => {
       if (runtime.get(session.id) !== state || state.turnVersion !== version || state.amd.voicemailLeft) return;
