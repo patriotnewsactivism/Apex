@@ -1,13 +1,15 @@
 // Provider-free checks for Daniel's brain helpers and a replay of the Dec 30 test call.
 import assert from 'node:assert/strict';
-import { mkdtempSync, copyFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, copyFileSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const dir = mkdtempSync(join(tmpdir(), 'apex-daniel-brain-'));
 try {
-  copyFileSync(join(root, 'packages/api-server/src/outbound-call-campaign-brain.ts'), join(dir, 'brain.ts'));
+  writeFileSync(join(dir, 'brain.ts'), readFileSync(join(root, 'packages/api-server/src/outbound-call-campaign-brain.ts'), 'utf8').replace("'@workspace/core'", "'./outbound-call-campaign-helpers.ts'").replace("'./outbound-call-campaign-qa-rules.js'", "'./outbound-call-campaign-qa-rules.ts'"));
+  copyFileSync(join(root, 'packages/api-server/src/outbound-call-campaign-qa-rules.ts'), join(dir, 'outbound-call-campaign-qa-rules.ts'));
+  copyFileSync(join(root, 'packages/core/src/outbound-call-campaign-helpers.ts'), join(dir, 'outbound-call-campaign-helpers.ts'));
   const b = await import(join(dir, 'brain.ts'));
   assert.equal(b.classifyTurnCompleteness("he's not available right now"), 'complete');
   assert.equal(b.classifyTurnCompleteness("I just said it's Tim."), 'complete');

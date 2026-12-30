@@ -53,6 +53,7 @@ import {
 } from '../packages/core/src/campaign-followup-email.ts';
 import { ccForFrom, normalizeResendFrom } from '../packages/core/src/resend-client.ts';
 import { readFileSync } from 'node:fs';
+import * as danielQaRules from '../packages/api-server/src/outbound-call-campaign-qa-rules.ts';
 
 const csv = `business_name,industry,what_they_do,city,state,website_url,website_problem,problem_verified_on,main_phone,phone_line_type,business_email,decision_maker_name,decision_maker_title,decision_maker_direct_contact,years_in_business,google_rating,google_reviews,call_opener,sources,notes
 Acme Plumbing,Plumbing,Repairs,Austin,TX,https://acme.test,404 homepage,2026-12-20,(512) 555-0101,landline,a@acme.test,Maria Chen,Owner,5125550101,12,4.6,88,Homepage is down,maps,ok
@@ -595,5 +596,30 @@ assert.match(upgrade, /\/api\/outbound-campaigns\/media/);
 const frontDesk = readFileSync(new URL('../packages/api-server/src/routes/telnyx-webhook.ts', import.meta.url), 'utf8');
 assert.match(frontDesk, /\+18323071234/);
 assert.match(frontDesk, /handleCampaignWebhook/);
+
+// Automatic Daniel QA: migration registration, call hooks, and operator access.
+{
+  const readSource = (path: string) => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
+  const migration = readSource('lib/db/drizzle/20261230_outbound_call_qa.sql');
+  assert.match(migration, /CREATE TABLE IF NOT EXISTS outbound_call_qa /);
+  assert.match(migration, /CREATE TABLE IF NOT EXISTS outbound_call_qa_lessons /);
+  assert.match(migration, /outbound_call_qa_session_uidx/);
+  assert.match(readSource('lib/db/src/crm-migration.ts'), /20261230_outbound_call_qa\.sql/);
+  assert.match(dialerSource, /queuePostCallQa\(ended \?\? session\)/);
+  assert.match(dialerSource, /await waitForCampaignQa\(campaign\.id\)/);
+  assert.match(dialerSource, /coachAfterTurn\(state, fresh, reply,/);
+  assert.match(dialerSource, /campaignId: fresh\.campaignId/);
+  const routes = readSource('packages/api-server/src/routes/outbound-call-campaigns.ts');
+  const protectedRouter = routes.slice(routes.indexOf('export function createOutboundCampaignRouter'));
+  assert.match(protectedRouter, /router\.get\('\/:id\/qa'/);
+  assert.doesNotMatch(routes.slice(0, routes.indexOf('export function createOutboundCampaignRouter')), /\/:id\/qa/);
+  const qa = danielQaRules;
+  assert.equal(qa.sanitizeQaLesson('Mention that the website costs $250.'), null);
+  assert.equal(qa.sanitizeQaLesson('Recommend a discount of twenty dollars.'), null);
+  const safeLesson = 'If they say the person is unavailable, ask who handles the website.';
+  assert.equal(qa.sanitizeQaLesson(safeLesson), safeLesson);
+  assert.equal(qa.isQaVoicemail({ voicemailLeft: true }), true);
+  assert.equal(qa.isQaVoicemail({ outcome: 'interested' }), false);
+}
 
 console.log('verify-outbound-call-campaigns: ok');

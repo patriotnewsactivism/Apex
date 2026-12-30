@@ -1,6 +1,6 @@
 // Provider-free checks for Daniel's streaming STT message handling and stream-path end-of-turn timing.
 import assert from 'node:assert/strict';
-import { mkdtempSync, copyFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, copyFileSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -8,7 +8,9 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const dir = mkdtempSync(join(tmpdir(), 'apex-daniel-stream-'));
 try {
   copyFileSync(join(root, 'packages/api-server/src/outbound-call-campaign-stream.ts'), join(dir, 'stream.ts'));
-  copyFileSync(join(root, 'packages/api-server/src/outbound-call-campaign-brain.ts'), join(dir, 'brain.ts'));
+  writeFileSync(join(dir, 'brain.ts'), readFileSync(join(root, 'packages/api-server/src/outbound-call-campaign-brain.ts'), 'utf8').replace("'@workspace/core'", "'./outbound-call-campaign-helpers.ts'").replace("'./outbound-call-campaign-qa-rules.js'", "'./outbound-call-campaign-qa-rules.ts'"));
+  copyFileSync(join(root, 'packages/api-server/src/outbound-call-campaign-qa-rules.ts'), join(dir, 'outbound-call-campaign-qa-rules.ts'));
+  copyFileSync(join(root, 'packages/core/src/outbound-call-campaign-helpers.ts'), join(dir, 'outbound-call-campaign-helpers.ts'));
   const st = await import(join(dir, 'stream.ts'));
   const brain = await import(join(dir, 'brain.ts'));
   const events = [];

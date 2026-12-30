@@ -14,6 +14,7 @@ import {
   timezoneForLead,
 } from '@workspace/core';
 import { operatorDashboardSessionValid } from '../operator-session.js';
+import { getCampaignQa } from '../outbound-call-campaign-qa.js';
 import {
   campaignConfig,
   campaignFunnel,
@@ -298,6 +299,21 @@ export function createOutboundCampaignRouter(): Router {
       callStatus: typeof req.body?.callStatus === 'string' ? req.body.callStatus : lead.callStatus,
     });
     res.json({ lead: updated });
+  });
+
+  // Mounted behind requireAdminAuth, like the other campaign read routes.
+  router.get('/:id/qa', async (req, res) => {
+    try {
+      const campaign = await getCampaign(String(req.params.id));
+      if (!campaign) {
+        res.status(404).json({ error: 'Campaign not found.' });
+        return;
+      }
+      res.json(await getCampaignQa(campaign.id));
+    } catch (error) {
+      console.warn('[outbound-qa] read failed', error instanceof Error ? error.name : 'Error');
+      res.status(503).json({ error: 'Campaign QA is temporarily unavailable.' });
+    }
   });
 
   router.get('/:id/calls/:callId', async (req, res) => {

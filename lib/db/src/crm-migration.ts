@@ -16,6 +16,7 @@ export const CRM_MIGRATION_FILES = [
   '20261230_outbound_call_campaigns.sql',
   '20261230_outbound_call_crm_logs.sql',
   '20261230_campaign_followup_email.sql',
+  '20261230_outbound_call_qa.sql',
 ] as const;
 
 /**

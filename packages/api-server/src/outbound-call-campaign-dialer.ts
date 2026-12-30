@@ -89,6 +89,8 @@ import {
   streamingConfigured,
 } from './outbound-call-campaign-stream.js';
 import { listUnloggedSessions, logCampaignCallFinal, logCampaignCallStart, saveWebsiteContact } from './outbound-call-campaign-crm.js';
+import { coachAfterTurn, queuePostCallQa, recordQaTranscriptTurn, waitForCampaignQa } from './outbound-call-campaign-qa.js';
+import type { LiveCoachState } from './outbound-call-campaign-live-coach.js';
 import { saveCapturedEmail, saveEmailDeclined, sendCampaignFollowUp } from './outbound-call-campaign-followup.js';
 import { inIntroEmailWindow } from '@workspace/core';
 import {
@@ -162,6 +164,7 @@ type LiveRuntime = {
   transferPhase?: 'handoff' | 'ringing' | 'connected' | 'done';
   transferTimer?: ReturnType<typeof setTimeout> | null;
   transferOperatorId?: string | null;
+  liveCoach?: LiveCoachState;
 };
 
 const runtime = new Map<string, LiveRuntime>();
@@ -546,6 +549,7 @@ export async function startTestCall(campaignId: string, toNumber: string, leadId
   if (!phone) throw new Error('Enter a 10-digit US number for the test call.');
   const lead = await getLead(leadId);
   if (!lead || lead.campaignId !== campaignId) throw new Error('Pick a sample lead from this campaign.');
+  await waitForCampaignQa(campaignId);
   return placeCampaignCall({ campaignId, lead, toNumber: phone, testCall: true });
 }
 
@@ -1198,6 +1202,7 @@ async function appendTranscript(sessionId: string, who: string, text: string): P
   const session = await getSession(sessionId);
   if (!session) return;
   const transcript = `${session.transcript}\n${who}: ${text}`.trim();
+  recordQaTranscriptTurn(sessionId, who);
   const stage = detectStage(text, session.stage as never);
   const sentiment = detectSentiment(text);
   await updateSession(sessionId, { transcript, stage, sentiment });
@@ -1381,6 +1386,8 @@ async function brainReplyFor(fresh: SessionRow, lead: LeadRow, text: string, con
     offerText: config.offer?.text,
     isInbound: Boolean(fresh.conferenceName?.startsWith('occ-in-')),
     proposedSlots: [s1.label, s2.label],
+    campaignId: fresh.campaignId,
+    sessionId: fresh.id,
   });
 }
 
@@ -1463,6 +1470,7 @@ async function processTranscriptTurn(session: SessionRow, text: string, config: 
   if (state.turnVersion !== version || runtime.get(session.id) !== state) return;
   if (!spoke) { await preserveMutedDnc(fresh, text); return; }
   await appendTranscript(session.id, 'Agent', reply);
+  coachAfterTurn(state, fresh, reply, Boolean(turn.hangup || ['dnc', 'ended', 'voicemail', 'not_interested'].includes(turn.stage)));
   await updateSession(session.id, {
     stage: turn.stage,
     outcome: turn.outcome ?? fresh.outcome,
@@ -1833,6 +1841,7 @@ async function onHangup(session: SessionRow, recordingUrl?: string | null, hangu
     summary: summarizeTranscript(session.transcript, finalOutcome),
     outcome: finalOutcome,
   });
+  queuePostCallQa(ended ?? session);
   await logCampaignCallFinal(session.id, { hangupCause: hangupCause ?? session.hangupCause });
   // Owner rehearsals must never contact a selected lead by email.
   if (!session.testCall) await sendCampaignFollowUp(session.id);
@@ -2179,6 +2188,18 @@ export async function runOutboundCampaignsOnce(): Promise<void> {
         continue;
       }
       const tz = decision.timezone || timezoneForLead(lead.state, lead.phoneE164);
+      if (await waitForCampaignQa(campaign.id)) {
+        // The campaign may have been paused or reached its cutoff while QA was running.
+        const current = await getCampaign(campaign.id);
+        if (!current || current.status !== 'running' || current.killSwitch) break;
+        const recheck = decideDial({
+          lead: parsed, config: campaignConfig(current), at: new Date(),
+          dncHit: lead.phoneE164 ? await isDnc(lead.phoneE164) : true,
+          attempts: lead.attempts, lastAttemptAt: lead.lastAttemptAt,
+          lastAttemptLocalDay: lead.lastAttemptLocalDay, lastAttemptLocalHour: lead.lastAttemptLocalHour,
+        });
+        if (!recheck.ok) continue;
+      }
       const clock = tz ? localClock(new Date(), tz) : null;
       try {
         await placeCampaignCall({ campaignId: campaign.id, lead, toNumber: lead.phoneE164!, testCall: false });

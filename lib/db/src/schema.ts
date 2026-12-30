@@ -1856,6 +1856,27 @@ export const outboundCallEvents = pgTable('outbound_call_events', {
   createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
 });
 
+export const outboundCallQa = pgTable('outbound_call_qa', {
+  id: text('id').primaryKey(),
+  sessionId: text('session_id').notNull(),
+  campaignId: text('campaign_id').notNull(),
+  score: integer('score').notNull(),
+  problems: jsonb('problems').$type<Array<{ type: string; quote: string; fix: string }>>().notNull().default([]),
+  lessons: jsonb('lessons').$type<string[]>().notNull().default([]),
+  timings: jsonb('timings').$type<Record<string, unknown>>().notNull().default({}),
+  model: text('model'),
+  createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+}, (table) => ({
+  sessionUniq: uniqueIndex('outbound_call_qa_session_uidx').on(table.sessionId),
+  campaignCreated: index('outbound_call_qa_campaign_created_idx').on(table.campaignId, table.createdAt.desc()),
+}));
+
+export const outboundCallQaLessons = pgTable('outbound_call_qa_lessons', {
+  campaignId: text('campaign_id').primaryKey(),
+  lessons: jsonb('lessons').$type<Array<{ lesson: string; count: number; createdAt: string; updatedAt: string }>>().notNull().default([]),
+  updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+});
+
 export const outboundCallDnc = pgTable('outbound_call_dnc', {
   id: text('id').primaryKey(),
   phoneE164: text('phone_e164').notNull(),
