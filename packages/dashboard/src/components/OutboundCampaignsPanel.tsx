@@ -176,6 +176,7 @@ function LiveMonitor({ campaignId, detail }: { campaignId: string; detail: Await
             <span>{call.status} · {call.stage} · {call.sentiment}</span>
           </div>
           {call.helloToFirstWordMs != null && <div style={{ fontSize: 12 }}>Hello → first word: {call.helloToFirstWordMs} ms</div>}
+          {call.websiteContactName && <div style={{ fontSize: 12 }}>Website contact: {call.websiteContactName}{call.websiteContactRole ? ` (${call.websiteContactRole})` : ''}</div>}
           <pre style={{ whiteSpace: 'pre-wrap', fontSize: 12, margin: 0, maxHeight: 180, overflow: 'auto' }}>{call.transcript || 'Waiting for transcript…'}</pre>
           <ListenButton callId={call.id} />
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -243,6 +244,7 @@ function LeadList({ leads }: { leads: Array<Record<string, unknown>> }) {
             {lead.skipReason ? ` · ${String(lead.skipReason)}` : ''}
           </div>
           <div style={{ fontSize: 12 }}>{String(lead.websiteProblem || '')}</div>
+          {lead.websiteContactName ? <div style={{ fontSize: 12 }}>Website contact: {String(lead.websiteContactName)}{lead.websiteContactRole ? ` (${String(lead.websiteContactRole)})` : ''}</div> : null}
         </div>
       ))}
     </div>
@@ -401,6 +403,10 @@ function CadenceSettings({ campaignId, config }: { campaignId: string; config: a
       <label>Window end hour<input style={field} type="number" value={cadence.windowEndHour} onChange={(e) => setCadence({ ...cadence, windowEndHour: Number(e.target.value) })} /></label>
       <label>Ring timeout (seconds)<input style={field} type="number" value={cadence.ringTimeoutSecs ?? 40} onChange={(e) => setCadence({ ...cadence, ringTimeoutSecs: Number(e.target.value) })} /></label>
       <label>Max call length (seconds)<input style={field} type="number" value={cadence.maxCallSeconds ?? 240} onChange={(e) => setCadence({ ...cadence, maxCallSeconds: Number(e.target.value) })} /></label>
+      <label>End-of-speech wait (ms)<input style={field} type="number" value={cadence.endpointSilenceMs ?? 800} onChange={(e) => setCadence({ ...cadence, endpointSilenceMs: Number(e.target.value) })} /></label>
+      <label>Reply delay (ms)<input style={field} type="number" value={cadence.replyDelayMs ?? 400} onChange={(e) => setCadence({ ...cadence, replyDelayMs: Number(e.target.value) })} /></label>
+      <label>Minimum silence (ms)<input style={field} type="number" value={cadence.minSilenceMs ?? 2000} onChange={(e) => setCadence({ ...cadence, minSilenceMs: Number(e.target.value) })} /></label>
+      <label>Speaking rate<input style={field} type="number" step="0.1" value={cadence.speakingRate ?? 0.9} onChange={(e) => setCadence({ ...cadence, speakingRate: Number(e.target.value) })} /></label>
       <label style={{ display: 'flex', gap: 8 }}><input type="checkbox" checked={compliance.recordingDisclosure} onChange={(e) => setCompliance({ ...compliance, recordingDisclosure: e.target.checked })} /> Recording announcement (off by default)</label>
       <label style={{ display: 'flex', gap: 8 }}><input type="checkbox" checked={compliance.landlineOnlyUnlessConsent} onChange={(e) => setCompliance({ ...compliance, landlineOnlyUnlessConsent: e.target.checked })} /> Landline only unless consent recorded</label>
       <div style={{ fontSize: 13 }}>Allowed states (all-party consent states, Maine, and Colorado start unchecked)</div>

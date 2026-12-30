@@ -19,11 +19,13 @@ import {
   renderCampaignTemplate,
   CARTESIA_VOICE_PRESETS,
   summarizeTranscript,
+  stripStageDirections,
   timezoneForLead,
   localClock,
   type OutboundCampaignConfig,
   type ParsedLeadRow,
 } from '@workspace/core';
+import { listUnloggedSessions, logCampaignCallFinal, logCampaignCallStart, saveWebsiteContact } from './outbound-call-campaign-crm.js';
 import {
   activeCallCount,
   addDnc,
@@ -212,6 +214,7 @@ function leadAsParsed(lead: LeadRow): ParsedLeadRow {
 }
 
 async function speakOnCall(session: SessionRow, text: string, config: OutboundCampaignConfig): Promise<void> {
+  text = stripStageDirections(text);
   if (!session.customerCallControlId) return;
   const state = runtime.get(session.id) ?? { speaking: false, waitingForHello: false, helloTimer: null, durationTimer: null, answeredAtMs: null, lastSpeakText: '' };
   state.speaking = true;
@@ -222,7 +225,7 @@ async function speakOnCall(session: SessionRow, text: string, config: OutboundCa
       const audio = await previewCartesiaVoice({
         voiceId: config.agent.voiceId || CARTESIA_DANIEL_VOICE_ID,
         text,
-        speed: config.agent.speakingRate,
+        speed: config.cadence.speakingRate || config.agent.speakingRate,
         emotion: config.agent.emotion,
         volume: config.agent.volume,
         modelId: config.agent.modelId,
@@ -311,7 +314,10 @@ export async function placeCampaignCall(input: {
     transcript: '',
   });
   runtime.set(sessionId, { speaking: false, waitingForHello: config.agent.waitForHello, helloTimer: null, durationTimer: null, answeredAtMs: null, lastSpeakText: '' });
-  const json = await telnyx('POST', '/calls', {
+  await logCampaignCallStart(session, input.lead);
+  let json: Record<string, unknown>;
+  try {
+    json = await telnyx('POST', '/calls', {
     connection_id: connectionId,
     from,
     to: input.toNumber,
@@ -324,7 +330,13 @@ export async function placeCampaignCall(input: {
       end_conference_on_exit: true,
     },
     client_state: Buffer.from(JSON.stringify({ sessionId, role: 'customer' })).toString('base64'),
-  });
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Dial failed';
+    await updateSession(sessionId, { status: 'failed', outcome: 'failed', lastError: message, endedAt: new Date() });
+    await logCampaignCallFinal(sessionId, { failed: true, hangupCause: message });
+    throw error;
+  }
   const data = json.data as { call_control_id?: string } | undefined;
   const updated = await updateSession(sessionId, {
     customerCallControlId: data?.call_control_id ?? null,
@@ -342,29 +354,6 @@ export async function placeCampaignCall(input: {
     callId: sessionId,
     detail: { agentId: config.agent.agentId, spokenName: config.agent.spokenName, voiceId: config.agent.voiceId },
   });
-  if (input.lead.contactId) {
-    try {
-      const { db } = await import('@workspace/db');
-      const { sql } = await import('drizzle-orm');
-      const found = await db.execute(sql`select organization_id from contacts where id = ${input.lead.contactId}::uuid limit 1`);
-      const rows = (found as unknown as { rows?: Array<{ organization_id: string }> }).rows ?? [];
-      const organizationId = rows[0]?.organization_id;
-      if (organizationId) {
-        await db.execute(sql`
-          insert into contact_timeline (
-            organization_id, contact_id, channel, direction, actor_type, actor_name, event_kind, subject, body_text, provider, send_record_table, send_record_id
-          ) values (
-            ${organizationId}, ${input.lead.contactId}::uuid, 'call', 'outbound', 'agent', ${config.agent.agentId}, 'call',
-            ${`${config.agent.agentId} calling as ${config.agent.spokenName}`},
-            ${`${config.agent.agentId} placed a ${input.testCall ? 'test ' : ''}call as ${config.agent.spokenName}.`},
-            'telnyx', 'outbound_call_sessions', ${sessionId}
-          )
-        `);
-      }
-    } catch {
-      // Campaign events still record the agent if the CRM timeline write is unavailable.
-    }
-  }
   return updated ?? session;
 }
 
@@ -456,7 +445,7 @@ async function beginConversation(sessionId: string, hello: string): Promise<void
     await handleVoicemail(sessionId);
     return;
   }
-  await new Promise((resolve) => setTimeout(resolve, config.agent.pauseMs));
+  await new Promise((resolve) => setTimeout(resolve, config.cadence.replyDelayMs || 400));
   const fresh = await getSession(sessionId);
   if (!fresh || fresh.status === 'ended') return;
   const parsed = leadAsParsed(lead);
@@ -531,7 +520,9 @@ async function onTranscript(session: SessionRow, text: string, isFinal: boolean)
   await appendTranscript(session.id, 'Them', text);
   const fresh = await getSession(session.id);
   if (!fresh || fresh.status === 'ended') return;
-  await new Promise((resolve) => setTimeout(resolve, config.agent.silenceEndpointMs));
+  const endpointMs = Math.max(config.cadence.endpointSilenceMs || 800, 700);
+  const replyDelayMs = config.cadence.replyDelayMs || 400;
+  await new Promise((resolve) => setTimeout(resolve, endpointMs + replyDelayMs));
   const answeredAtMs = runtime.get(session.id)?.answeredAtMs ?? (fresh.answeredAt ? fresh.answeredAt.getTime() : Date.now());
   const turn = nextConversationTurn({
     transcript: fresh.transcript,
@@ -546,6 +537,15 @@ async function onTranscript(session: SessionRow, text: string, isFinal: boolean)
   await speakOnCall(fresh, turn.reply, config);
   await appendTranscript(session.id, 'Agent', turn.reply);
   await updateSession(session.id, { stage: turn.stage, outcome: turn.outcome ?? fresh.outcome });
+  if (turn.websiteContact?.name) {
+    await saveWebsiteContact({
+      session: fresh,
+      lead,
+      name: turn.websiteContact.name,
+      role: turn.websiteContact.role,
+      bestTime: turn.websiteContact.bestTime,
+    });
+  }
   if (turn.stage === 'dnc' && lead.phoneE164) {
     await addDnc(lead.phoneE164, text, 'spoken_opt_out', session.campaignId);
     if (!session.testCall) await patchLead(lead.id, { callStatus: 'dnc', outcome: 'dnc' });
@@ -561,13 +561,21 @@ async function onTranscript(session: SessionRow, text: string, isFinal: boolean)
   }
 }
 
-async function onHangup(session: SessionRow, recordingUrl?: string | null): Promise<void> {
+async function onHangup(session: SessionRow, recordingUrl?: string | null, hangupCause?: string | null): Promise<void> {
+  const endedAt = new Date();
+  const answeredAt = session.answeredAt;
+  const ringMs = answeredAt ? Math.max(0, answeredAt.getTime() - session.createdAt.getTime()) : Math.max(0, endedAt.getTime() - session.createdAt.getTime());
+  const durationMs = answeredAt ? Math.max(0, endedAt.getTime() - answeredAt.getTime()) : 0;
   const ended = await updateSession(session.id, {
     status: 'ended',
-    endedAt: new Date(),
+    endedAt,
+    hangupCause: hangupCause ?? session.hangupCause,
+    ringMs,
+    durationMs,
     recordingUrl: recordingUrl ?? session.recordingUrl,
     summary: summarizeTranscript(session.transcript, session.outcome),
   });
+  await logCampaignCallFinal(session.id, { hangupCause: hangupCause ?? session.hangupCause });
   const state = runtime.get(session.id);
   if (state?.helloTimer) clearTimeout(state.helloTimer);
   if (state?.durationTimer) clearTimeout(state.durationTimer);
@@ -614,11 +622,46 @@ export async function handleCampaignWebhook(body: Record<string, unknown>): Prom
   if (eventType === 'call.recording.saved') {
     const urls = payload.recording_urls as { mp3?: string; wav?: string } | undefined;
     await updateSession(session.id, { recordingUrl: urls?.mp3 || urls?.wav || session.recordingUrl });
+    if (session.status === 'ended' || session.endedAt) await logCampaignCallFinal(session.id);
     return;
   }
   if (eventType === 'call.hangup') {
-    await onHangup(session);
+    await onHangup(session, null, String(payload.hangup_cause ?? payload.sip_hangup_cause ?? ''));
   }
+}
+
+export async function reconcileOutboundCampaignCalls(): Promise<number> {
+  const pending = await listUnloggedSessions();
+  let updated = 0;
+  for (const row of pending) {
+    const session = await getSession(row.id);
+    if (!session) continue;
+    if (session.leadId) {
+      const lead = await getLead(session.leadId);
+      if (lead && !session.crmLoggedAt) await logCampaignCallStart(session, lead);
+    }
+    if (['ended', 'failed'].includes(session.status)) {
+      await logCampaignCallFinal(session.id, { failed: session.status === 'failed', hangupCause: session.hangupCause });
+      updated += 1;
+      continue;
+    }
+    if (!session.customerCallControlId || !process.env.TELNYX_API_KEY) continue;
+    try {
+      const json = await telnyx('GET', `/calls/${encodeURIComponent(session.customerCallControlId)}`);
+      const data = (json.data ?? json) as { is_alive?: boolean; hangup_cause?: string };
+      if (data.is_alive === false) {
+        await onHangup(session, session.recordingUrl, data.hangup_cause ?? 'reconciled');
+        updated += 1;
+      }
+    } catch {
+      const ageMs = Date.now() - session.updatedAt.getTime();
+      if (ageMs > 10 * 60_000) {
+        await onHangup(session, session.recordingUrl, 'reconciled_missing_webhook');
+        updated += 1;
+      }
+    }
+  }
+  return updated;
 }
 
 export async function joinLiveCall(sessionId: string, role: 'monitor' | 'whisper' | 'barge'): Promise<void> {
@@ -739,7 +782,9 @@ export function startOutboundCampaignRunner(everyMs = 5_000): () => void {
   const timer = setInterval(() => {
     if (busy) return;
     busy = true;
-    runOutboundCampaignsOnce()
+    reconcileOutboundCampaignCalls()
+      .catch((error) => console.error('[outbound-campaigns] reconcile failed', error instanceof Error ? error.message : 'error'))
+      .then(() => runOutboundCampaignsOnce())
       .catch((error) => console.error('[outbound-campaigns] round failed', error instanceof Error ? error.message : 'error'))
       .finally(() => { busy = false; });
   }, everyMs);

@@ -205,6 +205,10 @@ export interface CampaignCadenceConfig {
   weekdaysOnly: boolean;
   ringTimeoutSecs: number;
   maxCallSeconds: number;
+  endpointSilenceMs: number;
+  replyDelayMs: number;
+  minSilenceMs: number;
+  speakingRate: number;
 }
 
 export interface CampaignComplianceConfig {
@@ -300,14 +304,14 @@ export function defaultCampaignConfig(env: NodeJS.ProcessEnv = process.env): Out
       voiceId: env.OUTBOUND_CAMPAIGN_VOICE_ID?.trim() || CARTESIA_DANIEL_VOICE_ID,
       voiceName: CARTESIA_DANIEL_VOICE_NAME,
       modelId: env.OUTBOUND_CAMPAIGN_TTS_MODEL?.trim() || CARTESIA_SONIC_MODEL,
-      speakingRate: 1,
+      speakingRate: 0.9,
       emotion: 'calm',
       volume: 1,
       pauseMs: 600,
       interruptionHandling: 'barge_in',
       waitForHello: true,
       helloTimeoutMs: 4000,
-      silenceEndpointMs: 700,
+      silenceEndpointMs: 800,
       bargeInSensitivity: 0.6,
       scriptTemplate: DEFAULT_SCRIPT_TEMPLATE,
       voicemailTemplate: DEFAULT_VOICEMAIL_TEMPLATE,
@@ -332,6 +336,10 @@ export function defaultCampaignConfig(env: NodeJS.ProcessEnv = process.env): Out
       weekdaysOnly: true,
       ringTimeoutSecs: 40,
       maxCallSeconds: 240,
+      endpointSilenceMs: 800,
+      replyDelayMs: 400,
+      minSilenceMs: 2000,
+      speakingRate: 0.9,
     },
     compliance: {
       guardrailsOn: true,
@@ -438,14 +446,35 @@ export function callerOpening(config: CampaignAgentConfig, _discloseAi = false):
   return `Hey, this is ${who} with ${seller}.`;
 }
 
+export function decisionMakerFirstName(decisionMakerName: string | null | undefined): string {
+  return decisionMakerName?.trim().split(/\s+/)[0] ?? '';
+}
+
+export const WEBSITE_HANDLER_ASK = "Who up there handles everything in regards to y'all's website?";
+
 export function lookingForLine(decisionMakerName: string | null | undefined): string {
-  const name = decisionMakerName?.trim();
-  if (name) return `I'm looking for ${name}.`;
-  return "I'm looking for the owner or manager.";
+  const first = decisionMakerFirstName(decisionMakerName);
+  if (first) return `I'm looking for ${first}.`;
+  return WEBSITE_HANDLER_ASK;
 }
 
 export function callGreeting(config: CampaignAgentConfig, discloseAi: boolean, decisionMakerName: string | null | undefined): string {
-  return `${callerOpening(config, discloseAi)} ${lookingForLine(decisionMakerName)}`;
+  const who = config.spokenName?.trim() || config.callerName.trim() || 'Daniel';
+  const seller = spokenSellerName(config);
+  void discloseAi;
+  const first = decisionMakerFirstName(decisionMakerName);
+  if (first) return `Hey, this is ${who} with ${seller}, I'm looking for ${first}.`;
+  return `Hey, this is ${who} with ${seller}. ${WEBSITE_HANDLER_ASK}`;
+}
+
+const FORBIDDEN_OPENER = /\b(is the owner there|is the owner available|i'?m looking for the owner|is [a-z]+ available|is [a-z]+ around)\b/i;
+
+export function spokenLineIsForbidden(text: string): boolean {
+  return FORBIDDEN_OPENER.test(text);
+}
+
+export function stripStageDirections(text: string): string {
+  return text.replace(/\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
 export function truthfulAiAnswer(config: CampaignAgentConfig): string {
@@ -609,11 +638,11 @@ export function leadTemplateVars(
 ): Record<string, string> {
   return {
     opening,
-    decision_maker_name: lead.decisionMakerName || 'the owner',
+    decision_maker_name: lead.decisionMakerName || '',
     decision_maker_title: lead.decisionMakerTitle || '',
     business_name: lead.businessName,
     website_problem: lead.websiteProblem || 'a problem on the website',
-    call_opener: lead.callOpener || '',
+    call_opener: stripStageDirections(lead.callOpener || ''),
     city: lead.city || '',
     state: lead.state || '',
     what_they_do: lead.whatTheyDo || '',
@@ -648,7 +677,7 @@ export function activeOfferSpeech(config: OutboundCampaignConfig, at: Date): str
 
 export function buildCallScript(lead: ParsedLeadRow, config: OutboundCampaignConfig, at: Date): { opening: string; script: string; aiDisclosure: boolean; timezone: string | null } {
   const timezone = timezoneForLead(lead.state, lead.phoneE164);
-  const opening = callGreeting(config.agent, false, lead.decisionMakerName);
+  const opening = stripStageDirections(callGreeting(config.agent, false, lead.decisionMakerName));
   const vars = leadTemplateVars(lead, config.agent, opening);
   vars.offer = activeOfferSpeech(config, at);
   const script = renderCampaignTemplate(config.agent.scriptTemplate, vars).replace(/\s+/g, ' ').trim();
@@ -766,10 +795,10 @@ export function detectSentiment(text: string): CallSentiment {
   return 'neutral';
 }
 
-const ONLINE_PRESENCE_ASK = 'No problem. Is there anyone there who handles your social media, website, or online presence?';
-const TRANSFER_ASK = "Great. Can you transfer me, or what's their name and the best time to reach them?";
+const WEBSITE_NAME_ASK = "Gotcha. What's their name?";
 const CALLBACK_DETAILS_ASK = "What's the best time to call back, and is there a number or email I should use?";
 const NEXT_STEP_ASK = 'Would a quick call with Don work, or would a free mockup be more useful?';
+const SOCIAL_LATER = 'We also help with your social media and overall online presence.';
 
 function agentTurnCount(transcript: string): number {
   return transcript.split('\n').filter((line) => line.startsWith('Agent:')).length;
@@ -779,12 +808,20 @@ function pitchAlreadySpoken(transcript: string): boolean {
   return /\b(attractive online presence|i noticed|year-end 2026 special|one-page site is \$500)\b/i.test(transcript);
 }
 
-function onlinePresenceAsked(transcript: string): boolean {
-  return /online presence/i.test(transcript) && /social media, website/i.test(transcript);
+function websiteHandlerAsked(transcript: string): boolean {
+  return /handles everything in regards to y'all's website/i.test(transcript);
+}
+
+function websiteNameAsked(transcript: string): boolean {
+  return /what's their name/i.test(transcript);
+}
+
+function websiteRoleAsked(transcript: string): boolean {
+  return /role, or a good time/i.test(transcript);
 }
 
 function transferAsked(transcript: string): boolean {
-  return /transfer me/i.test(transcript);
+  return /role, or a good time/i.test(transcript);
 }
 
 function callbackAlreadyAsked(transcript: string): boolean {
@@ -792,7 +829,36 @@ function callbackAlreadyAsked(transcript: string): boolean {
 }
 
 function handlesOnlinePresence(text: string): boolean {
-  return /\b(i do|i handle|that'?s me|that is me|i take care of|i'?m the one|i am the one)\b/i.test(text);
+  return /\b(i do|i handle|that'?s me|that is me|i take care of|i'?m the one|i am the one|i handle the website)\b/i.test(text);
+}
+
+const NAME_STOP = new Set(['the', 'a', 'an', 'our', 'your', 'website', 'owner', 'manager', 'yes', 'yeah', 'no', 'nope', 'i', 'we', 'they', 'he', 'she', 'it', 'this', 'that', 'who', 'what', 'nobody', 'someone']);
+
+export function extractWebsiteContact(text: string): { name: string; role: string | null; bestTime: string | null } | null {
+  const roleMatch = text.match(/\b(office manager|owner|manager|webmaster|receptionist|assistant|marketing)\b/i);
+  const timeMatch = text.match(/\b((?:tomorrow|today|monday|tuesday|wednesday|thursday|friday|morning|afternoon|evening)[^.]{0,40})/i);
+  const patterns = [
+    /\b(?:name is|this is|that'?s|talk to|ask for|you want|it'?s)\s+([A-Za-z]{2,}(?:\s+[A-Za-z]{2,})?)/i,
+    /\b([A-Za-z]{2,})\s+(?:handles|does|takes care of)\b/i,
+    /^([A-Za-z]{2,}(?:\s+[A-Za-z]{2,})?)(?:\s*[,.]|\s+(?:here|speaking))?$/i,
+  ];
+  for (const pattern of patterns) {
+    const match = text.match(pattern);
+    const raw = match?.[1]?.trim();
+    if (!raw) continue;
+    const first = raw.split(/\s+/)[0]?.toLowerCase() ?? '';
+    if (!first || NAME_STOP.has(first)) continue;
+    const name = raw.replace(/\b\w/g, (ch) => ch.toUpperCase());
+    return { name, role: roleMatch?.[1] ?? null, bestTime: timeMatch?.[1]?.trim() ?? null };
+  }
+  if (roleMatch || timeMatch) return { name: '', role: roleMatch?.[1] ?? null, bestTime: timeMatch?.[1]?.trim() ?? null };
+  return null;
+}
+
+export function websiteContactNote(name: string, role: string | null | undefined, at: Date): string {
+  const day = at.toISOString().slice(0, 10);
+  const roleBit = role?.trim() ? ` (${role.trim()})` : '';
+  return `Website contact: ${name}${roleBit}, captured on call ${day}`;
 }
 
 function saysYes(text: string): boolean {
@@ -848,7 +914,18 @@ function continueAfterAiAnswer(input: {
     if (!rapportAsked(input.transcript)) return `${answer} ${rapportQuestion(input.lead)}`;
     return `${answer} ${pitchReply({ lead: input.lead, config: input.config, at: input.at })}`;
   }
-  return `${answer} ${lookingForLine(input.lead.decisionMakerName)}`;
+  if (decisionMakerFirstName(input.lead.decisionMakerName) && !websiteHandlerAsked(input.transcript)) {
+    return `${answer} ${lookingForLine(input.lead.decisionMakerName)}`;
+  }
+  return `${answer} ${WEBSITE_HANDLER_ASK}`;
+}
+
+export interface ConversationTurn {
+  reply: string;
+  stage: CallStage;
+  hangup: boolean;
+  outcome: string | null;
+  websiteContact?: { name: string; role: string | null; bestTime: string | null } | null;
 }
 
 export function nextConversationTurn(input: {
@@ -860,7 +937,7 @@ export function nextConversationTurn(input: {
   opening: string;
   at?: Date;
   elapsedMs?: number;
-}): { reply: string; stage: CallStage; hangup: boolean; outcome: string | null } {
+}): ConversationTurn {
   const utterance = input.lastUtterance.trim();
   const at = input.at ?? new Date();
   const closeAsk = NEXT_STEP_ASK;
@@ -873,7 +950,7 @@ export function nextConversationTurn(input: {
   if ((input.elapsedMs ?? 0) >= maxMs) {
     return wrap('max_duration', 'I need to let you go. Thanks for your time. Goodbye.');
   }
-  if (agentTurnCount(input.transcript) >= 8) {
+  if (agentTurnCount(input.transcript) >= 14) {
     return wrap('loop_ended', 'I do not want to keep you. Thanks for your time. Goodbye.');
   }
   if (asksIfHumanOrAi(utterance)) {
@@ -907,19 +984,43 @@ export function nextConversationTurn(input: {
 
   const stage = detectStage(utterance, input.stage);
   const confirmedOwner = confirmsDecisionMaker(utterance, input.lead.decisionMakerName);
-  const onlineHandler = onlinePresenceAsked(input.transcript) && handlesOnlinePresence(utterance);
+  const captured = (websiteHandlerAsked(input.transcript) || websiteNameAsked(input.transcript) || websiteRoleAsked(input.transcript))
+    ? extractWebsiteContact(utterance)
+    : null;
+  const onlineHandler = websiteHandlerAsked(input.transcript) && (handlesOnlinePresence(utterance) || Boolean(captured?.name));
   const wrongContact = !confirmedOwner && !onlineHandler && (looksLikeWrongContact(utterance) || input.stage === 'gatekeeper' || stage === 'gatekeeper');
-  if (wrongContact) {
-    if (callbackAlreadyAsked(input.transcript) || transferAsked(input.transcript)) {
+  if (wrongContact || (websiteHandlerAsked(input.transcript) && !confirmedOwner && input.stage !== 'decision_maker' && !rapportAsked(input.transcript) && !onlineHandler && !websiteNameAsked(input.transcript))) {
+    if (callbackAlreadyAsked(input.transcript) || (websiteRoleAsked(input.transcript) && captured?.name)) {
+      return { ...wrap('wrong_contact', 'Thanks, that helps. I’ll follow up from there. Have a good day.'), websiteContact: captured?.name ? captured : null };
+    }
+    if (websiteRoleAsked(input.transcript)) {
       return wrap('wrong_contact', 'Thanks, that helps. I’ll follow up from there. Have a good day.');
     }
-    if (onlinePresenceAsked(input.transcript)) {
+    if (websiteNameAsked(input.transcript) || (websiteHandlerAsked(input.transcript) && captured?.name)) {
+      if (saysNo(utterance) && !captured?.name) {
+        return { reply: CALLBACK_DETAILS_ASK, stage: 'gatekeeper', hangup: false, outcome: null };
+      }
+      if (captured?.name) {
+        return {
+          reply: `Gotcha. What's ${captured.name}'s role, or a good time to reach them?`,
+          stage: 'gatekeeper',
+          hangup: false,
+          outcome: null,
+          websiteContact: captured,
+        };
+      }
+      return { reply: WEBSITE_NAME_ASK, stage: 'gatekeeper', hangup: false, outcome: null };
+    }
+    if (websiteHandlerAsked(input.transcript)) {
       if (saysNo(utterance)) {
         return { reply: CALLBACK_DETAILS_ASK, stage: 'gatekeeper', hangup: false, outcome: null };
       }
-      return { reply: TRANSFER_ASK, stage: 'gatekeeper', hangup: false, outcome: null };
+      if (handlesOnlinePresence(utterance)) {
+        return { reply: WEBSITE_NAME_ASK, stage: 'gatekeeper', hangup: false, outcome: null };
+      }
+      return { reply: WEBSITE_NAME_ASK, stage: 'gatekeeper', hangup: false, outcome: null };
     }
-    return { reply: ONLINE_PRESENCE_ASK, stage: 'gatekeeper', hangup: false, outcome: null };
+    return { reply: WEBSITE_HANDLER_ASK, stage: 'gatekeeper', hangup: false, outcome: null };
   }
   if (stage === 'not_interested') {
     return { reply: 'Thanks for your time. Have a good day.', stage, hangup: true, outcome: 'not_interested' };
@@ -933,15 +1034,18 @@ export function nextConversationTurn(input: {
 
   const confirmed = confirmedOwner || onlineHandler || input.stage === 'decision_maker' || input.stage === 'interested' || input.stage === 'booking';
   if (!confirmed) {
-    if (saysYes(utterance) && !onlinePresenceAsked(input.transcript)) {
+    if (!decisionMakerFirstName(name) && !websiteHandlerAsked(input.transcript)) {
+      return { reply: WEBSITE_HANDLER_ASK, stage: 'opening', hangup: false, outcome: null };
+    }
+    if (saysYes(utterance) && decisionMakerFirstName(name) && !websiteHandlerAsked(input.transcript)) {
       return {
-        reply: name ? `Great, is this ${name}?` : 'Great, am I speaking with the owner or manager?',
+        reply: lookingForLine(name),
         stage: 'opening',
         hangup: false,
         outcome: null,
       };
     }
-    if (callbackAlreadyAsked(input.transcript) || onlinePresenceAsked(input.transcript)) {
+    if (callbackAlreadyAsked(input.transcript) || websiteHandlerAsked(input.transcript)) {
       return wrap('no_decision', 'Thanks for your time. Have a good day.');
     }
     return {
@@ -949,6 +1053,15 @@ export function nextConversationTurn(input: {
       stage: 'opening',
       hangup: false,
       outcome: null,
+    };
+  }
+  if (onlineHandler && captured?.name && !websiteRoleAsked(input.transcript) && !rapportAsked(input.transcript)) {
+    return {
+      reply: `Gotcha. What's ${captured.name}'s role, or a good time to reach them?`,
+      stage: 'gatekeeper',
+      hangup: false,
+      outcome: null,
+      websiteContact: captured,
     };
   }
 
@@ -974,14 +1087,43 @@ export function nextConversationTurn(input: {
   if (stage === 'objection') {
     return { reply: 'Understood. If it helps later, we can send a short quote with no obligation.', stage, hangup: false, outcome: null };
   }
-  if (!rapportAsked(input.transcript)) {
-    return { reply: rapportQuestion(input.lead), stage: 'decision_maker', hangup: false, outcome: null };
+  if (!rapportAsked(input.transcript) && !/i noticed/i.test(input.transcript)) {
+    return { reply: `Gotcha. ${rapportQuestion(input.lead)}`, stage: 'decision_maker', hangup: false, outcome: null };
   }
-  if (pitchAlreadySpoken(input.transcript)) {
+  if (!/i noticed/i.test(input.transcript)) {
+    const problem = input.lead.websiteProblem || 'a problem on the site';
+    return {
+      reply: `Makes sense. I noticed ${problem}. Has that been turning customers away?`,
+      stage: 'decision_maker',
+      hangup: false,
+      outcome: null,
+    };
+  }
+  if (!/works on a phone/i.test(input.transcript)) {
+    return {
+      reply: "Yeah, totally. We'd fix that with a clean site that works on a phone. Does that sound useful?",
+      stage: 'decision_maker',
+      hangup: false,
+      outcome: null,
+    };
+  }
+  if (!/see the work at/i.test(input.transcript)) {
+    const social = /\bsocial media\b/i.test(input.transcript) || /see the work at/i.test(input.transcript)
+      ? ''
+      : ` ${SOCIAL_LATER}`;
+    return {
+      reply: `Makes sense. ${portfolioExamples(input.lead)}${social} You can see the work at ${PORTFOLIO_SPEECH}. Want me to keep going?`,
+      stage: 'decision_maker',
+      hangup: false,
+      outcome: null,
+    };
+  }
+  if (pitchAlreadySpoken(input.transcript) && /one-page site is \$500|quick call with Don/i.test(input.transcript)) {
     return { reply: closeAsk, stage: 'decision_maker', hangup: false, outcome: null };
   }
+  const offer = activeOfferSpeech(input.config, at);
   return {
-    reply: pitchReply({ lead: input.lead, config: input.config, at, reaction: 'Got it.' }),
+    reply: offer ? `Gotcha. ${offer} ${closeAsk}` : closeAsk,
     stage: 'decision_maker',
     hangup: false,
     outcome: null,
@@ -1070,6 +1212,10 @@ export function mergeConfig(base: OutboundCampaignConfig, patch: Partial<{
       windowEndHour: clampInt(patch.cadence?.windowEndHour ?? base.cadence.windowEndHour, 1, 24),
       ringTimeoutSecs: clampInt(patch.cadence?.ringTimeoutSecs ?? base.cadence.ringTimeoutSecs ?? 40, 15, 90),
       maxCallSeconds: clampInt(patch.cadence?.maxCallSeconds ?? base.cadence.maxCallSeconds ?? 240, 60, 600),
+      endpointSilenceMs: clampInt(patch.cadence?.endpointSilenceMs ?? base.cadence.endpointSilenceMs ?? 800, 700, 900),
+      replyDelayMs: clampInt(patch.cadence?.replyDelayMs ?? base.cadence.replyDelayMs ?? 400, 300, 500),
+      minSilenceMs: clampInt(patch.cadence?.minSilenceMs ?? base.cadence.minSilenceMs ?? 2000, 2000, 5000),
+      speakingRate: clampFloat(patch.cadence?.speakingRate ?? base.cadence.speakingRate ?? 0.9, 0.6, 1.5),
     },
     offer: {
       text: patch.offer?.text ?? base.offer?.text ?? DEFAULT_OFFER_TEXT,
@@ -1127,4 +1273,135 @@ function upgradeAllowedStates(states: string[]): string[] {
   const sameAsPreviousDefault = normalized.length === previous.size && normalized.every((state) => previous.has(state));
   if (sameAsPreviousDefault) return [...DEFAULT_ALLOWED_STATES];
   return normalized.length > 0 ? normalized : [...DEFAULT_ALLOWED_STATES];
+}
+
+export const CAMPAIGN_CALL_OUTCOMES = [
+  'connected',
+  'voicemail',
+  'no_answer',
+  'busy',
+  'failed',
+  'rejected',
+  'hung_up',
+] as const;
+
+export type CampaignCallOutcome = (typeof CAMPAIGN_CALL_OUTCOMES)[number];
+
+export function dispositionFromCall(input: {
+  hangupCause?: string | null;
+  answered?: boolean;
+  existingOutcome?: string | null;
+  failed?: boolean;
+  testCall?: boolean;
+}): string {
+  if (input.failed) return 'failed';
+  const existing = (input.existingOutcome ?? '').trim();
+  if (existing && !['dialing', 'ringing', 'connected'].includes(existing)) return existing;
+  const cause = (input.hangupCause ?? '').toLowerCase();
+  if (/busy/.test(cause)) return 'busy';
+  if (/reject|decline|forbidden/.test(cause)) return 'rejected';
+  if (/fail|unallocated|invalid|error/.test(cause)) return 'failed';
+  if (/no.?answer|timeout|unanswered|originator_cancel|cancel/.test(cause) && !input.answered) return 'no_answer';
+  if (!input.answered) return 'no_answer';
+  if (existing === 'voicemail') return 'voicemail';
+  if (/hangup|caller_hangup/.test(cause) && !/normal/.test(cause)) return 'hung_up';
+  return 'connected';
+}
+
+export interface CampaignCallLogInput {
+  sessionId: string;
+  leadId: string | null;
+  contactId: string | null;
+  campaignId: string;
+  rep: string;
+  spokenName: string;
+  testCall: boolean;
+  toNumber: string;
+  startedAt: Date;
+  answeredAt?: Date | null;
+  endedAt?: Date | null;
+  outcome?: string | null;
+  hangupCause?: string | null;
+  transcript?: string | null;
+  voicemailText?: string | null;
+  recordingUrl?: string | null;
+  websiteContactName?: string | null;
+  websiteContactRole?: string | null;
+  callbackAt?: string | null;
+  summary?: string | null;
+  failed?: boolean;
+}
+
+export interface CampaignCallLogRecord {
+  sessionId: string;
+  leadId: string | null;
+  contactId: string | null;
+  campaignId: string;
+  rep: string;
+  spokenName: string;
+  testCall: boolean;
+  toNumber: string;
+  startedAt: string;
+  outcome: string;
+  durationMs: number;
+  ringMs: number;
+  transcript: string;
+  recordingUrl: string | null;
+  websiteContactName: string | null;
+  websiteContactRole: string | null;
+  callbackAt: string | null;
+  summary: string;
+  finalized: boolean;
+}
+
+export function buildCampaignCallLog(input: CampaignCallLogInput, finalized: boolean): CampaignCallLogRecord {
+  const started = input.startedAt.getTime();
+  const answered = input.answeredAt?.getTime() ?? null;
+  const ended = input.endedAt?.getTime() ?? null;
+  const ringMs = answered != null ? Math.max(0, answered - started) : (ended != null ? Math.max(0, ended - started) : 0);
+  const durationMs = answered != null && ended != null ? Math.max(0, ended - answered) : 0;
+  const outcome = finalized
+    ? dispositionFromCall({
+      hangupCause: input.hangupCause,
+      answered: Boolean(input.answeredAt),
+      existingOutcome: input.outcome,
+      failed: input.failed,
+      testCall: input.testCall,
+    })
+    : (input.outcome || 'dialing');
+  const transcript = (input.transcript || input.voicemailText || '').trim();
+  return {
+    sessionId: input.sessionId,
+    leadId: input.leadId,
+    contactId: input.contactId,
+    campaignId: input.campaignId,
+    rep: input.rep,
+    spokenName: input.spokenName,
+    testCall: input.testCall,
+    toNumber: input.toNumber,
+    startedAt: input.startedAt.toISOString(),
+    outcome,
+    durationMs,
+    ringMs,
+    transcript,
+    recordingUrl: input.recordingUrl ?? null,
+    websiteContactName: input.websiteContactName ?? null,
+    websiteContactRole: input.websiteContactRole ?? null,
+    callbackAt: input.callbackAt ?? null,
+    summary: input.summary || summarizeTranscript(transcript, finalized ? outcome : null),
+    finalized,
+  };
+}
+
+export function campaignCallLogBody(log: CampaignCallLogRecord): string {
+  return [
+    `${log.testCall ? 'Test call' : 'Call'} ${log.finalized ? 'ended' : 'placed'} by ${log.rep} (${log.spokenName}).`,
+    `Lead: ${log.leadId ?? 'none'}. Contact: ${log.contactId ?? 'none'}.`,
+    `Outcome: ${log.outcome}. Duration: ${log.durationMs} ms. Ring: ${log.ringMs} ms.`,
+    log.websiteContactName ? `Website contact: ${log.websiteContactName}${log.websiteContactRole ? ` (${log.websiteContactRole})` : ''}.` : '',
+    log.callbackAt ? `Callback: ${log.callbackAt}.` : '',
+    log.recordingUrl ? `Recording: ${log.recordingUrl}.` : '',
+    log.summary,
+    log.transcript ? `Transcript:\n${log.transcript}` : 'Transcript: none.',
+  ].filter(Boolean).join('\n');
 }
