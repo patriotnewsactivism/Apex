@@ -8,6 +8,8 @@
 // (OUTBOUND_BRAIN_TIMEOUT_MS, default 1500 ms) or repeats an earlier line,
 // the scripted reply is used instead.
 
+import { cleanContactName, plainEnglishWebsiteProblem } from '@workspace/core';
+
 export type TurnCompleteness = 'complete' | 'incomplete' | 'hold';
 
 export interface BrainLeadContext {
@@ -31,6 +33,8 @@ export interface BrainInput {
   sellerName?: string;
   spokenName?: string;
   offerText?: string;
+  isInbound?: boolean;
+  proposedSlots?: [string, string];
 }
 
 export interface BrainResult {
@@ -40,7 +44,7 @@ export interface BrainResult {
   reason?: string;
 }
 
-const HOLD_RE = /\b(one second|one sec|a second|just a sec|hold on|hang on|hold please|please hold|give me a (second|minute|moment)|one moment|a moment|let me (check|see|look|grab|get)|bear with me|wait a (second|minute|moment))\b/i;
+const HOLD_RE = /\b(can you (?:please )?hold|could you (?:please )?hold|one second|one sec|a second|just a sec|hold on|hang on|hold please|please hold|put you on (?:a )?(?:brief )?hold|give me a (second|minute|moment)|one moment|a moment|let me (check|see|look|grab|get|transfer)|bear with me|wait a (second|minute|moment))\b/i;
 const FILLER_END_RE = /(\b(uh+|um+|erm+|hmm+|mm+|well|so|and|but|or|like|because|cause|if|the|a|an|to|i|we|it's|its|that|is|was|my|our|your|he's|she's|they're|i'm|we're)\b[\s,.]*|\.\.\.|…|,|-)$/i;
 
 /** Classify a final transcript so the dialer knows how long to wait before replying. */
@@ -117,18 +121,22 @@ export function buildBrainMessages(input: BrainInput): Array<{ role: 'system' | 
   const spoken = input.spokenName?.trim() || 'Daniel';
   const seller = input.sellerName?.trim() || 'Don Matthews Design';
   const lead = input.lead;
-  const dm = lead.decisionMakerName?.trim();
-  const dmKnown = Boolean(dm) && !/^(not found|unknown|n\/?a|none|null)$/i.test(dm as string);
+  const dm = cleanContactName(lead.decisionMakerName);
+  const dmKnown = Boolean(dm) && !/^(not found|unknown|n\/?a|none|null)$/i.test(dm);
+  const plainProblem = lead.websiteProblem ? plainEnglishWebsiteProblem(lead.websiteProblem) : '';
+  const slotHint = input.proposedSlots ? `Proposed appointment times with Don (lead's local time): ${input.proposedSlots[0]} or ${input.proposedSlots[1]}` : '';
   const facts = [
     `Business: ${lead.businessName}`,
+    input.isInbound ? 'Call direction: INBOUND (they called us back — do not give the outbound gatekeeper opener)' : '',
     dmKnown ? `Decision maker on file: ${dm}${lead.decisionMakerTitle ? ` (${lead.decisionMakerTitle})` : ''}` : 'Decision maker name: not known',
     lead.whatTheyDo ? `What they do: ${lead.whatTheyDo}` : '',
     lead.industry ? `Industry: ${lead.industry}` : '',
     lead.city || lead.state ? `Location: ${[lead.city, lead.state].filter(Boolean).join(', ')}` : '',
     lead.websiteUrl ? `Website: ${lead.websiteUrl}` : 'Website: none on file',
-    lead.websiteProblem ? `Website problem we found: ${lead.websiteProblem}` : '',
+    plainProblem ? `Website problem we found (plain English): ${plainProblem}` : '',
     lead.businessEmail ? `Email on file: ${lead.businessEmail}` : '',
     input.offerText ? `Current offer: ${input.offerText}` : '',
+    slotHint,
   ].filter(Boolean).join('\n');
 
   const system = `You are ${spoken}, a friendly, sharp sales caller for ${seller}. You are on a live phone call with ${lead.businessName}. Website and app sales and service are handled through donmatthews.live.
@@ -140,11 +148,12 @@ Rules:
 - Never reply with only an acknowledgment like "Great", "Perfect", "Gotcha" or "Sorry". Every reply must move the call forward: acknowledge briefly, then in the same breath ask the next question or make the next point.
 - When they confirm they handle the website, don't ask for their email yet. Example of the right move: "Don's helped businesses all over the country with their websites, and he builds high-end sites that grab attention. I noticed <the website problem from the lead facts>. Would you be interested in getting it fixed up for 2027, so your customers find you in the one place they spend the most time, on the internet and on their phone?" Then stop and let them answer; respond to what they actually say.
 - After they answer the 2027 question (or show any interest), tell them about the special, in your own words over one or two turns: the website design rate is low for the quality they get; there's normally an optional maintenance fee of $150 a month for anything they need; anyone who signs up today or tomorrow gets three free months of ongoing maintenance, a $450 value; a single-page website is $500, so it's almost a wash if that's all they need. Don't invent any other prices or terms.
-- Ask for an email or callback time only after they say yes or show interest.
+- When a prospect is hot (interested, asks pricing, asks for Don, or ready to sign up), do NOT transfer them. After covering the 48-hour special, lock in an appointment with Don yourself on this call: propose the two specific times in their local time zone from the lead facts, get one confirmed, repeat back the day, time, and time zone, and confirm the best callback number and email address.
+- On an inbound call, or whenever the caller mentions an email or call from us, acknowledge it warmly right away and move straight into the pitch and 48-hour offer — never ask the outbound gatekeeper question.
 - Listen to what they actually said and respond to it. Never repeat a line you already said; if they already answered, move forward.
-- If they say "one second", "hold on" or similar, say something brief like "Sure, no problem." and wait.
-- If the person you asked for is not available, don't pretend otherwise: ask who handles the website, or for their name and a good time to call back.
-- If the person answering is a gatekeeper, be polite and get the decision maker's name, role, or best time.
+- If they ask you to hold ("Can you please hold?", "one second", "hold on"), say "Sure, no problem." and wait.
+- If a gatekeeper says the owner or manager is elsewhere (e.g. another location or not in), ask for their name and the best number or time to reach them, OR ask if you can give the person answering a quick 20-second rundown, then go into the pitch.
+- Never speak raw technical terms like NXDOMAIN, HTTP 500, SSL, or vendor names; always describe the website issue in plain English.
 - If they give a name, remember it and use it.
 - Handle objections calmly and briefly; don't argue. If they are not interested, thank them and say goodbye.
 - If they sincerely ask whether you are an AI, a robot, or a real person, be honest: you are an AI assistant calling for ${seller}.
