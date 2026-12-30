@@ -102,6 +102,13 @@ type LiveRuntime = {
   helloPromptSpoken?: boolean;
   inboundVoiceAtMs?: number;
   helloExtensions?: number;
+  helloOpenerTimer?: ReturnType<typeof setTimeout> | null;
+  helloFallbackTimer?: ReturnType<typeof setTimeout> | null;
+  helloFirstSpeechAtMs?: number;
+  helloPartial?: string;
+  energySpeechFrames?: number;
+  openerTriggeredByEarlySpeech?: boolean;
+  openerStartedAtMs?: number;
   streamDriven?: boolean;
 };
 
@@ -550,45 +557,37 @@ async function onAnswered(session: SessionRow): Promise<void> {
   runtime.set(session.id, state);
   await updateSession(session.id, { status: 'connected', answeredAt: new Date() });
   if (session.customerCallControlId) {
-    try {
-      await telnyx('POST', `/calls/${encodeURIComponent(session.customerCallControlId)}/actions/transcription_start`, {
+    const ccid = session.customerCallControlId;
+    const media = streamUrl(ccid);
+    await Promise.allSettled([
+      media
+        ? telnyx('POST', `/calls/${encodeURIComponent(ccid)}/actions/streaming_start`, {
+            stream_url: media,
+            stream_track: 'both_tracks',
+            stream_codec: 'PCMU',
+            // Bidirectional lets Daniel's streamed speech be written straight into the call.
+            ...(streamingConfigured() ? {
+              stream_bidirectional_mode: 'rtp',
+              stream_bidirectional_codec: 'PCMU',
+              stream_bidirectional_sampling_rate: 8000,
+            } : {}),
+          }).then(() => {
+            if (streamingConfigured()) markBidirectional(ccid);
+          })
+        : Promise.resolve(),
+      telnyx('POST', `/calls/${encodeURIComponent(ccid)}/actions/transcription_start`, {
         language: 'en',
         transcription_engine: 'Telnyx',
         transcription_tracks: 'inbound',
-      });
-    } catch {
-      // Transcription is best-effort; AMD and the conversation can still run.
-    }
-    const media = streamUrl(session.customerCallControlId);
-    if (media) {
-      try {
-        await telnyx('POST', `/calls/${encodeURIComponent(session.customerCallControlId)}/actions/streaming_start`, {
-          stream_url: media,
-          stream_track: 'both_tracks',
-          stream_codec: 'PCMU',
-          // Bidirectional lets Daniel's streamed speech be written straight into the call.
-          ...(streamingConfigured() ? {
-            stream_bidirectional_mode: 'rtp',
-            stream_bidirectional_codec: 'PCMU',
-            stream_bidirectional_sampling_rate: 8000,
-          } : {}),
-        });
-        if (streamingConfigured()) markBidirectional(session.customerCallControlId);
-      } catch {
-        // Browser listen-in falls back to phone join if streaming is unavailable.
-      }
-    }
-    if (config.compliance.recordingEnabled) {
-      try {
-        await telnyx('POST', `/calls/${encodeURIComponent(session.customerCallControlId)}/actions/record_start`, {
-          format: 'mp3',
-          channels: 'dual',
-          play_beep: false,
-        });
-      } catch {
-        // Recording is optional.
-      }
-    }
+      }),
+      config.compliance.recordingEnabled
+        ? telnyx('POST', `/calls/${encodeURIComponent(ccid)}/actions/record_start`, {
+            format: 'mp3',
+            channels: 'dual',
+            play_beep: false,
+          })
+        : Promise.resolve(),
+    ]);
   }
   if (state.durationTimer) clearTimeout(state.durationTimer);
   const maxMs = (config.cadence.maxCallSeconds || 240) * 1000;
@@ -609,14 +608,22 @@ async function onAnswered(session: SessionRow): Promise<void> {
   });
 }
 
-// Silent-pickup handling. The campaign setting helloTimeoutMs (4000) hung up on the
-// Dec 30 3:30 PM CT test call: the recording has only a faint ~0.7 s sound and no
-// transcript arrived. Wait at least 9 s from answer, prompt "Hello?" once at 3 s,
-// and never hang up while inbound speech energy or a partial transcript was just heard.
+// Fast-opener & silent-pickup handling:
+// Start Daniel's opener ~500 ms after the end of the first human speech burst
+// (inbound PCMU speech energy, Deepgram SpeechStarted/partial, or Deepgram speech_final/UtteranceEnd),
+// never waiting for Telnyx AMD or a slow Telnyx final transcript. If no speech starts within
+// ~1.5 s of answer, start the opener anyway. If AMD later reports machine, stopSpeaking() and
+// hand off to the voicemail flow.
 const HELLO_MIN_WAIT_MS = 9000;
 const HELLO_PROMPT_AT_MS = 3000;
 const HELLO_VOICE_GRACE_MS = 3000;
 const HELLO_MAX_EXTENSIONS = 3;
+const HELLO_POST_SPEECH_MS = 500;
+const HELLO_STREAM_FINAL_DELAY_MS = 200;
+const HELLO_FALLBACK_OPENER_MS = 1500;
+const HELLO_MAX_SPEECH_BURST_MS = 2500;
+const HELLO_ENERGY_MIN_FRAMES = 2;
+const EARLY_OPENER_ECHO_WINDOW_MS = 2000;
 
 function helloWaitMs(config: OutboundCampaignConfig): number {
   return Math.max(config.agent.helloTimeoutMs || 0, HELLO_MIN_WAIT_MS);
@@ -625,16 +632,67 @@ function helloWaitMs(config: OutboundCampaignConfig): number {
 function armHelloTimers(sessionId: string, state: LiveRuntime, config: OutboundCampaignConfig, delayMs = helloWaitMs(config)): void {
   if (state.helloTimer) clearTimeout(state.helloTimer);
   state.helloTimer = setTimeout(() => { void hangupWithoutGreeting(sessionId).catch(() => undefined); }, delayMs);
-  if (!state.helloPromptSpoken && !state.helloPromptTimer) {
-    state.helloPromptTimer = setTimeout(() => { void promptHelloIfSilent(sessionId).catch(() => undefined); }, Math.min(HELLO_PROMPT_AT_MS, Math.max(1000, delayMs - 1000)));
+  if (!state.helloFallbackTimer && !state.inboundVoiceAtMs) {
+    state.helloFallbackTimer = setTimeout(() => {
+      state.helloFallbackTimer = null;
+      void (async () => {
+        const live = runtime.get(sessionId);
+        if (!live || live !== state || !live.waitingForHello || live.openingStarted || live.amd.voicemailLeft) return;
+        if (live.inboundVoiceAtMs || (live.amd.machineReported && !live.amd.humanLocked)) return;
+        await beginConversation(sessionId, '(answered)', { earlySpeech: true });
+      })().catch((error) => console.error('[campaign] fallback opener failed:', error));
+    }, HELLO_FALLBACK_OPENER_MS);
   }
 }
 
 function clearHelloTimers(state: LiveRuntime | undefined): void {
   if (!state) return;
   if (state.helloTimer) clearTimeout(state.helloTimer);
+  state.helloTimer = null;
   if (state.helloPromptTimer) clearTimeout(state.helloPromptTimer);
   state.helloPromptTimer = null;
+  if (state.helloOpenerTimer) clearTimeout(state.helloOpenerTimer);
+  state.helloOpenerTimer = null;
+  if (state.helloFallbackTimer) clearTimeout(state.helloFallbackTimer);
+  state.helloFallbackTimer = null;
+}
+
+function noteHelloSpeechActivity(sessionId: string, state: LiveRuntime, delayMs = HELLO_POST_SPEECH_MS): void {
+  if (!state.waitingForHello || state.openingStarted || state.amd.voicemailLeft) return;
+  if (state.amd.machineReported && !state.amd.humanLocked) return;
+  if (state.helloFallbackTimer) {
+    clearTimeout(state.helloFallbackTimer);
+    state.helloFallbackTimer = null;
+  }
+  const now = Date.now();
+  state.inboundVoiceAtMs = now;
+  if (!state.helloFirstSpeechAtMs) state.helloFirstSpeechAtMs = now;
+  const maxRemaining = Math.max(0, HELLO_MAX_SPEECH_BURST_MS - (now - state.helloFirstSpeechAtMs));
+  const waitMs = Math.min(delayMs, maxRemaining);
+  if (state.helloOpenerTimer) clearTimeout(state.helloOpenerTimer);
+  state.helloOpenerTimer = setTimeout(() => {
+    state.helloOpenerTimer = null;
+    void (async () => {
+      const live = runtime.get(sessionId);
+      if (!live || live !== state || !live.waitingForHello || live.openingStarted || live.amd.voicemailLeft) return;
+      if (live.amd.machineReported && !live.amd.humanLocked) return;
+      const greeting = live.helloPartial?.trim() || '(speech)';
+      if (isMachineGreeting(greeting)) return;
+      await beginConversation(sessionId, greeting, { earlySpeech: true });
+    })().catch((error) => console.error('[campaign] fast opener failed:', error));
+  }, waitMs);
+}
+
+function isEarlyOpenerGreetingEcho(state: LiveRuntime, text: string): boolean {
+  if (!state.openerTriggeredByEarlySpeech || !state.openerStartedAtMs) return false;
+  if (Date.now() - state.openerStartedAtMs > EARLY_OPENER_ECHO_WINDOW_MS) return false;
+  if (detectDncPhrase(text) || isMachineGreeting(text)) return false;
+  const cleaned = text.trim().toLowerCase().replace(/[^a-z0-9\s]/g, '');
+  if (!cleaned) return true;
+  if (looksLikeHello(text) && cleaned.split(/\s+/).length <= 5) return true;
+  const prev = (state.helloPartial ?? '').trim().toLowerCase().replace(/[^a-z0-9\s]/g, '');
+  if (prev && (cleaned.startsWith(prev) || prev.startsWith(cleaned)) && cleaned.split(/\s+/).length <= 6) return true;
+  return false;
 }
 
 async function promptHelloIfSilent(sessionId: string): Promise<void> {
@@ -672,7 +730,7 @@ async function hangupWithoutGreeting(sessionId: string): Promise<void> {
   if (session.customerCallControlId) await telnyx('POST', `/calls/${encodeURIComponent(session.customerCallControlId)}/actions/hangup`, {});
 }
 
-async function beginConversation(sessionId: string, hello: string): Promise<void> {
+async function beginConversation(sessionId: string, hello: string, options?: { earlySpeech?: boolean }): Promise<void> {
   const session = await getSession(sessionId);
   if (!session || session.status === 'ended' || session.firstWordAt) return;
   const campaign = await getCampaign(session.campaignId);
@@ -682,24 +740,25 @@ async function beginConversation(sessionId: string, hello: string): Promise<void
   const state = runtime.get(sessionId);
   if (!state || state.openingStarted || state.amd.voicemailLeft || (state.amd.machineReported && !state.amd.humanLocked)) return;
   state.openingStarted = true;
+  state.openerTriggeredByEarlySpeech = Boolean(options?.earlySpeech);
+  state.openerStartedAtMs = Date.now();
   clearHelloTimers(state);
   state.waitingForHello = false;
   const helloAt = session.helloAt ?? new Date();
-  if (hello !== '(answered)') {
+  if (hello !== '(answered)' && hello !== '(speech)') {
     await updateSession(sessionId, { helloAt, transcript: `${session.transcript}\nThem: ${hello}`.trim() });
   } else {
     await updateSession(sessionId, { helloAt });
   }
-  if (hello !== '(answered)' && hello !== '(silence)') {
-    const stateNow = runtime.get(sessionId);
-    if (stateNow) stateNow.amd = lockHuman(stateNow.amd);
-    await updateSession(sessionId, { amdDecision: 'human' });
-  }
+  // Do not lock AMD as human on the initial greeting: a voicemail greeting also starts with speech.
+  // Human lock happens when Telnyx AMD reports human or when the caller replies after the opener.
   if (looksLikeIvrOrAi(hello)) {
     await endCallForLimit(sessionId, 'ivr', 'Sorry to bother you. I will try another time. Goodbye.');
     return;
   }
-  if (hello === '(answered)') await new Promise((resolve) => setTimeout(resolve, Math.max(config.agent.pauseMs, config.cadence.replyDelayMs || 400)));
+  if (hello === '(answered)' && !options?.earlySpeech) {
+    await new Promise((resolve) => setTimeout(resolve, Math.max(config.agent.pauseMs, config.cadence.replyDelayMs || 400)));
+  }
   const fresh = await getSession(sessionId);
   if (!fresh || fresh.status === 'ended' || fresh.voicemailLeft || runtime.get(sessionId) !== state) return;
   const parsed = leadAsParsed(lead);
@@ -732,9 +791,7 @@ async function handleVoicemail(sessionId: string): Promise<void> {
   if (!session || session.voicemailLeft) return;
   const state = runtime.get(sessionId);
   if (!state || state.amd.humanLocked || !shouldLeaveVoicemail(state.amd)) return;
-  if (session.customerCallControlId) {
-    await telnyx('POST', `/calls/${encodeURIComponent(session.customerCallControlId)}/actions/playback_stop`, {}).catch(() => undefined);
-  }
+  await stopSpeaking(session);
   const campaign = await getCampaign(session.campaignId);
   const lead = inboundLead(session, session.leadId ? await getLead(session.leadId) : null);
   if (!campaign) return;
@@ -747,7 +804,7 @@ async function handleVoicemail(sessionId: string): Promise<void> {
     state.amd = { ...state.amd, voicemailLeft: true };
     state.waitingForHello = false;
     state.turnVersion = (state.turnVersion ?? 0) + 1;
-    if (state.helloTimer) clearTimeout(state.helloTimer);
+    clearHelloTimers(state);
     if (state.turnTimer) clearTimeout(state.turnTimer);
   }
   await speakOnCall(session, message, config);
@@ -779,17 +836,34 @@ async function onTranscript(session: SessionRow, text: string, isFinal: boolean,
   if (!campaign || runtime.get(session.id) !== state) return;
   const config = campaignConfig(campaign);
   if (source === 'telnyx' && state.streamDriven && streamSttActive(session.customerCallControlId)) return;
+  // If the opener already fired on early speech/energy, ignore the trailing transcript echo
+  // of that same greeting (e.g. "Hello?") so it does not barge in or start a second turn.
+  if (!state.waitingForHello && state.openingStarted && state.openerTriggeredByEarlySpeech) {
+    if (!state.amd.humanLocked && isMachineGreeting(text)) {
+      if (state.speaking) await stopSpeaking(session);
+      return;
+    }
+    if (isEarlyOpenerGreetingEcho(state, text)) return;
+  }
   if (config.agent.interruptionHandling !== 'barge_in' && !detectDncPhrase(text)
     && (state.speaking || (state.playbackEndedAtMs !== undefined && speechAtMs <= state.playbackEndedAtMs))) return;
   if (state.turnTimer) clearTimeout(state.turnTimer);
   const version = (state.turnVersion ?? 0) + 1;
   state.turnVersion = version;
   if (isFinal) state.pendingFinal = [state.pendingFinal, text].filter(Boolean).join(' ');
-  if (state.waitingForHello) state.inboundVoiceAtMs = Date.now();
+  if (state.waitingForHello && !isFinal) {
+    if (isMachineGreeting(text)) {
+      clearHelloTimers(state);
+      return;
+    }
+    state.helloPartial = text;
+    noteHelloSpeechActivity(session.id, state, HELLO_POST_SPEECH_MS);
+    return;
+  }
   if (state.speaking && config.agent.interruptionHandling === 'barge_in') await stopSpeaking(session);
   if (state.turnVersion !== version) return;
   // Partial speech invalidates the earlier final's timer; never answer a stale fragment.
-  // Only a final transcript can initiate a new turn.
+  // Only a final transcript can initiate a new turn once the conversation has begun.
   if (!isFinal) {
     // Speculative start: if a streaming partial already reads as a complete sentence,
     // begin the LLM reply now so it is ready when end-of-speech is confirmed.
@@ -800,18 +874,24 @@ async function onTranscript(session: SessionRow, text: string, isFinal: boolean,
     }
     return;
   }
-  if (state.waitingForHello && (isMachineGreeting(text) || (state.amd.machineReported && !state.amd.humanLocked))) { state.pendingFinal = undefined; return; }
-  if (state.waitingForHello && state.helloTimer) {
-    clearTimeout(state.helloTimer);
-    armHelloTimers(session.id, state, config);
+  if (state.waitingForHello && (isMachineGreeting(text) || (state.amd.machineReported && !state.amd.humanLocked))) {
+    clearHelloTimers(state);
+    state.pendingFinal = undefined;
+    return;
+  }
+  if (state.waitingForHello) {
+    if (state.helloOpenerTimer) { clearTimeout(state.helloOpenerTimer); state.helloOpenerTimer = null; }
+    if (state.helloFallbackTimer) { clearTimeout(state.helloFallbackTimer); state.helloFallbackTimer = null; }
   }
   const endpointMs = Math.max(config.agent.silenceEndpointMs, config.cadence.endpointSilenceMs || 800, 700);
   // Daniel receives a final transcript. Use one settling window instead of stacking two waits.
   const daniel = config.agent.agentId === 'RT01' && config.agent.spokenName === 'Daniel';
   // Daniel: semantic end-of-turn. cadence.minSilenceMs, cadence.endpointSilenceMs and
   // cadence.replyDelayMs are deliberately not used here, so they cannot add seconds.
+  // For the initial greeting: Deepgram stream final already waited ~300 ms endpointing -> 200 ms (~500 ms total);
+  // Telnyx final is already late -> start immediately (0 ms).
   const delay = state.waitingForHello
-    ? Math.min(1000, Math.max(500, config.agent.pauseMs))
+    ? (source === 'stream' ? HELLO_STREAM_FINAL_DELAY_MS : 0)
     : daniel
       ? danielTurnDelayMs(state.pendingFinal || text, config.agent.silenceEndpointMs, source === 'stream')
       : endpointMs + (config.cadence.replyDelayMs || 400);
@@ -902,6 +982,10 @@ async function processTranscriptTurn(session: SessionRow, text: string, config: 
   const state = runtime.get(session.id);
   const lead = inboundLead(session, session.leadId ? await getLead(session.leadId) : null);
   if (!state || state.turnVersion !== version) return;
+  if (!state.amd.humanLocked && (state.amd.machineReported || isMachineGreeting(text))) {
+    if (state.speaking) await stopSpeaking(session);
+    return;
+  }
   state.amd = lockHuman(state.amd);
   await updateSession(session.id, { amdDecision: 'human' });
   await appendTranscript(session.id, 'Them', text);
@@ -1030,6 +1114,13 @@ export async function handleCampaignWebhook(body: Record<string, unknown>): Prom
       leadId: session.leadId,
       detail: { eventType, result: live.amd.lastResult, decision },
     });
+    if (live.amd.machineReported && !live.amd.humanLocked) {
+      clearHelloTimers(live);
+      if (live.turnTimer) clearTimeout(live.turnTimer);
+      live.waitingForHello = false;
+      live.turnVersion = (live.turnVersion ?? 0) + 1;
+      if (live.speaking) await stopSpeaking(session);
+    }
     if (shouldLeaveVoicemail(live.amd)) await handleVoicemail(session.id);
     return;
   }
@@ -1189,7 +1280,11 @@ export function noteInboundMediaEnergy(callControlId: string, payload: string): 
   if (Math.sqrt(sum / audio.length) < PCMU_ENERGY_THRESHOLD) return;
   void getSessionByControlId(callControlId).then((session) => {
     const state = session ? runtime.get(session.id) : undefined;
-    if (state?.waitingForHello) state.inboundVoiceAtMs = Date.now();
+    if (!session || !state?.waitingForHello) return;
+    state.energySpeechFrames = (state.energySpeechFrames ?? 0) + 1;
+    if (state.energySpeechFrames >= HELLO_ENERGY_MIN_FRAMES) {
+      noteHelloSpeechActivity(session.id, state, HELLO_POST_SPEECH_MS);
+    }
   }).catch(() => undefined);
 }
 
@@ -1218,7 +1313,10 @@ setStreamTranscriptHandlers({
       const session = await getSessionByControlId(callControlId);
       const state = session ? runtime.get(session.id) : undefined;
       if (!session || !state) return;
-      if (state.waitingForHello) state.inboundVoiceAtMs = Date.now();
+      if (state.waitingForHello) {
+        noteHelloSpeechActivity(session.id, state, HELLO_POST_SPEECH_MS);
+        return;
+      }
       // Caller started talking again: cancel a pending reply, same as a partial transcript.
       if (state.speaking || !state.turnTimer) return;
       clearTimeout(state.turnTimer);

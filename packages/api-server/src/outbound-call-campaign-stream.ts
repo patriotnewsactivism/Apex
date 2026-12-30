@@ -139,15 +139,15 @@ function connectDeepgram(s: StreamSession): void {
     try { msg = JSON.parse((typeof raw.data === 'string' ? raw.data : Buffer.from(raw.data as ArrayBuffer).toString())) as Record<string, unknown>; } catch { return; }
     handleDeepgramMessage(s, msg);
   });
-  const fail = () => {
+  const fail = (reason: string) => {
     if (s.deepgram !== ws) return;
     s.deepgramReady = false;
     s.deepgramFailed = true;
     if (s.keepAlive) clearInterval(s.keepAlive);
-    // Telnyx transcription takes over from here.
+    console.warn(`[campaign] Deepgram stream ${reason} for ${s.callControlId}; falling back to Telnyx transcription.`);
   };
-  ws.addEventListener('close', fail);
-  ws.addEventListener('error', fail);
+  ws.addEventListener('close', (ev) => fail(`closed (${ev.code}${ev.reason ? ': ' + ev.reason : ''})`));
+  ws.addEventListener('error', () => fail('error'));
 }
 
 function flushUtterance(s: StreamSession): void {
