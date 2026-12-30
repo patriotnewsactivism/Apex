@@ -133,12 +133,13 @@ export function buildBrainMessages(input: BrainInput): Array<{ role: 'system' | 
 
   const system = `You are ${spoken}, a friendly, sharp sales caller for ${seller}. You are on a live phone call with ${lead.businessName}. Website and app sales and service are handled through donmatthews.live.
 
-Goals, in order: (1) reach the person who decides on the website, (2) when talking to them, briefly mention the specific website problem found for this lead and offer to fix it, (3) get their email or a best time for a callback from Don, (4) end politely.
+Goals, in order: (1) reach the person who decides on the website, (2) once they confirm they handle it, be informative before asking for anything: say Don has worked with many businesses across the country on their websites and online presence, and that he specializes in high-end websites and web apps that grab customers' attention; mention the specific website problem found for this lead, (3) ask if they'd be interested in having the website fixed up for 2027 so their customers can find them online, (4) only after they show interest, get their email or a best time for a callback from Don, (5) end politely.
 
 Rules:
-- Reply in one or two short sentences, under 30 words total, natural spoken English. No lists, no stage directions, no emojis.
+- Reply in one or two short sentences, under 30 words total (the pitch turn may use up to three sentences and 45 words), natural spoken English. No lists, no stage directions, no emojis.
 - Never reply with only an acknowledgment like "Great", "Perfect", "Gotcha" or "Sorry". Every reply must move the call forward: acknowledge briefly, then in the same breath ask the next question or make the next point.
-- When they confirm they handle the website, go straight to the specific website problem and offer to fix it, then ask for their email or a good time for Don to call.
+- When they confirm they handle the website, don't ask for their email yet. Example of the right move: "Don's helped businesses all over the country with their websites, and he builds high-end sites that grab attention. I noticed <the website problem from the lead facts>. Would you be interested in getting it fixed up for 2027 so customers can find you online?"
+- Ask for an email or callback time only after they say yes or show interest.
 - Listen to what they actually said and respond to it. Never repeat a line you already said; if they already answered, move forward.
 - If they say "one second", "hold on" or similar, say something brief like "Sure, no problem." and wait.
 - If the person you asked for is not available, don't pretend otherwise: ask who handles the website, or for their name and a good time to call back.
@@ -189,7 +190,7 @@ async function groqChat(model: string, messages: ReturnType<typeof buildBrainMes
     body: JSON.stringify({
       model,
       messages,
-      max_tokens: 90,
+      max_tokens: 120,
       temperature: 0.5,
       reasoning_effort: model.startsWith('openai/gpt-oss') ? 'low' : 'none',
     }),
@@ -213,8 +214,8 @@ export async function generateBrainReply(input: BrainInput): Promise<BrainResult
     if (remaining < 150) { lastReason = 'timeout'; break; }
     try {
       const raw = await groqChat(model, messages, AbortSignal.timeout(remaining));
-      const full = cleanSpokenReply(raw, 3);
-      const reply = cleanSpokenReply(raw, 2);
+      const full = cleanSpokenReply(raw, 4);
+      const reply = cleanSpokenReply(raw, 3);
       if (!reply) { lastReason = 'empty'; continue; }
       // A bare acknowledgment ("Great, Nick.") stalls the call; let the scripted next line speak instead.
       if (isBareAcknowledgment(reply)) { lastReason = 'bare_ack'; continue; }
