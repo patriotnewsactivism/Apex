@@ -22,7 +22,7 @@ The default offer is a campaign field with an expiry. Until midnight America/Chi
 
 ## Pickup and timing
 
-After answer the agent waits for the other party to speak (`Hello?`) before talking. Telnyx answering-machine detection separates voicemail from a person. The agent pauses briefly, then speaks. If the person talks over it, playback stops (barge-in). Tunable settings: wait-for-hello, hello timeout, pause, silence endpointing, barge-in. Test calls log milliseconds from hello to the agent's first word.
+After answer the agent waits for the other party to speak (`Hello?`) before talking. Telnyx answering-machine detection separates voicemail from a person. The agent pauses briefly, then identifies the business and asks for the owner by name. It does not assume the person who answered is the decision maker, and it does not pitch until that person confirms. If the answerer is not the right contact, the agent asks once for the best person, a time, and a callback number or email, then wraps up without repeating the pitch. An IVR or another AI gets a short goodbye. Ring timeout defaults to 40 seconds and is a cadence setting. A call ends after 4 minutes, or sooner if the conversation loops. Tunable settings: wait-for-hello, hello timeout, pause, silence endpointing, barge-in, ring timeout, max call length. Test calls log milliseconds from hello to the agent's first word.
 
 ## Compliance defaults
 

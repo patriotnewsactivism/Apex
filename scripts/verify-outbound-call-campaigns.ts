@@ -49,6 +49,8 @@ assert.equal(config.agent.spokenName, 'Daniel');
 assert.equal(config.agent.callerName, 'Daniel');
 assert.match(callerOpening(config.agent, false), /this is Daniel with/);
 assert.equal(config.agent.waitForHello, true);
+assert.equal(config.cadence.ringTimeoutSecs, 40);
+assert.equal(config.cadence.maxCallSeconds, 240);
 assert.equal(config.compliance.recordingDisclosure, false);
 assert.equal(config.status, undefined);
 for (const state of ALL_PARTY_CONSENT_STATES) {
@@ -137,5 +139,88 @@ const deposit = nextConversationTurn({
 });
 assert.equal(deposit.outcome, 'deposit_intent');
 assert.match(deposit.reply, /Don/);
+
+const opening = callerOpening(config.agent, false);
+const helloTurn = nextConversationTurn({
+  transcript: 'Them: Hello?',
+  lastUtterance: 'Hello?',
+  stage: 'opening',
+  lead: txLead,
+  config,
+  opening,
+});
+assert.match(helloTurn.reply, /calling for Maria Chen/);
+assert.doesNotMatch(helloTurn.reply, /I noticed|Year-end|Thanks Maria/);
+assert.equal(helloTurn.hangup, false);
+
+const wrongOnce = nextConversationTurn({
+  transcript: 'Them: Hello?\nAgent: Hi, is Maria Chen available?\nThem: I am not Maria Chen, you have the wrong person.',
+  lastUtterance: 'I am not Maria Chen, you have the wrong person.',
+  stage: 'gatekeeper',
+  lead: txLead,
+  config,
+  opening,
+});
+assert.match(wrongOnce.reply, /best person/);
+assert.doesNotMatch(wrongOnce.reply, /I noticed|Year-end|Thanks Maria/);
+assert.equal(wrongOnce.hangup, false);
+
+const wrongTwice = nextConversationTurn({
+  transcript: `${wrongOnce.reply}\nAgent: Thanks. Who is the best person to speak with, what time works, and is there a callback number or email I should use?\nThem: I already said I am not the right contact.`,
+  lastUtterance: 'I already said I am not the right contact.',
+  stage: 'gatekeeper',
+  lead: txLead,
+  config,
+  opening,
+});
+assert.equal(wrongTwice.hangup, true);
+assert.equal(wrongTwice.outcome, 'wrong_contact');
+assert.doesNotMatch(wrongTwice.reply, /I noticed|Year-end|Thanks Maria/);
+
+const confirmed = nextConversationTurn({
+  transcript: 'Them: This is Maria Chen.',
+  lastUtterance: 'This is Maria Chen.',
+  stage: 'opening',
+  lead: txLead,
+  config,
+  opening,
+  at: duringOffer,
+});
+assert.match(confirmed.reply, /I noticed/);
+assert.doesNotMatch(confirmed.reply, /Thanks Maria/);
+
+const noRepeat = nextConversationTurn({
+  transcript: `Agent: ${confirmed.reply}\nThem: Okay.`,
+  lastUtterance: 'Okay.',
+  stage: 'decision_maker',
+  lead: txLead,
+  config,
+  opening,
+  at: duringOffer,
+});
+assert.doesNotMatch(noRepeat.reply, /I noticed|Year-end 2026 special/);
+
+const ivr = nextConversationTurn({
+  transcript: 'Them: Thank you for calling. Please press 1 for sales.',
+  lastUtterance: 'Thank you for calling. Please press 1 for sales.',
+  stage: 'opening',
+  lead: txLead,
+  config,
+  opening,
+});
+assert.equal(ivr.hangup, true);
+assert.equal(ivr.outcome, 'ivr');
+
+const capped = nextConversationTurn({
+  transcript: 'Them: Hello?',
+  lastUtterance: 'Hello?',
+  stage: 'opening',
+  lead: txLead,
+  config,
+  opening,
+  elapsedMs: 240_000,
+});
+assert.equal(capped.hangup, true);
+assert.equal(capped.outcome, 'max_duration');
 
 console.log('verify-outbound-call-campaigns: ok');
