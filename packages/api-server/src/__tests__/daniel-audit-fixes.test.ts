@@ -14,6 +14,8 @@ import {
   extractAppointmentConfirmation,
   extractWebsiteContact,
   hasRepeatedAgentQuestion,
+  inboundGreeting,
+  isRingbackOrToneJunk,
   isHoldRequest,
   isMachineGreeting,
   isUnintelligibleTranscript,
@@ -30,7 +32,14 @@ import {
   spokenEmailAddress,
   type ParsedLeadRow,
 } from '@workspace/core';
-import { buildBrainMessages } from '../outbound-call-campaign-brain.js';
+import { buildBrainMessages, danielTurnDelayMs } from '../outbound-call-campaign-brain.js';
+import {
+  applyMulawFadeIn,
+  applyMulawFadeOut,
+  linearToMulaw,
+  mulawToLinear,
+  smoothMulawChunkJoin,
+} from '../outbound-call-campaign-stream.js';
 import {
   formatAppointmentOwnerSms,
   holdTimeoutMs,
@@ -344,5 +353,105 @@ describe('Daniel audit fixes: campaign stats (voicemail split & minutes today)',
       now,
     );
     expect(mins).toBe(4.0);
+  });
+});
+
+describe('Daniel audit fixes: inbound greeting, sub-1s latency, callback loop, ringback junk & voicemail beep', () => {
+  it('greets inbound callers immediately with exact wording (matched & unmatched)', () => {
+    expect(inboundGreeting({ matched: false })).toBe(
+      'Hey, this is Daniel with Don Matthews Design, thanks for calling back.',
+    );
+    expect(inboundGreeting({ matched: true, businessName: 'Oakland Auto Repair' })).toBe(
+      'Hey, this is Daniel with Don Matthews Design, thanks for calling back about Oakland Auto Repair.',
+    );
+  });
+
+  it('keeps Deepgram stream end-of-turn delay well under 1 s', () => {
+    expect(danielTurnDelayMs('Yeah that sounds good.', 500, true)).toBeLessThanOrEqual(150);
+    expect(danielTurnDelayMs('I believe maybe Monday...', 500, true)).toBeLessThanOrEqual(500);
+  });
+
+  it('confirms callback day at most once more, saves callbackAt, and closes politely (Oakland Auto Repair)', () => {
+    const cfg = defaultCampaignConfig({});
+    const transcript = [
+      "Agent: Hey, this is Daniel with Don Matthews Design, I'm looking for Allaeldin.",
+      "Them: He's not in today. I believe maybe Monday.",
+      'Agent: Monday works. What time suits him best?',
+    ].join('\n');
+    const turn = nextConversationTurn({
+      transcript,
+      lastUtterance: "I don't know his email, but call him back Monday. Okay?",
+      stage: 'gatekeeper',
+      lead: sampleLead({ businessName: 'Oakland Auto Repair', decisionMakerName: 'Allaeldin' }),
+      config: cfg,
+      opening: '',
+    });
+    expect(turn.hangup).toBe(true);
+    expect(turn.outcome).toBe('callback_requested');
+    expect(turn.callbackAt).toBe('Monday');
+    expect(turn.reply).toMatch(/Monday/i);
+  });
+
+  it('ignores Diablos Tacos ringback junk transcripts ("0", "cé03", "towers", ".", "BLEEEEE...") while allowing real speech', () => {
+    expect(isRingbackOrToneJunk('0')).toBe(true);
+    expect(isRingbackOrToneJunk('cé03')).toBe(true);
+    expect(isRingbackOrToneJunk('towers')).toBe(true);
+    expect(isRingbackOrToneJunk('.')).toBe(true);
+    expect(isRingbackOrToneJunk('BLEEEEEEEEEEEEEEEEEEEE')).toBe(true);
+    expect(isRingbackOrToneJunk('Hello?')).toBe(false);
+    expect(isRingbackOrToneJunk('Hello, Diablos Tacos, how can I help you?')).toBe(false);
+  });
+
+  it('detects "has been forwarded to", "forwarded to voicemail", and bare "Beep" as voicemail (Fast Restoration & Jerry Morales)', () => {
+    expect(classifyMachineTranscript('Your call has been forwarded to an automated voice messaging system')).toBe('voicemail');
+    expect(classifyMachineTranscript('You have been forwarded to voicemail')).toBe('voicemail');
+    expect(classifyMachineTranscript('Beep')).toBe('voicemail');
+    expect(classifyMachineTranscript('Beep.')).toBe('voicemail');
+    expect(isRingbackOrToneJunk('Beep')).toBe(false);
+  });
+});
+
+describe('Daniel audio crackle fix: fade-in, fade-out & chunk-join continuity', () => {
+  it('eliminates hard sample discontinuities (> 2500) at utterance start, end, and chunk joins', () => {
+    // High-amplitude +15000 chunk followed by -15000 chunk (30k raw discontinuity)
+    const highPos = Buffer.alloc(160, linearToMulaw(15000));
+    const highNeg = Buffer.alloc(160, linearToMulaw(-15000));
+
+    const chunk1 = applyMulawFadeIn(highPos, 64);
+    expect(Math.abs(mulawToLinear(chunk1[0]!))).toBeLessThan(200);
+
+    const prevLast = mulawToLinear(chunk1[chunk1.length - 1]!);
+    const chunk2 = applyMulawFadeOut(smoothMulawChunkJoin(prevLast, highNeg, 16), 64);
+    expect(Math.abs(mulawToLinear(chunk2[chunk2.length - 1]!))).toBeLessThan(200);
+
+    const joined = Buffer.concat([chunk1, chunk2]);
+    let maxStep = 0;
+    for (let i = 1; i < joined.length; i++) {
+      const step = Math.abs(mulawToLinear(joined[i]!) - mulawToLinear(joined[i - 1]!));
+      if (step > maxStep) maxStep = step;
+    }
+    expect(maxStep).toBeLessThan(2500);
+  });
+});
+
+describe('Daniel audit fixes: title-only names & hold queue vs voicemail', () => {
+  it('drops "looking for" when contact name is only a title ("Dr.", "Mr.") or under 2 letters (Rodriguez Dental)', () => {
+    expect(decisionMakerFirstName('Dr.')).toBe('');
+    expect(decisionMakerFirstName('Dr')).toBe('');
+    expect(decisionMakerFirstName('Mr.')).toBe('');
+    expect(decisionMakerFirstName('A')).toBe('');
+    expect(decisionMakerFirstName('Dr. Rodriguez')).toBe('Dr. Rodriguez');
+
+    const cfg = defaultCampaignConfig({});
+    const greeting = callGreeting(cfg.agent, false, 'Dr.', 'your website is slow on mobile');
+    expect(greeting).not.toContain('looking for Dr');
+    expect(greeting).toContain("Who up there handles everything in regards to y'all's website?");
+  });
+
+  it('classifies "Please hold for the next available representative" as human hold, NOT voicemail or IVR', () => {
+    const line = 'Please hold for the next available representative.';
+    expect(isHoldRequest(line)).toBe(true);
+    expect(classifyMachineTranscript(line)).toBe('human');
+    expect(isMachineGreeting(line)).toBe(false);
   });
 });

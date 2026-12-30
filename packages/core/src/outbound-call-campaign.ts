@@ -16,6 +16,7 @@ import {
   DEFAULT_VOICEMAIL_EMAIL,
   cleanContactName,
   classifyMachineTranscript,
+  extractCallbackDay,
   isHoldRequest,
   plainEnglishWebsiteProblem,
   possessiveName,
@@ -529,10 +530,21 @@ export function callerOpening(config: CampaignAgentConfig, _discloseAi = false):
   return `Hey, this is ${who} with ${seller}.`;
 }
 
+const HONORIFIC_RE = /^(?:dr|mr|mrs|ms|miss|prof|rev|sir|madam)$/i;
+
 export function decisionMakerFirstName(decisionMakerName: string | null | undefined): string {
   const name = cleanContactName(decisionMakerName);
   if (!name || /^(?:not\b|unknown\b|none\b|n\/?a$|the owner$)/i.test(name)) return '';
-  return cleanContactName(name.split(/\s+/)[0] ?? '');
+  const parts = name.split(/\s+/).map((p) => cleanContactName(p)).filter(Boolean);
+  if (!parts.length) return '';
+  const first = parts[0]!;
+  if (HONORIFIC_RE.test(first)) {
+    const second = parts[1] ?? '';
+    if (second.length < 2 || HONORIFIC_RE.test(second)) return '';
+    return `${first}. ${second}`;
+  }
+  if (first.length < 2) return '';
+  return first;
 }
 
 export const WEBSITE_HANDLER_ASK = "Who up there handles everything in regards to y'all's website?";
@@ -1048,6 +1060,7 @@ export interface ConversationTurn {
   websiteContact?: { name: string; role: string | null; bestTime: string | null } | null;
   capturedEmail?: string | null;
   emailDeclined?: boolean;
+  callbackAt?: string | null;
 }
 
 export function nextConversationTurn(input: {
@@ -1130,6 +1143,25 @@ export function nextConversationTurn(input: {
     ? extractWebsiteContact(utterance)
     : null;
   const onlineHandler = websiteHandlerAsked(input.transcript) && (handlesOnlinePresence(utterance) || Boolean(captured?.name));
+  const mentionedDay = extractCallbackDay(utterance);
+  const alreadyAskedCallbackTime = callbackAlreadyAsked(input.transcript)
+    || /what time (?:on |suits |would be best)|convenient time to call|good time to (?:reach|call)/i.test(input.transcript);
+  if (stage === 'callback' || (mentionedDay && alreadyAskedCallbackTime)) {
+    const savedDay = mentionedDay || extractCallbackDay(input.transcript);
+    if (alreadyAskedCallbackTime) {
+      const closing = savedDay
+        ? `Got it, I'll give them a call back ${savedDay}. Thanks for your time, have a great day!`
+        : 'Thanks. I’ll pass that along. Have a good day.';
+      return { ...wrap('callback_requested', closing), ...(savedDay ? { callbackAt: savedDay } : {}) };
+    }
+    return {
+      reply: savedDay ? `${savedDay} works. What time on ${savedDay} is usually best?` : CALLBACK_DETAILS_ASK,
+      stage: 'callback',
+      hangup: false,
+      outcome: 'callback_requested',
+      ...(savedDay ? { callbackAt: savedDay } : {}),
+    };
+  }
   const wrongContact = !confirmedOwner && !onlineHandler && (looksLikeWrongContact(utterance) || input.stage === 'gatekeeper' || stage === 'gatekeeper');
   if (wrongContact || (websiteHandlerAsked(input.transcript) && !confirmedOwner && input.stage !== 'decision_maker' && !rapportAsked(input.transcript) && !onlineHandler && !websiteNameAsked(input.transcript))) {
     if (callbackAlreadyAsked(input.transcript) || (websiteRoleAsked(input.transcript) && captured?.name)) {
@@ -1184,12 +1216,7 @@ export function nextConversationTurn(input: {
   if (stage === 'not_interested') {
     return { reply: 'Thanks for your time. Have a good day.', stage, hangup: true, outcome: 'not_interested' };
   }
-  if (stage === 'callback') {
-    if (callbackAlreadyAsked(input.transcript)) {
-      return wrap('callback_requested', 'Thanks. I’ll pass that along. Have a good day.');
-    }
-    return { reply: CALLBACK_DETAILS_ASK, stage: 'callback', hangup: false, outcome: 'callback_requested' };
-  }
+
 
   const confirmed = confirmedOwner || onlineHandler || input.stage === 'decision_maker' || input.stage === 'interested' || input.stage === 'booking';
   if (!confirmed) {
@@ -1544,12 +1571,10 @@ export function inboundGreeting(input: {
   businessName?: string | null;
   websiteProblem?: string | null;
 }): string {
-  if (input.matched) {
-    const problem = input.websiteProblem?.trim() ? plainEnglishWebsiteProblem(input.websiteProblem) : '';
-    const about = problem ? ` I was calling about ${input.businessName || 'your business'} because ${problem}.` : '';
-    return `Hey, thanks for calling back, this is Daniel with Don Matthews Design.${about} How's your day going?`;
+  if (input.matched && input.businessName?.trim()) {
+    return `Hey, this is Daniel with Don Matthews Design, thanks for calling back about ${input.businessName.trim()}.`;
   }
-  return "Hey, thanks for calling Don Matthews Design, this is Daniel. How can I help you?";
+  return 'Hey, this is Daniel with Don Matthews Design, thanks for calling back.';
 }
 
 export function flagLeadForState(state: string | null | undefined, allowedStates: string[]): string | null {

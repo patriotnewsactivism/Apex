@@ -27,7 +27,7 @@ export function silenceHangupMs(env: NodeJS.ProcessEnv = process.env): number {
 }
 
 export function ringbackTimeoutMs(env: NodeJS.ProcessEnv = process.env): number {
-  return envMs('OUTBOUND_RINGBACK_TIMEOUT_MS', 45_000, 15_000, 120_000, env);
+  return envMs('OUTBOUND_RINGBACK_TIMEOUT_MS', 40_000, 15_000, 120_000, env);
 }
 
 export function holdTimeoutMs(env: NodeJS.ProcessEnv = process.env): number {

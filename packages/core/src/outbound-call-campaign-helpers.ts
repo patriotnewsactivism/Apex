@@ -97,7 +97,7 @@ export function plainEnglishWebsiteProblem(problem: string | null | undefined): 
 }
 
 /** Human hold requests (e.g. "Thank you for calling Tuberville. Can you please hold?"). */
-const HUMAN_HOLD_RE = /\b(can you (?:please )?hold|could you (?:please )?hold|please hold|hold on|hang on|one second|one sec|a second|just a sec|give me a (?:second|sec|minute|moment)|one moment|a moment|put you on (?:a )?(?:brief )?hold|let me (?:grab|get|check|see|transfer|put you through)|bear with me|wait a (?:second|minute|moment))\b/i;
+const HUMAN_HOLD_RE = /\b(please hold for (?:the )?next available|can you (?:please )?hold|could you (?:please )?hold|please hold|hold on|hang on|one second|one sec|a second|just a sec|give me a (?:second|sec|minute|moment)|one moment|a moment|put you on (?:a )?(?:brief )?hold|let me (?:grab|get|check|see|transfer|put you through)|bear with me|wait a (?:second|minute|moment))\b/i;
 
 export function isHoldRequest(text: string): boolean {
   const t = text.trim();
@@ -111,7 +111,7 @@ export function isHoldRequest(text: string): boolean {
 
 export type MachineTranscriptKind = 'ivr_dtmf' | 'ivr_no_dtmf' | 'voicemail' | 'human';
 
-const VOICEMAIL_TRANSCRIPT_RE = /\b(leave (?:a |your )?message|after the (?:tone|beep)|at the (?:tone|beep)|voicemail|voice mail|mailbox|please record|record your (?:message|name)|not available|unavailable|cannot take your call|can't take your call|can't come to the phone|cannot come to the phone|unable to answer|reached the voicemail|no one is available|hang up or press|when you have finished recording|your call has been forwarded)\b/i;
+const VOICEMAIL_TRANSCRIPT_RE = /\b(leave (?:a |your )?message|after the (?:tone|beep)|at the (?:tone|beep)|voicemail|voice mail|mailbox|please record|record your (?:message|name)|not available|unavailable|cannot take your call|can't take your call|can't come to the phone|cannot come to the phone|unable to answer|reached the voicemail|no one is available|hang up or press|when you have finished recording|has been forwarded to|forwarded to voicemail|your call has been forwarded)\b|^\s*beep[.!\s]*$/i;
 
 const IVR_DTMF_RE = /\b(press\s+(?:one|two|three|four|five|six|seven|eight|nine|zero|1|2|3|4|5|6|7|8|9|0|star|pound)|for\s+(?:sales|english|spanish|billing|support|service|appointments?|the\s+operator|more\s+options)|para\s+espa[nñ]ol|main\s+menu|dial\s+by\s+name|if\s+you\s+know\s+your\s+party|enter\s+(?:your\s+|the\s+)?(?:area\s+code|extension|phone\s+number|party)|dial\s+(?:zero|0|the\s+extension)|stay\s+on\s+the\s+line\s+for\s+(?:the\s+)?operator)\b/i;
 
@@ -392,4 +392,40 @@ export function extractAppointmentConfirmation(input: {
   }
 
   return { confirmed: false, callbackAt: null, phone, email };
+}
+
+const REAL_SINGLE_WORD_GREETING_RE = /^(hello|hi|hey|yes|yeah|yep|yup|no|nope|speaking|yo|hola|good|morning|afternoon|thanks|thank|sure|okay|ok|alright|what|who|hold|wait|monday|tuesday|wednesday|thursday|friday|tomorrow|today)$/i;
+
+/**
+ * True when a transcript looks like ringback tone noise, single stray tokens,
+ * numbers, or repeated-character tone artifacts (e.g. "0", "cé03", "towers",
+ * ".", "BLEEEEEEEEEEEEEEEEEEEE") rather than real human speech.
+ */
+export function isRingbackOrToneJunk(text: string): boolean {
+  const raw = text.trim();
+  if (!raw) return true;
+  if (/^beep[.!\s]*$/i.test(raw)) return false;
+  // Pure punctuation or digits
+  if (/^[^A-Za-z]+$/.test(raw)) return true;
+  // Repeated-character tone noise (e.g. "BLEEEEEEEEEEEEEEEEEEEE")
+  if (/([A-Za-z])\1{3,}/i.test(raw)) return true;
+  const tokens = raw.split(/\s+/).filter(Boolean);
+  if (tokens.length === 1) {
+    const tok = tokens[0]!.replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, '');
+    if (!tok) return true;
+    // Alphanumeric code / non-ASCII garble like "cé03" or "0"
+    if (/\d/.test(tok) || /[^A-Za-z'’-]/.test(tok)) return true;
+    if (REAL_SINGLE_WORD_GREETING_RE.test(tok)) return false;
+    // Any other isolated single token (e.g. "towers") is treated as tone noise
+    return true;
+  }
+  return false;
+}
+
+/** Extract a callback day mentioned by the caller (e.g. "Monday", "tomorrow"). */
+export function extractCallbackDay(text: string): string | null {
+  const m = text.match(/\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|next\s+week)\b/i);
+  if (!m) return null;
+  const val = m[1]!.trim();
+  return val.charAt(0).toUpperCase() + val.slice(1).toLowerCase();
 }

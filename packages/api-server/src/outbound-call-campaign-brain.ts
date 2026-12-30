@@ -70,9 +70,9 @@ export function danielTurnDelayMs(text: string, configuredSilenceMs?: number, st
   const configured = typeof configuredSilenceMs === 'number' && Number.isFinite(configuredSilenceMs) && configuredSilenceMs > 0 ? configuredSilenceMs : 500;
   // Deepgram live already waits ~300 ms of silence plus delivery (about 0.6 s after the
   // caller stops), so on that path only a short settle is added; total stays ~0.6-0.75 s.
-  const complete = streamEndpointed ? 150 : Math.max(500, Math.min(750, configured));
+  const complete = streamEndpointed ? 80 : Math.max(250, Math.min(500, configured));
   if (kind === 'hold') return complete + (streamEndpointed ? 2000 : 2500);
-  if (kind === 'incomplete') return complete + 900;
+  if (kind === 'incomplete') return complete + 350;
   return complete;
 }
 
@@ -153,6 +153,7 @@ Rules:
 - Listen to what they actually said and respond to it. Never repeat a line you already said; if they already answered, move forward.
 - If they ask you to hold ("Can you please hold?", "one second", "hold on"), say "Sure, no problem." and wait.
 - If a gatekeeper says the owner or manager is elsewhere (e.g. another location or not in), ask for their name and the best number or time to reach them, OR ask if you can give the person answering a quick 20-second rundown, then go into the pitch.
+- If they give a callback day (like "Monday"), ask for a specific time at most once. If they repeat the day without giving a time, confirm the day, thank them, and wrap up politely — never ask a third time.
 - Never speak raw technical terms like NXDOMAIN, HTTP 500, SSL, or vendor names; always describe the website issue in plain English.
 - If they give a name, remember it and use it.
 - Handle objections calmly and briefly; don't argue. If they are not interested, thank them and say goodbye.
@@ -186,7 +187,7 @@ export function setBrainFetchForTests(replacement: FetchLike | null): void {
 
 export function brainTimeoutMs(): number {
   const n = Number(process.env.OUTBOUND_BRAIN_TIMEOUT_MS);
-  return Number.isFinite(n) && n >= 300 ? n : 600;
+  return Number.isFinite(n) && n >= 300 ? n : 500;
 }
 
 export function brainEnabled(): boolean {
