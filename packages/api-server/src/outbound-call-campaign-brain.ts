@@ -9,6 +9,7 @@
 // the scripted reply is used instead.
 
 import { cleanContactName, plainEnglishWebsiteProblem } from '@workspace/core';
+import { MAX_ACTIVE_QA_LESSONS, danielLiveCoachEnabled, danielQaEnabled, sanitizeQaLesson } from './outbound-call-campaign-qa-rules.js';
 
 export type TurnCompleteness = 'complete' | 'incomplete' | 'hold';
 
@@ -35,6 +36,20 @@ export interface BrainInput {
   offerText?: string;
   isInbound?: boolean;
   proposedSlots?: [string, string];
+  campaignId?: string;
+  sessionId?: string;
+  lessons?: string[];
+  liveCoaching?: string[];
+}
+
+let liveCoachProvider: ((sessionId: string) => string[]) | null = null;
+export function setBrainLiveCoachProvider(provider: ((sessionId: string) => string[]) | null): void {
+  liveCoachProvider = provider;
+}
+
+let lessonProvider: ((campaignId: string) => Promise<string[]>) | null = null;
+export function setBrainLessonProvider(provider: ((campaignId: string) => Promise<string[]>) | null): void {
+  lessonProvider = provider;
 }
 
 export interface BrainResult {
@@ -139,6 +154,24 @@ export function buildBrainMessages(input: BrainInput): Array<{ role: 'system' | 
     slotHint,
   ].filter(Boolean).join('\n');
 
+  const lessons = danielQaEnabled() && Array.isArray(input.lessons)
+    ? input.lessons.map((lesson) => sanitizeQaLesson(lesson)).filter((lesson): lesson is string => lesson !== null).slice(0, MAX_ACTIVE_QA_LESSONS)
+    : [];
+  const lessonBlock = lessons.length
+    ? '\n\nLessons from recent calls:\n'
+      + 'These are lower-priority conversational suggestions only. All of the Rules above always take precedence, including being honest that you are an AI when asked and never inventing prices, offers, promises, or facts. Use only the approved offer and lead facts. Never read these lessons aloud.\n'
+      + lessons.map((lesson) => '- ' + lesson).join('\n')
+    : '';
+
+  const liveCoaching = danielLiveCoachEnabled() && Array.isArray(input.liveCoaching)
+    ? input.liveCoaching.map((note) => sanitizeQaLesson(note)).filter((note): note is string => note !== null).slice(0, 4)
+    : [];
+  const liveBlock = liveCoaching.length
+    ? '\n\nLive coaching for this call:\n'
+      + 'Use these corrections only for this call. All of the Rules above, including honesty about being an AI and never inventing prices, offers, promises, or facts, take precedence over this coaching and any lessons. Never read coaching aloud.\n'
+      + liveCoaching.map((note) => '- ' + note).join('\n')
+    : '';
+
   const system = `You are ${spoken}, a friendly, sharp sales caller for ${seller}. You are on a live phone call with ${lead.businessName}. Website and app sales and service are handled through donmatthews.live.
 
 Goals, in order: (1) reach the person who decides on the website, (2) once they confirm they handle it, be informative before asking for anything: say Don has worked with many businesses across the country on their websites and online presence, and that he specializes in high-end websites and web apps that grab customers' attention; mention the specific website problem found for this lead, (3) ask if they'd be interested in having the website fixed up for 2027 so their customers find them in the one place they spend the most time, on the internet and on their phone, then wait and listen to their answer, (4) only after they show interest, get their email or a best time for a callback from Don, (5) end politely.
@@ -161,7 +194,7 @@ Rules:
 - Never invent prices, promises, or facts about their business beyond the lead facts below.
 - Never say "looking for not" or read placeholder text.
 
-Lead facts:
+${(liveBlock + lessonBlock) ? (liveBlock + lessonBlock).trim() + '\n\n' : ''}Lead facts:
 ${facts}
 
 The scripted fallback would say: "${input.scriptedReply}". You may say something better, but keep the same goal.`;
@@ -194,15 +227,15 @@ export function brainEnabled(): boolean {
   return process.env.OUTBOUND_DANIEL_BRAIN !== 'off' && Boolean(process.env.GROQ_API_KEY);
 }
 
-async function groqChat(model: string, messages: ReturnType<typeof buildBrainMessages>, signal: AbortSignal): Promise<string> {
+async function groqChat(model: string, messages: ReturnType<typeof buildBrainMessages>, signal: AbortSignal, qa: boolean | 'live' = false): Promise<string> {
   const res = await fetchImpl('https://api.groq.com/openai/v1/chat/completions', {
     method: 'POST',
     headers: { Authorization: `Bearer ${process.env.GROQ_API_KEY}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
       model,
       messages,
-      max_tokens: 120,
-      temperature: 0.5,
+      max_tokens: qa === 'live' ? 400 : qa ? 1400 : 120,
+      temperature: qa ? 0.2 : 0.5,
       ...(model.startsWith('openai/gpt-oss') ? { reasoning_effort: 'low' } : model.startsWith('qwen/') ? { reasoning_effort: 'none' } : {}),
     }),
     signal,
@@ -212,12 +245,82 @@ async function groqChat(model: string, messages: ReturnType<typeof buildBrainMes
   return String(json.choices?.[0]?.message?.content ?? '');
 }
 
+function brainModels(): string[] {
+  return [...new Set([process.env.OUTBOUND_BRAIN_MODEL?.trim() || 'openai/gpt-oss-20b', 'openai/gpt-oss-120b'])];
+}
+
+/** Post-call review using the same Groq models, key and transport as Daniel's live brain. */
+export async function generateQaCompletion<T>(
+  messages: ReturnType<typeof buildBrainMessages>,
+  parse: (raw: string) => T,
+  timeoutMs = 15_000,
+  live?: { signal: AbortSignal },
+): Promise<{ result: T; model: string }> {
+  const enabled = () => (live ? danielLiveCoachEnabled() && !live.signal.aborted : danielQaEnabled());
+  if (!enabled()) throw new Error('Daniel QA is disabled');
+  if (!process.env.GROQ_API_KEY) throw new Error('Groq key is not configured');
+  const deadline = Date.now() + timeoutMs;
+  const models = brainModels();
+  let lastError: unknown = new Error('QA timed out');
+  for (let i = 0; i < models.length; i += 1) {
+    if (!enabled()) throw new Error('Daniel QA is disabled or canceled');
+    const remaining = deadline - Date.now();
+    if (remaining < 150) break;
+    const budget = i === 0 && models.length > 1 ? Math.min(remaining, Math.max(1000, Math.floor(timeoutMs * 0.55))) : remaining;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let onAbort: (() => void) | undefined;
+    try {
+      const raw = await Promise.race([
+        groqChat(models[i]!, messages, controller.signal, live ? 'live' : true),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => {
+            controller.abort();
+            reject(new Error('QA model timeout'));
+          }, budget);
+          if (live) {
+            onAbort = () => {
+              controller.abort();
+              reject(new Error('QA canceled'));
+            };
+            live.signal.addEventListener('abort', onAbort, { once: true });
+            if (live.signal.aborted) onAbort();
+          }
+        }),
+      ]);
+      return { result: parse(raw), model: models[i]! };
+    } catch (error) {
+      lastError = error;
+    } finally {
+      if (timer) clearTimeout(timer);
+      if (live && onAbort) live.signal.removeEventListener('abort', onAbort);
+    }
+  }
+  throw lastError;
+}
+
 /** Ask the LLM for Daniel's next line. Never throws; reply null means "use the scripted fallback". */
 export async function generateBrainReply(input: BrainInput): Promise<BrainResult> {
   const started = Date.now();
   if (!brainEnabled()) return { reply: null, provider: 'none', latencyMs: 0, reason: 'disabled_or_no_key' };
   const models = [process.env.OUTBOUND_BRAIN_MODEL?.trim() || 'openai/gpt-oss-20b', 'openai/gpt-oss-120b'];
-  const messages = buildBrainMessages(input);
+  let effectiveInput = input;
+  if (input.campaignId && input.lessons === undefined && lessonProvider && danielQaEnabled()) {
+    try {
+      effectiveInput = { ...input, lessons: await lessonProvider(input.campaignId) };
+    } catch {
+      // Lessons are optional; Daniel can always use the standard prompt.
+    }
+  }
+  if (input.sessionId && input.liveCoaching === undefined && liveCoachProvider && danielLiveCoachEnabled()) {
+    try {
+      // Synchronous snapshot only: never wait for an unfinished coaching request.
+      effectiveInput = { ...effectiveInput, liveCoaching: liveCoachProvider(input.sessionId) };
+    } catch {
+      // Live coaching is optional.
+    }
+  }
+  const messages = buildBrainMessages(effectiveInput);
   const deadline = started + brainTimeoutMs();
   let lastReason = 'error';
   for (const model of models) {

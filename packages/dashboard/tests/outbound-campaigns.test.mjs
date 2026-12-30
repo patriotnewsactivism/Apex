@@ -41,3 +41,10 @@ test('live monitor exposes listen, takeover, test call, and Start', () => {
   assert.doesNotMatch(panel, /646-0065[\s\S]{0,40}Following up/);
   assert.doesNotMatch(panel, /Tyler/);
 });
+test('Daniel automatic QA and live coaching are connected and disabled by separate switches', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const { fileURLToPath } = await import('node:url');
+  const script = fileURLToPath(new URL('../../../scripts/verify-daniel-qa.mjs', import.meta.url));
+  const result = spawnSync(process.execPath, [script], { encoding: 'utf8', env: { PATH: process.env.PATH || '' } });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+});
