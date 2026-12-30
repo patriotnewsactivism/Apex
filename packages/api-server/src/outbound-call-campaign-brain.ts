@@ -92,6 +92,14 @@ export function repeatsEarlierLine(reply: string, transcript: string): boolean {
   });
 }
 
+/** True when a reply is only filler with no question or next point (the Dec 30 "Perfect." stall). */
+export function isBareAcknowledgment(reply: string): boolean {
+  const t = reply.trim();
+  if (!t || /\?/.test(t)) return false;
+  const words = t.replace(/[^A-Za-z' ]+/g, ' ').trim().split(/\s+/).filter(Boolean);
+  return words.length <= 4;
+}
+
 export function cleanSpokenReply(raw: string, maxSentences = 1): string {
   let text = raw.trim();
   text = text.replace(/^\s*(daniel|agent)\s*:\s*/i, '');
@@ -128,7 +136,9 @@ export function buildBrainMessages(input: BrainInput): Array<{ role: 'system' | 
 Goals, in order: (1) reach the person who decides on the website, (2) when talking to them, briefly mention the specific website problem found for this lead and offer to fix it, (3) get their email or a best time for a callback from Don, (4) end politely.
 
 Rules:
-- Say ONE short sentence, under 15 words, natural spoken English. No lists, no stage directions, no emojis.
+- Reply in one or two short sentences, under 30 words total, natural spoken English. No lists, no stage directions, no emojis.
+- Never reply with only an acknowledgment like "Great", "Perfect", "Gotcha" or "Sorry". Every reply must move the call forward: acknowledge briefly, then in the same breath ask the next question or make the next point.
+- When they confirm they handle the website, go straight to the specific website problem and offer to fix it, then ask for their email or a good time for Don to call.
 - Listen to what they actually said and respond to it. Never repeat a line you already said; if they already answered, move forward.
 - If they say "one second", "hold on" or similar, say something brief like "Sure, no problem." and wait.
 - If the person you asked for is not available, don't pretend otherwise: ask who handles the website, or for their name and a good time to call back.
@@ -179,7 +189,7 @@ async function groqChat(model: string, messages: ReturnType<typeof buildBrainMes
     body: JSON.stringify({
       model,
       messages,
-      max_tokens: 48,
+      max_tokens: 90,
       temperature: 0.5,
       reasoning_effort: model.startsWith('openai/gpt-oss') ? 'low' : 'none',
     }),
@@ -203,9 +213,11 @@ export async function generateBrainReply(input: BrainInput): Promise<BrainResult
     if (remaining < 150) { lastReason = 'timeout'; break; }
     try {
       const raw = await groqChat(model, messages, AbortSignal.timeout(remaining));
-      const full = cleanSpokenReply(raw, 2);
-      const reply = cleanSpokenReply(raw, 1);
+      const full = cleanSpokenReply(raw, 3);
+      const reply = cleanSpokenReply(raw, 2);
       if (!reply) { lastReason = 'empty'; continue; }
+      // A bare acknowledgment ("Great, Nick.") stalls the call; let the scripted next line speak instead.
+      if (isBareAcknowledgment(reply)) { lastReason = 'bare_ack'; continue; }
       // Check repeats on the full reply too, so cutting to one sentence cannot hide a repeat.
       if (repeatsEarlierLine(full, input.transcript) || repeatsEarlierLine(reply, input.transcript)) { lastReason = 'repeat'; continue; }
       return { reply, provider: `groq:${model}`, latencyMs: Date.now() - started };
