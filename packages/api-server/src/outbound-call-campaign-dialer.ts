@@ -39,6 +39,8 @@ import {
   extractAppointmentConfirmation,
   hasRepeatedAgentQuestion,
   isHoldRequest,
+  isClosingAgentReply,
+  isFarewellUtterance,
   isPickupHangupSession,
   isRingbackOrToneJunk,
   isUnintelligibleTranscript,
@@ -1062,7 +1064,7 @@ async function beginConversation(sessionId: string, hello: string, options?: { e
   const fresh = await getSession(sessionId);
   if (!fresh || fresh.status === 'ended' || fresh.voicemailLeft || runtime.get(sessionId) !== state) return;
   const parsed = leadAsParsed(lead);
-  const built = buildCallScript(parsed, config, new Date());
+  const built = buildCallScript(parsed, config, new Date(), hello);
   const opening = session.conferenceName?.startsWith('occ-in-')
     ? inboundGreeting({ matched: Boolean(session.leadId), businessName: lead.businessName, websiteProblem: lead.websiteProblem })
     : built.opening;
@@ -1256,7 +1258,7 @@ async function onTranscript(session: SessionRow, text: string, isFinal: boolean,
     // begin the LLM reply now so it is ready when end-of-speech is confirmed.
     if (source === 'stream' && danielAgent(config) && !state.waitingForHello && state.openingStarted
       && classifyTurnCompleteness(text) === 'complete'
-      && !(state.brainPrefetch && state.brainPrefetch.text === text)) {
+      && !(state.brainPrefetch && normalizePrefetchKey(state.brainPrefetch.text) === normalizePrefetchKey(text))) {
       state.brainPrefetch = { version, text, promise: prefetchBrainReply(session.id, text).catch(() => ({ reply: null, provider: 'none', latencyMs: 0, reason: 'error' })) };
     }
     return;
@@ -1285,7 +1287,7 @@ async function onTranscript(session: SessionRow, text: string, isFinal: boolean,
   // Start the LLM reply while the end-of-turn settle window runs, so it adds no delay.
   if (daniel && !state.waitingForHello && state.openingStarted && classifyTurnCompleteness(state.pendingFinal || text) !== 'hold') {
     const utterance = state.pendingFinal || text;
-    if (!(state.brainPrefetch && state.brainPrefetch.text === utterance)) {
+    if (!(state.brainPrefetch && normalizePrefetchKey(state.brainPrefetch.text) === normalizePrefetchKey(utterance))) {
       state.brainPrefetch = { version, text: utterance, promise: prefetchBrainReply(session.id, utterance).catch(() => ({ reply: null, provider: 'none', latencyMs: 0, reason: 'error' })) };
     }
   }
@@ -1310,6 +1312,10 @@ async function onTranscript(session: SessionRow, text: string, isFinal: boolean,
       }
     })().catch((error) => console.error('[campaign] turn failed:', error));
   }, delay);
+}
+
+function normalizePrefetchKey(text: string): string {
+  return text.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 }
 
 function danielAgent(config: OutboundCampaignConfig): boolean {
@@ -1420,7 +1426,7 @@ async function processTranscriptTurn(session: SessionRow, text: string, config: 
   if (state.turnVersion !== version || runtime.get(session.id) !== state) return;
   let reply = turn.reply;
   if (isDaniel(config) && !scriptedTurnIsLocked(turn, text, config)) {
-    const pre = state.brainPrefetch && (state.brainPrefetch.version === version || state.brainPrefetch.text === text.trim()) ? state.brainPrefetch.promise : null;
+    const pre = state.brainPrefetch && (state.brainPrefetch.version === version || normalizePrefetchKey(state.brainPrefetch.text) === normalizePrefetchKey(text)) ? state.brainPrefetch.promise : null;
     state.brainPrefetch = undefined;
     const hold = classifyTurnCompleteness(text) === 'hold';
     let brain: BrainResult = hold
@@ -1503,7 +1509,8 @@ async function processTranscriptTurn(session: SessionRow, text: string, config: 
     }
   }
 
-  if (!turn.hangup) {
+  const shouldHangup = turn.hangup || isClosingAgentReply(reply);
+  if (!shouldHangup) {
     armPostSpeechWatchdogs(session.id, state, config, false);
   }
   if (turn.stage === 'dnc' && lead.phoneE164) {
@@ -1514,7 +1521,7 @@ async function processTranscriptTurn(session: SessionRow, text: string, config: 
       leadId: lead.id,
     });
   }
-  if (turn.hangup && session.customerCallControlId) {
+  if (shouldHangup && session.customerCallControlId) {
     setTimeout(() => {
       const hangup = () => { telnyx('POST', `/calls/${encodeURIComponent(session.customerCallControlId!)}/actions/hangup`, {}).catch(() => undefined); };
       if (isAgentMuted(session.id)) agentMuteState(session.id)!.deferredHangups.push(hangup);
@@ -1842,9 +1849,18 @@ setStreamTranscriptHandlers({
         noteHelloSpeechActivity(session.id, state, HELLO_POST_SPEECH_MS);
         return;
       }
-      // Caller started talking again: cancel a pending reply, same as a partial transcript.
-      if (state.speaking || !state.turnTimer) return;
+      // Caller started talking: immediately barge in (stop Daniel speaking) and cancel any pending reply.
+      if (state.speaking) {
+        if (state.turnTimer) { clearTimeout(state.turnTimer); state.turnTimer = undefined; }
+        state.turnVersion = (state.turnVersion ?? 0) + 1;
+        if (!isAgentMuted(session.id)) {
+          await stopSpeaking(session);
+        }
+        return;
+      }
+      if (!state.turnTimer) return;
       clearTimeout(state.turnTimer);
+      state.turnTimer = undefined;
       state.turnVersion = (state.turnVersion ?? 0) + 1;
     })().catch(() => undefined);
   },

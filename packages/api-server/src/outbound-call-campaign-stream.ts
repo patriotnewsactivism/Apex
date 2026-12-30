@@ -102,7 +102,8 @@ export function streamSpeechActive(callControlId: string | null | undefined): bo
 }
 
 function deepgramUrl(): string {
-  const endpointing = Number(process.env.OUTBOUND_STREAM_ENDPOINTING_MS) || 300;
+  const endpointing = Number(process.env.OUTBOUND_STREAM_ENDPOINTING_MS) || 250;
+  const utteranceEnd = Number(process.env.OUTBOUND_STREAM_UTTERANCE_END_MS) || 700;
   const params = new URLSearchParams({
     model: process.env.OUTBOUND_STREAM_STT_MODEL || 'nova-3',
     encoding: 'mulaw',
@@ -110,7 +111,7 @@ function deepgramUrl(): string {
     channels: '1',
     interim_results: 'true',
     endpointing: String(endpointing),
-    utterance_end_ms: '1000',
+    utterance_end_ms: String(utteranceEnd),
     vad_events: 'true',
     smart_format: 'true',
     language: 'en-US',

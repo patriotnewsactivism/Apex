@@ -161,3 +161,84 @@ describe('Daniel pickup_hangup outcome, same-day dedupe, voicemail detection & e
     expect(dec.ok).toBe(false);
   });
 });
+
+
+describe('Wild West Tax (5132d1eb) fixes: fixed special, budget objection, farewell, named opener & latency', () => {
+  it('uses one fixed under-10s special wording mentioning 3 free months only once', async () => {
+    const { FIXED_YEAR_END_SPECIAL_SPEECH, activeOfferSpeech, defaultCampaignConfig } = await import('@workspace/core');
+    const cfg = defaultCampaignConfig();
+    const spoken = activeOfferSpeech(cfg, new Date('2026-12-30T20:00:00Z'));
+    expect(spoken).toBe(FIXED_YEAR_END_SPECIAL_SPEECH);
+    expect(spoken.split(/\s+/).length).toBeLessThanOrEqual(32); // < 10 s at ~3.2 words/sec
+    const threeMonthMatches = spoken.match(/(?:three|3)\s+(?:free\s+)?months/gi) ?? [];
+    expect(threeMonthMatches.length).toBe(1);
+    expect(spoken.toLowerCase()).not.toContain('waive');
+  });
+
+  it('drops "I\'m looking for Jolene" when the caller already introduced herself as Jolene', async () => {
+    const { callGreeting, callerAlreadyNamedSelf, defaultCampaignConfig } = await import('@workspace/core');
+    const cfg = defaultCampaignConfig();
+    expect(callerAlreadyNamedSelf('Wild West Tax, this is Jolene.', 'Jolene Smith')).toBe(true);
+    const namedGreeting = callGreeting(cfg.agent, false, 'Jolene Smith', 'site is down', 'Wild West Tax, this is Jolene.');
+    expect(namedGreeting).toContain('Hey Jolene');
+    expect(namedGreeting).not.toMatch(/looking for Jolene/i);
+    const normalGreeting = callGreeting(cfg.agent, false, 'Jolene Smith', 'site is down', 'Wild West Tax.');
+    expect(normalGreeting).toContain("I'm looking for Jolene.");
+  });
+
+  it('responds to a budget objection with the $500 one-page option / follow-up & email ask without hanging up', async () => {
+    const { nextConversationTurn, defaultCampaignConfig, buildCallScript } = await import('@workspace/core');
+    const cfg = defaultCampaignConfig();
+    const lead = {
+      businessName: 'Wild West Tax',
+      phoneE164: '+13075551212',
+      phoneLineType: 'landline',
+      state: 'WY',
+      decisionMakerName: 'Jolene',
+      websiteProblem: 'site is down',
+    };
+    const opening = buildCallScript(lead as never, cfg, new Date('2026-12-30T20:00:00Z')).opening;
+    const turn = nextConversationTurn({
+      transcript: `Agent: ${opening}\nThem: Oh there's no way, that's way too much for our budget.`,
+      lastUtterance: "Oh there's no way, that's way too much for our budget.",
+      stage: 'decision_maker',
+      lead: lead as never,
+      config: cfg,
+      opening,
+      at: new Date('2026-12-30T20:00:00Z'),
+    });
+    expect(turn.hangup).toBe(false);
+    expect(turn.reply).toContain('$500');
+    expect(turn.reply.toLowerCase()).toContain('email');
+  });
+
+  it('detects farewell utterances ("Thank you", "Bye") and ends cleanly instead of asking "you still there?"', async () => {
+    const { isFarewellUtterance, isClosingAgentReply, nextConversationTurn, defaultCampaignConfig, buildCallScript } = await import('@workspace/core');
+    expect(isFarewellUtterance('Thank you.')).toBe(true);
+    expect(isFarewellUtterance('Okay, thanks, bye.')).toBe(true);
+    expect(isFarewellUtterance('Thank you, how much is it?')).toBe(false);
+    expect(isClosingAgentReply('Thanks so much, have a great day. Goodbye.')).toBe(true);
+    expect(isClosingAgentReply('Thanks, what is your email?')).toBe(false);
+
+    const cfg = defaultCampaignConfig();
+    const lead = { businessName: 'Wild West Tax', phoneE164: '+13075551212', phoneLineType: 'landline', state: 'WY' };
+    const opening = buildCallScript(lead as never, cfg, new Date('2026-12-30T20:00:00Z')).opening;
+    const turn = nextConversationTurn({
+      transcript: `Agent: ${opening}\nThem: Not right now.\nAgent: Totally get it.\nThem: Thank you.`,
+      lastUtterance: 'Thank you.',
+      stage: 'objection',
+      lead: lead as never,
+      config: cfg,
+      opening,
+      at: new Date('2026-12-30T20:00:00Z'),
+    });
+    expect(turn.hangup).toBe(true);
+    expect(turn.stage).toBe('ended');
+  });
+
+  it('keeps stream turn delay and brain timeout tight for sub-second responses', async () => {
+    const { danielTurnDelayMs, brainTimeoutMs } = await import('../outbound-call-campaign-brain.js');
+    expect(danielTurnDelayMs('Yes, I handle the website.', 500, true)).toBeLessThanOrEqual(150);
+    expect(brainTimeoutMs()).toBeLessThanOrEqual(600);
+  });
+});
