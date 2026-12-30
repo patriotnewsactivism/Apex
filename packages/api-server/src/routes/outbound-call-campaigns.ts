@@ -122,7 +122,7 @@ export function createOutboundCampaignRouter(): Router {
     try {
       const audio = await previewCartesiaVoice({
         voiceId: String(req.body?.voiceId ?? ''),
-        text: String(req.body?.text ?? 'Hi, this is Don with Don Matthews Web Design.'),
+        text: String(req.body?.text ?? 'Hey, this is Daniel with Don Matthews Design.'),
         speed: Number(req.body?.speed ?? 1),
         emotion: String(req.body?.emotion ?? 'calm'),
         volume: Number(req.body?.volume ?? 1),
