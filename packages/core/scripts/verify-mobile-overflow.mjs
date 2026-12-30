@@ -71,6 +71,7 @@ const DRAWER = [
   { id: 'webinars', label: 'Webinar Director' },
   { id: 'webinar-builder', label: 'Webinar Builder' },
   { id: 'atlas-crm', label: 'Atlas CRM' },
+  { id: 'call-campaigns', label: 'Campaigns' },
   { id: 'reporting', label: 'Reporting' },
   { id: 'integrations', label: 'Integrations' },
   { id: 'mission', label: 'Mission Control' },
@@ -103,7 +104,7 @@ const DRAWER = [
 const NAV_ID_TO_LABEL = {
   command: 'Command Center', chat: 'Talk to APEX', newsroom: 'Newsroom', mission: 'Mission Control', approvals: 'Approvals', 'pending-sends': 'Pending sends', 'ai-call-consents': 'AI-call consents',
   agents: 'Agent Network', tasks: 'Work Queue', logs: 'Activity Log',
-  'webinar-builder': 'Webinar Builder', 'atlas-crm': 'Atlas CRM',
+  'webinar-builder': 'Webinar Builder', 'atlas-crm': 'Atlas CRM', 'call-campaigns': 'Campaigns',
   'sales-ops': 'Revenue Operations', 'pilot-applications': 'Pilot applications', leads: 'Prospects', contacts: 'Contacts', deals: 'Pipeline', companies: 'Companies', territories: 'Territories', webinars: 'Webinar Director', reporting: 'Reporting', integrations: 'Integrations', suggestions: 'Suggestions',
   multiapp: 'Portfolio', control: 'Control Room', 'verify-scale': 'Verify & Scale', artifacts: 'Artifacts',
   scheduled: 'Calendar / Scheduler', health: 'Health', learning: 'Intelligence',
@@ -315,6 +316,45 @@ for (const width of WIDTHS) {
       nextFollowUpAt:new Date().toISOString(),nextFollowUpChicago:'Oct 11, 2026, 9:00 AM',
     }]});
     if(u.includes('/pilot/admin/applications')) return j({applications:[{id:'pilot-1',sell:NASTY[1],reach:'Property managers across Dallas–Fort Worth, Houston, Austin and San Antonio with portfolios over 40 buildings',qualified:NASTY[0],email:'very.long.applicant.address.for.mobile.wrap@example-business-domain.com',status:'new',created_at:new Date().toISOString()}]});
+    // Call campaigns: the list endpoint returns an object, and the panel reads
+    // campaigns[0] plus the selected campaign's config. An empty array crashes
+    // the view, which the blank-render check would then report.
+    if(u.includes('/outbound-campaigns/meta')) return j({
+      fields:['business_name','main_phone','state'],
+      states:['TX','ME','CO','WA'],
+      allPartyConsentStates:['WA'],
+      defaultAllowedStates:['TX','ME','CO'],
+      aiDisclosureDefaults:{TX:false,ME:true,CO:false,WA:false},
+      defaults:{},
+    });
+    if(u.includes('/outbound-campaigns/voices')) return j({voices:[
+      {provider:'cartesia',id:'47c38ca4-5f35-497b-b1a3-415245fb35e1',name:'Daniel — Modern Assistant With A Deliberately Long Voice Label',preview:true},
+    ]});
+    if(/\/outbound-campaigns\/[^/?]+/.test(u) && !u.includes('/import') && !u.includes('/test-call') && !u.includes('/calls/')) return j({
+      campaign:{
+        id:'campaign-mobile', name:'Year-end web design outreach for small businesses with broken websites', status:'draft', killSwitch:false,
+        config:{
+          agent:{
+            agentId:'RT01', spokenName:'Daniel', callerName:'Daniel', sellerName:'Don Matthews Web Design And A Deliberately Long Seller Name',
+            voiceProvider:'cartesia', voiceId:'47c38ca4-5f35-497b-b1a3-415245fb35e1', voiceName:'Daniel', modelId:'sonic-3.6',
+            speakingRate:1, emotion:'calm', volume:1, pauseMs:600, interruptionHandling:'barge_in', waitForHello:true,
+            helloTimeoutMs:4000, silenceEndpointMs:700, bargeInSensitivity:0.6,
+            scriptTemplate:NASTY[1], voicemailTemplate:NASTY[0],
+            reps:[{id:'RT01', spokenName:'Daniel', voiceProvider:'cartesia', voiceId:'47c38ca4-5f35-497b-b1a3-415245fb35e1', voiceName:'Daniel'}],
+          },
+          offer:{text:'Year-end 2026 special, ends midnight Dec 31, 2026: we will fix or rebuild your site and waive the care plan for the first 3 months.', expiresAt:'2026-12-31T23:59:59-06:00', depositUsd:250, callbackWith:'Don'},
+          cadence:{concurrency:1, callsPerHour:20, maxAttempts:3, retryDifferentDays:true, retryDifferentTimes:true, windowStartHour:9, windowEndHour:17, weekdaysOnly:true},
+          compliance:{guardrailsOn:true, landlineOnlyUnlessConsent:true, checkDnc:true, respectCallingWindows:true, recordingEnabled:true, recordingDisclosure:false, allowedStates:['TX','ME','CO'], aiDisclosureByState:{}},
+        },
+      },
+      leads:[{id:'lead-1', businessName:'Baton Rouge Investigative Desk And Publishing Cooperative With A Very Long Legal Name', city:'Baton Rouge', state:'LA', decisionMakerName:'Pat Newsroom Directory Contact', phoneE164:'+12255550199', mainPhone:'+12255550199', callStatus:'queued', attempts:0, websiteProblem:NASTY[2], skipReason:null}],
+      live:[{id:'call-live', testCall:true, agentId:'RT01', toNumber:'+18325550199', status:'connected', stage:'decision maker reached', sentiment:'interested', helloToFirstWordMs:840, transcript:NASTY[1], summary:NASTY[0], recordingUrl:null}],
+      recent:[{id:'call-ended', testCall:true, toNumber:'+18325550199', status:'ended', outcome:'callback booked', stage:'booking', helloToFirstWordMs:910, summary:NASTY[1], recordingUrl:null}],
+      events:[{id:'evt-1', kind:'test_dial', message:NASTY[0], createdAt:new Date().toISOString()}],
+      funnel:{dialed:4, answered:2, reachedDecisionMaker:1, interested:1, quoteSent:0, closed:0, rates:{answerRate:50, decisionMakerRate:50, interestedRate:100, quoteRate:0, closeRate:0}},
+      agents:[{agentId:'RT01', spokenName:'Daniel', dialed:4, answered:2, testCalls:1}],
+    });
+    if(u.includes('/outbound-campaigns')) return j({campaigns:[{id:'campaign-mobile', name:'Year-end web design outreach for small businesses with broken websites', status:'draft', killSwitch:false}]});
     return j([]); });
 
   await page.goto(`http://127.0.0.1:${PORT}/`,{waitUntil:'domcontentloaded'}).catch(()=>{});
