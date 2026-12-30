@@ -1,0 +1,214 @@
+// Daniel's conversational brain for outbound campaign calls.
+//
+// The scripted state machine (nextConversationTurn) stays as the safety layer
+// and the fallback: it still decides do-not-call, voicemail, IVR, call limits,
+// hangups and captured contact details. For ordinary turns Daniel's spoken
+// reply comes from a fast LLM (Groq) that sees the whole conversation, the
+// lead, and the campaign script as goals. If the LLM is unavailable, slow
+// (OUTBOUND_BRAIN_TIMEOUT_MS, default 1500 ms) or repeats an earlier line,
+// the scripted reply is used instead.
+
+export type TurnCompleteness = 'complete' | 'incomplete' | 'hold';
+
+export interface BrainLeadContext {
+  businessName: string;
+  decisionMakerName?: string | null;
+  decisionMakerTitle?: string | null;
+  websiteUrl?: string | null;
+  websiteProblem?: string | null;
+  whatTheyDo?: string | null;
+  industry?: string | null;
+  city?: string | null;
+  state?: string | null;
+  businessEmail?: string | null;
+}
+
+export interface BrainInput {
+  transcript: string;
+  lastUtterance: string;
+  lead: BrainLeadContext;
+  scriptedReply: string;
+  sellerName?: string;
+  spokenName?: string;
+  offerText?: string;
+}
+
+export interface BrainResult {
+  reply: string | null;
+  provider: string;
+  latencyMs: number;
+  reason?: string;
+}
+
+const HOLD_RE = /\b(one second|one sec|a second|just a sec|hold on|hang on|hold please|please hold|give me a (second|minute|moment)|one moment|a moment|let me (check|see|look|grab|get)|bear with me|wait a (second|minute|moment))\b/i;
+const FILLER_END_RE = /(\b(uh+|um+|erm+|hmm+|mm+|well|so|and|but|or|like|because|cause|if|the|a|an|to|i|we|it's|its|that|is|was|my|our|your|he's|she's|they're|i'm|we're)\b[\s,.]*|\.\.\.|…|,|-)$/i;
+
+/** Classify a final transcript so the dialer knows how long to wait before replying. */
+export function classifyTurnCompleteness(text: string): TurnCompleteness {
+  const t = text.trim();
+  if (!t) return 'incomplete';
+  const words = t.replace(/[^\w'’.…\s-]/g, ' ').split(/\s+/).filter(Boolean);
+  if (HOLD_RE.test(t) && words.length <= 8) return 'hold';
+  if (/(\.\.\.|…)\s*$/.test(t)) return 'incomplete';
+  if (FILLER_END_RE.test(t)) return 'incomplete';
+  return 'complete';
+}
+
+/**
+ * Post-final wait for Daniel. Telnyx only delivers final transcripts, and on the
+ * Dec 30 test call those arrived about 1.6-2.6 s after the caller stopped
+ * talking, so the caller has already been silent longer than the target.
+ * Complete sentence: 500-750 ms after the final transcript (live setting 500 ms).
+ * Trailing filler ("uh..."): about 900 ms more. Hold ("one second"): about 2.5 s more.
+ */
+export function danielTurnDelayMs(text: string, configuredSilenceMs?: number): number {
+  const kind = classifyTurnCompleteness(text);
+  const configured = typeof configuredSilenceMs === 'number' && Number.isFinite(configuredSilenceMs) && configuredSilenceMs > 0 ? configuredSilenceMs : 500;
+  const complete = Math.max(500, Math.min(750, configured));
+  if (kind === 'hold') return complete + 2500;
+  if (kind === 'incomplete') return complete + 900;
+  return complete;
+}
+
+function normalizeLine(text: string): string {
+  return text.toLowerCase().replace(/[^a-z0-9' ]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+export function agentLines(transcript: string): string[] {
+  return transcript.split('\n').map((l) => l.trim()).filter((l) => /^Agent:/i.test(l)).map((l) => l.replace(/^Agent:\s*/i, ''));
+}
+
+export function repeatsEarlierLine(reply: string, transcript: string): boolean {
+  const r = normalizeLine(reply);
+  if (!r) return true;
+  return agentLines(transcript).some((line) => {
+    const l = normalizeLine(line);
+    if (l === r) return true;
+    const rq = r.split(' ').slice(-4).join(' ');
+    const lq = l.split(' ').slice(-4).join(' ');
+    return r.length > 12 && l.length > 12 && rq === lq && /\?\s*$/.test(reply) && /\?\s*$/.test(line);
+  });
+}
+
+export function cleanSpokenReply(raw: string): string {
+  let text = raw.trim();
+  text = text.replace(/^\s*(daniel|agent)\s*:\s*/i, '');
+  text = text.replace(/\*[^*]*\*/g, ' ').replace(/\([^)]*\)|\[[^\]]*\]/g, ' ');
+  text = text.replace(/["“”]/g, '');
+  text = text.replace(/https?:\/\/\S+/gi, (m) => m.replace(/^https?:\/\//i, ''));
+  text = text.replace(/donmatthews\.live/gi, 'don matthews dot live');
+  text = text.replace(/\s+/g, ' ').trim();
+  const sentences = text.match(/[^.!?]+[.!?]+|[^.!?]+$/g) ?? [text];
+  if (sentences.length > 2) text = sentences.slice(0, 2).join('').trim();
+  return text;
+}
+
+export function buildBrainMessages(input: BrainInput): Array<{ role: 'system' | 'user' | 'assistant'; content: string }> {
+  const spoken = input.spokenName?.trim() || 'Daniel';
+  const seller = input.sellerName?.trim() || 'Don Matthews Design';
+  const lead = input.lead;
+  const dm = lead.decisionMakerName?.trim();
+  const dmKnown = Boolean(dm) && !/^(not found|unknown|n\/?a|none|null)$/i.test(dm as string);
+  const facts = [
+    `Business: ${lead.businessName}`,
+    dmKnown ? `Decision maker on file: ${dm}${lead.decisionMakerTitle ? ` (${lead.decisionMakerTitle})` : ''}` : 'Decision maker name: not known',
+    lead.whatTheyDo ? `What they do: ${lead.whatTheyDo}` : '',
+    lead.industry ? `Industry: ${lead.industry}` : '',
+    lead.city || lead.state ? `Location: ${[lead.city, lead.state].filter(Boolean).join(', ')}` : '',
+    lead.websiteUrl ? `Website: ${lead.websiteUrl}` : 'Website: none on file',
+    lead.websiteProblem ? `Website problem we found: ${lead.websiteProblem}` : '',
+    lead.businessEmail ? `Email on file: ${lead.businessEmail}` : '',
+    input.offerText ? `Current offer: ${input.offerText}` : '',
+  ].filter(Boolean).join('\n');
+
+  const system = `You are ${spoken}, a friendly, sharp sales caller for ${seller}. You are on a live phone call with ${lead.businessName}. Website and app sales and service are handled through donmatthews.live.
+
+Goals, in order: (1) reach the person who decides on the website, (2) when talking to them, briefly mention the specific website problem found for this lead and offer to fix it, (3) get their email or a best time for a callback from Don, (4) end politely.
+
+Rules:
+- Say ONE short reply, at most two sentences, natural spoken English. No lists, no stage directions, no emojis.
+- Listen to what they actually said and respond to it. Never repeat a line you already said; if they already answered, move forward.
+- If they say "one second", "hold on" or similar, say something brief like "Sure, no problem." and wait.
+- If the person you asked for is not available, don't pretend otherwise: ask who handles the website, or for their name and a good time to call back.
+- If the person answering is a gatekeeper, be polite and get the decision maker's name, role, or best time.
+- If they give a name, remember it and use it.
+- Handle objections calmly and briefly; don't argue. If they are not interested, thank them and say goodbye.
+- If they sincerely ask whether you are an AI, a robot, or a real person, be honest: you are an AI assistant calling for ${seller}.
+- Never invent prices, promises, or facts about their business beyond the lead facts below.
+- Never say "looking for not" or read placeholder text.
+
+Lead facts:
+${facts}
+
+The scripted fallback would say: "${input.scriptedReply}". You may say something better, but keep the same goal.`;
+
+  const messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> = [{ role: 'system', content: system }];
+  for (const raw of input.transcript.split('\n')) {
+    const line = raw.trim();
+    if (!line) continue;
+    if (/^Agent:/i.test(line)) messages.push({ role: 'assistant', content: line.replace(/^Agent:\s*/i, '') });
+    else if (/^Them:/i.test(line)) messages.push({ role: 'user', content: line.replace(/^Them:\s*/i, '') });
+  }
+  const last = input.lastUtterance.trim();
+  const lastMsg = messages[messages.length - 1];
+  if (last && !(lastMsg && lastMsg.role === 'user' && lastMsg.content === last)) messages.push({ role: 'user', content: last });
+  return messages;
+}
+
+type FetchLike = typeof fetch;
+let fetchImpl: FetchLike = (...args) => fetch(...args);
+export function setBrainFetchForTests(replacement: FetchLike | null): void {
+  fetchImpl = replacement ?? ((...args) => fetch(...args));
+}
+
+export function brainTimeoutMs(): number {
+  const n = Number(process.env.OUTBOUND_BRAIN_TIMEOUT_MS);
+  return Number.isFinite(n) && n >= 300 ? n : 1500;
+}
+
+export function brainEnabled(): boolean {
+  return process.env.OUTBOUND_DANIEL_BRAIN !== 'off' && Boolean(process.env.GROQ_API_KEY);
+}
+
+async function groqChat(model: string, messages: ReturnType<typeof buildBrainMessages>, signal: AbortSignal): Promise<string> {
+  const res = await fetchImpl('https://api.groq.com/openai/v1/chat/completions', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${process.env.GROQ_API_KEY}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model,
+      messages,
+      max_tokens: 120,
+      temperature: 0.5,
+      reasoning_effort: model.startsWith('openai/gpt-oss') ? 'low' : 'none',
+    }),
+    signal,
+  });
+  if (!res.ok) throw new Error(`groq ${model} HTTP ${res.status}`);
+  const json = await res.json() as { choices?: Array<{ message?: { content?: string } }> };
+  return String(json.choices?.[0]?.message?.content ?? '');
+}
+
+/** Ask the LLM for Daniel's next line. Never throws; reply null means "use the scripted fallback". */
+export async function generateBrainReply(input: BrainInput): Promise<BrainResult> {
+  const started = Date.now();
+  if (!brainEnabled()) return { reply: null, provider: 'none', latencyMs: 0, reason: 'disabled_or_no_key' };
+  const models = [process.env.OUTBOUND_BRAIN_MODEL?.trim() || 'qwen/qwen3.8-27b', 'openai/gpt-oss-20b'];
+  const messages = buildBrainMessages(input);
+  const deadline = started + brainTimeoutMs();
+  let lastReason = 'error';
+  for (const model of models) {
+    const remaining = deadline - Date.now();
+    if (remaining < 150) { lastReason = 'timeout'; break; }
+    try {
+      const raw = await groqChat(model, messages, AbortSignal.timeout(remaining));
+      const reply = cleanSpokenReply(raw);
+      if (!reply) { lastReason = 'empty'; continue; }
+      if (repeatsEarlierLine(reply, input.transcript)) { lastReason = 'repeat'; continue; }
+      return { reply, provider: `groq:${model}`, latencyMs: Date.now() - started };
+    } catch (error) {
+      lastReason = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError') ? 'timeout' : 'error';
+      if (lastReason === 'timeout') break;
+    }
+  }
+  return { reply: null, provider: 'groq', latencyMs: Date.now() - started, reason: lastReason };
+}
