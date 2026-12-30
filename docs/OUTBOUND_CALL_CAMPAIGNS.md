@@ -62,7 +62,7 @@ This campaign path is started by the operator. It still honors the campaign kill
 | `APEX_SELLER_BRAND` or campaign business name | Name spoken at the start of every call |
 | `DATABASE_URL` | Campaign, lead, call, event, and DNC tables |
 
-Optional: `OUTBOUND_CAMPAIGN_CALLER_NAME` (default `Don`), `OUTBOUND_CAMPAIGN_VOICE_ID` (default Daniel), `OUTBOUND_CAMPAIGN_TTS_MODEL` (default `sonic-3.6`).
+Optional: `OUTBOUND_CAMPAIGN_CALLER_NAME` (default `Daniel`), `OUTBOUND_CAMPAIGN_VOICE_ID` (default Daniel), `OUTBOUND_CAMPAIGN_TTS_MODEL` (default `sonic-3.6`).
 
 ## Sample CSV
 
