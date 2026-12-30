@@ -43,6 +43,19 @@ import {
   type BrainResult,
 } from './outbound-call-campaign-brain.js';
 import {
+  TRANSFER_BUSY_LINE,
+  TRANSFER_HANDOFF_LINE,
+  TRANSFER_NO_ANSWER_LINE,
+  claimOperator,
+  detectTransferIntent,
+  noteOperatorJoined,
+  noteOperatorRinging,
+  operatorBusyElsewhere,
+  releaseOperator,
+  transferEnabled,
+  transferRingTimeoutMs,
+} from './outbound-call-campaign-transfer.js';
+import {
   attachCampaignMediaSocket,
   closeCampaignStream,
   detachCampaignMediaSocket,
@@ -103,6 +116,10 @@ type LiveRuntime = {
   inboundVoiceAtMs?: number;
   helloExtensions?: number;
   streamDriven?: boolean;
+  transferAttempted?: boolean;
+  transferPhase?: 'handoff' | 'ringing' | 'connected' | 'done';
+  transferTimer?: ReturnType<typeof setTimeout> | null;
+  transferOperatorId?: string | null;
 };
 
 const runtime = new Map<string, LiveRuntime>();
@@ -714,6 +731,8 @@ async function beginConversation(sessionId: string, hello: string): Promise<void
 async function endCallForLimit(sessionId: string, outcome: string, reply: string): Promise<void> {
   const session = await getSession(sessionId);
   if (!session || session.status === 'ended') return;
+  const transferPhase = runtime.get(sessionId)?.transferPhase;
+  if (outcome === 'max_duration' && (transferPhase === 'ringing' || transferPhase === 'connected')) return;
   const campaign = await getCampaign(session.campaignId);
   if (!campaign) return;
   const config = campaignConfig(campaign);
@@ -775,6 +794,13 @@ async function onTranscript(session: SessionRow, text: string, isFinal: boolean,
   if (!text || session.status === 'ended' || session.stage === 'ended' || session.voicemailLeft || session.status === 'voicemail') return;
   const state = runtime.get(session.id);
   if (!state?.answeredAtMs || state.amd.voicemailLeft) return;
+  if (state.transferPhase && state.transferPhase !== 'done') {
+    if (isFinal && !(source === 'telnyx' && state.streamDriven && streamSttActive(session.customerCallControlId))) {
+      await appendTranscript(session.id, 'Them', text);
+      if (detectDncPhrase(text)) await stopTransferForOptOut(session.id);
+    }
+    return;
+  }
   const campaign = await getCampaign(session.campaignId);
   if (!campaign || runtime.get(session.id) !== state) return;
   const config = campaignConfig(campaign);
@@ -910,6 +936,7 @@ async function processTranscriptTurn(session: SessionRow, text: string, config: 
   const turn = scriptedTurnFor(fresh, lead, text, config);
   if (state.turnVersion !== version || runtime.get(session.id) !== state) return;
   let reply = turn.reply;
+  let brainTransfer = false;
   if (isDaniel(config) && !scriptedTurnIsLocked(turn, text, config)) {
     const pre = state.brainPrefetch && (state.brainPrefetch.version === version || state.brainPrefetch.text === text.trim()) ? state.brainPrefetch.promise : null;
     state.brainPrefetch = undefined;
@@ -918,6 +945,7 @@ async function processTranscriptTurn(session: SessionRow, text: string, config: 
       ? { reply: 'Sure, no problem. Take your time.', provider: 'hold', latencyMs: 0 }
       : pre ? await pre : await brainReplyFor(fresh, lead, text, config, turn.reply);
     if (state.turnVersion !== version || runtime.get(session.id) !== state) return;
+    brainTransfer = Boolean(brain.transfer);
     if (brain.reply && !repeatsEarlierLine(brain.reply, fresh.transcript)) reply = brain.reply;
     else if (repeatsEarlierLine(reply, fresh.transcript)) {
       // Scripted fallback repeated itself (the Dec 30 "Gotcha. What's their name?" loop).
@@ -927,6 +955,7 @@ async function processTranscriptTurn(session: SessionRow, text: string, config: 
     }
     if (brain.reason) console.info(`[campaign] Daniel brain fallback (${brain.reason}) after ${brain.latencyMs} ms`);
   }
+  if (await maybeStartLiveTransfer(fresh, lead, text, config, turn, brainTransfer, version)) return;
   await speakOnCall(fresh, reply, config);
   if (state.turnVersion !== version || runtime.get(session.id) !== state) return;
   await appendTranscript(session.id, 'Agent', reply);
@@ -957,6 +986,235 @@ async function processTranscriptTurn(session: SessionRow, text: string, config: 
   }
 }
 
+// ── Automatic live transfer to Don (Matthew's phone) ─────────────────────────
+// When a live prospect is interested, Daniel says a short handoff line in his
+// own Cartesia voice, then Matthew's phone is rung into the call conference in
+// barge mode. Daniel stays silent while it rings. If Matthew does not answer
+// within ~25 s, Daniel apologizes, collects an email and callback time, and the
+// call continues normally. At most one attempt per call. Kill switch:
+// OUTBOUND_DANIEL_TRANSFER=off.
+
+async function waitForPlaybackEnd(sessionId: string, state: LiveRuntime, maxMs: number): Promise<void> {
+  const until = Date.now() + maxMs;
+  // Give the playback a moment to start before checking whether it ended.
+  await new Promise((resolve) => setTimeout(resolve, 600));
+  while (Date.now() < until && runtime.get(sessionId) === state && state.speaking) {
+    await new Promise((resolve) => setTimeout(resolve, 150));
+  }
+}
+
+function clearTransferTimer(state: LiveRuntime | undefined): void {
+  if (state?.transferTimer) clearTimeout(state.transferTimer);
+  if (state) state.transferTimer = null;
+}
+
+async function hangupOperatorLeg(operatorCallControlId: string | null | undefined): Promise<void> {
+  if (!operatorCallControlId) return;
+  await telnyx('POST', `/calls/${encodeURIComponent(operatorCallControlId)}/actions/hangup`, {}).catch(() => undefined);
+}
+
+/** Speak a line in Daniel's configured voice and record it in the transcript. */
+async function danielSays(sessionId: string, line: string, config: OutboundCampaignConfig): Promise<void> {
+  const session = await getSession(sessionId);
+  if (!session || session.status === 'ended') return;
+  await speakOnCall(session, line, config);
+  await appendTranscript(sessionId, 'Agent', line);
+}
+
+async function collectCallbackInstead(session: SessionRow, lead: LeadRow, config: OutboundCampaignConfig, reason: string, line: string): Promise<void> {
+  await danielSays(session.id, line, config);
+  await updateSession(session.id, { stage: 'callback', outcome: 'transfer_unavailable' });
+  await appendEvent(session.campaignId, 'transfer', `Live transfer for ${lead.businessName} skipped (${reason}); Daniel is collecting an email and callback time.`, {
+    callId: session.id,
+    leadId: session.leadId,
+    detail: { skipped: true, reason },
+  });
+}
+
+/**
+ * Returns true when this turn was handled by the transfer flow (handoff started,
+ * or callback collection because Matthew is busy). False means speak the normal reply.
+ */
+async function maybeStartLiveTransfer(
+  fresh: SessionRow,
+  lead: LeadRow,
+  text: string,
+  config: OutboundCampaignConfig,
+  turn: { hangup: boolean; stage: string },
+  brainTransfer: boolean,
+  version: number,
+): Promise<boolean> {
+  const state = runtime.get(fresh.id);
+  if (!state || state.transferAttempted || !transferEnabled() || !isDaniel(config)) return false;
+  if (fresh.testCall || fresh.voicemailLeft || state.amd.voicemailLeft) return false;
+  if (fresh.conferenceName?.startsWith('occ-in-')) return false;
+  const intent = detectTransferIntent({
+    utterance: text,
+    transcript: fresh.transcript,
+    stage: turn.stage || fresh.stage,
+    brainTransfer,
+    scriptedLocked: scriptedTurnIsLocked(turn, text, config),
+    voicemail: fresh.voicemailLeft || isMachineGreeting(text) || looksLikeIvrOrAi(text),
+    testCall: fresh.testCall,
+  });
+  if (!intent.transfer) return false;
+  state.transferAttempted = true;
+  if (!claimOperator(fresh.id)) {
+    await collectCallbackInstead(fresh, lead, config, 'don_on_another_call', TRANSFER_BUSY_LINE);
+    return true;
+  }
+  state.transferPhase = 'handoff';
+  await danielSays(fresh.id, TRANSFER_HANDOFF_LINE, config);
+  await waitForPlaybackEnd(fresh.id, state, 9_000);
+  const current = await getSession(fresh.id);
+  if (!current || current.status === 'ended' || runtime.get(fresh.id) !== state || state.transferPhase !== 'handoff') {
+    releaseOperator(fresh.id);
+    return true;
+  }
+  void version;
+  // Matthew may have joined another call by hand while the handoff line played.
+  if (operatorBusyElsewhere(fresh.id)) {
+    releaseOperator(fresh.id);
+    state.transferPhase = 'done';
+    await collectCallbackInstead(current, lead, config, 'don_on_another_call', TRANSFER_BUSY_LINE);
+    return true;
+  }
+  // Mark ringing before dialing so an early answer webhook is not missed.
+  state.transferPhase = 'ringing';
+  try {
+    await joinLiveCall(fresh.id, 'barge', { ringTimeoutSecs: Math.ceil(transferRingTimeoutMs() / 1000) + 5 });
+  } catch (error) {
+    releaseOperator(fresh.id);
+    state.transferPhase = 'done';
+    const message = error instanceof Error ? error.message : 'ring failed';
+    await collectCallbackInstead(current, lead, config, `ring_failed: ${message}`, TRANSFER_NO_ANSWER_LINE);
+    return true;
+  }
+  const afterRing = await getSession(fresh.id);
+  state.transferOperatorId = afterRing?.operatorCallControlId ?? null;
+  if (!afterRing || afterRing.status === 'ended') {
+    await hangupOperatorLeg(state.transferOperatorId);
+    releaseOperator(fresh.id);
+    return true;
+  }
+  if ((state.transferPhase as string) === 'ringing') noteOperatorRinging(fresh.id);
+  if ((state.transferPhase as string) === 'ringing') await updateSession(fresh.id, { stage: 'interested', outcome: 'transfer_ringing' });
+  await appendEvent(fresh.campaignId, 'transfer', `${lead.businessName} is interested (${intent.reason}); Daniel handed off and Don's phone is ringing.`, {
+    callId: fresh.id,
+    leadId: fresh.leadId,
+    detail: { reason: intent.reason, operatorCallControlId: state.transferOperatorId },
+  });
+  if ((state.transferPhase as string) !== 'ringing') return true; // answered while the dial request was in flight
+  clearTransferTimer(state);
+  state.transferTimer = setTimeout(() => {
+    void onTransferNoAnswer(fresh.id, 'ring_timeout').catch((error) => console.error('[campaign] transfer timeout failed:', error));
+  }, transferRingTimeoutMs());
+  return true;
+}
+
+async function onTransferAnswered(sessionId: string): Promise<void> {
+  const state = runtime.get(sessionId);
+  if (!state || state.transferPhase !== 'ringing') return;
+  clearTransferTimer(state);
+  state.transferPhase = 'connected';
+  noteOperatorJoined(sessionId);
+  const session = await getSession(sessionId);
+  if (!session) return;
+  await updateSession(sessionId, { outcome: 'transferred_live' });
+  await appendEvent(session.campaignId, 'transfer', 'Don answered and is on the line with the prospect. Daniel stays silent.', {
+    callId: sessionId,
+    leadId: session.leadId,
+  });
+}
+
+async function onTransferNoAnswer(sessionId: string, cause: string): Promise<void> {
+  const state = runtime.get(sessionId);
+  if (!state || state.transferPhase !== 'ringing') return;
+  clearTransferTimer(state);
+  state.transferPhase = 'done';
+  const operatorId = state.transferOperatorId;
+  releaseOperator(sessionId);
+  const session = await getSession(sessionId);
+  if (!session || session.status === 'ended') {
+    await hangupOperatorLeg(operatorId);
+    return;
+  }
+  await hangupOperatorLeg(operatorId);
+  const campaign = await getCampaign(session.campaignId);
+  if (!campaign) return;
+  await updateSession(sessionId, { stage: 'callback', outcome: 'transfer_no_answer' });
+  await appendEvent(session.campaignId, 'transfer_no_answer', `Don did not answer the live transfer (${cause}). Daniel is collecting an email and callback time.`, {
+    callId: sessionId,
+    leadId: session.leadId,
+    detail: { cause },
+  });
+  await danielSays(sessionId, TRANSFER_NO_ANSWER_LINE, campaignConfig(campaign));
+}
+
+/** Prospect opted out while Don was being rung or talking: drop Don's leg and end the call as DNC. */
+async function stopTransferForOptOut(sessionId: string): Promise<void> {
+  const state = runtime.get(sessionId);
+  const session = await getSession(sessionId);
+  if (!state || !session) return;
+  clearTransferTimer(state);
+  state.transferPhase = 'done';
+  await hangupOperatorLeg(session.operatorCallControlId);
+  releaseOperator(sessionId);
+  await updateSession(sessionId, { stage: 'dnc', outcome: 'dnc' });
+  if (session.leadId && !session.testCall) {
+    const lead = await getLead(session.leadId);
+    if (lead?.phoneE164) await addDnc(lead.phoneE164, 'opt-out during transfer', 'spoken_opt_out', session.campaignId);
+    await patchLead(session.leadId, { callStatus: 'dnc', outcome: 'dnc' });
+  }
+  await appendEvent(session.campaignId, 'dnc', 'Prospect asked not to be called during the live transfer. Number added to the internal DNC list.', { callId: sessionId, leadId: session.leadId });
+  if (session.customerCallControlId) {
+    await telnyx('POST', `/calls/${encodeURIComponent(session.customerCallControlId)}/actions/hangup`, {}).catch(() => undefined);
+  }
+}
+
+/** Operator (Matthew) leg events. Returns true when handled here. */
+function decodeLegClientState(raw: unknown): { sessionId?: string; role?: string } | null {
+  try { return JSON.parse(Buffer.from(String(raw ?? ''), 'base64').toString()) as { sessionId?: string; role?: string }; } catch { return null; }
+}
+
+async function handleOperatorLegEvent(session: SessionRow, eventType: string, payload: Record<string, unknown>, legCallControlId?: string): Promise<boolean> {
+  const state = runtime.get(session.id);
+  const legId = legCallControlId ?? session.operatorCallControlId;
+  const autoTransfer = Boolean(state?.transferPhase && state.transferOperatorId && state.transferOperatorId === legId);
+  // A stale leg from an earlier manual join on this call is not the transfer leg.
+  if (state?.transferOperatorId && legId && state.transferOperatorId !== legId && eventType === 'call.hangup') return true;
+  if (eventType === 'call.answered') {
+    if (state?.transferPhase === 'ringing') await onTransferAnswered(session.id);
+    else noteOperatorJoined(session.id);
+    return true;
+  }
+  if (eventType === 'call.hangup') {
+    const cause = String(payload.hangup_cause ?? '');
+    if (state?.transferPhase === 'ringing' && autoTransfer) {
+      await onTransferNoAnswer(session.id, cause || 'operator_leg_ended');
+      return true;
+    }
+    releaseOperator(session.id);
+    if (state?.transferPhase === 'connected') {
+      state.transferPhase = 'done';
+      // Don hung up but the prospect is still on the line: let Daniel close politely.
+      const live = await getSession(session.id);
+      const campaign = live ? await getCampaign(live.campaignId) : null;
+      if (live && campaign && live.status !== 'ended' && live.customerCallControlId) {
+        await danielSays(live.id, 'Thanks for your time today. Have a great day. Goodbye.', campaignConfig(campaign));
+        setTimeout(() => {
+          void telnyx('POST', `/calls/${encodeURIComponent(live.customerCallControlId!)}/actions/hangup`, {}).catch(() => undefined);
+        }, 4000);
+      }
+      return true;
+    }
+    // A manual listen/whisper/barge leg ending must not end the prospect's call.
+    return true;
+  }
+  // Other operator-leg events (ringing, playback, transcription) are not the prospect's.
+  return true;
+}
+
 async function onHangup(session: SessionRow, recordingUrl?: string | null, hangupCause?: string | null): Promise<void> {
   const endedAt = new Date();
   const answeredAt = session.answeredAt;
@@ -979,6 +1237,9 @@ async function onHangup(session: SessionRow, recordingUrl?: string | null, hangu
   if (state?.helloTimer) clearTimeout(state.helloTimer);
   if (state?.durationTimer) clearTimeout(state.durationTimer);
   if (state?.turnTimer) clearTimeout(state.turnTimer);
+  clearTransferTimer(state);
+  if (state?.transferPhase === 'ringing') void hangupOperatorLeg(state.transferOperatorId);
+  releaseOperator(session.id);
   clearHelloTimers(state);
   runtime.delete(session.id);
   closeCampaignStream(session.customerCallControlId);
@@ -1007,7 +1268,18 @@ export async function handleCampaignWebhook(body: Record<string, unknown>): Prom
   if (!callControlId) return;
   const session = await getSessionByControlId(callControlId);
   if (!session) {
+    // An operator leg event can arrive before joinLiveCall saved its call_control_id.
+    const leg = decodeLegClientState(payload.client_state);
+    const byState = leg?.sessionId && leg.role && leg.role !== 'customer' ? await getSession(leg.sessionId) : null;
+    if (byState) {
+      await handleOperatorLegEvent(byState, eventType, payload, callControlId);
+      return;
+    }
     if (eventType === 'call.initiated') await onInboundInitiated(payload, callControlId);
+    return;
+  }
+  if (session.operatorCallControlId === callControlId && session.customerCallControlId !== callControlId) {
+    await handleOperatorLegEvent(session, eventType, payload, callControlId);
     return;
   }
   if (eventType === 'call.answered' && session.customerCallControlId === callControlId) {
@@ -1102,7 +1374,7 @@ export async function reconcileOutboundCampaignCalls(): Promise<number> {
   return updated;
 }
 
-export async function joinLiveCall(sessionId: string, role: 'monitor' | 'whisper' | 'barge'): Promise<void> {
+export async function joinLiveCall(sessionId: string, role: 'monitor' | 'whisper' | 'barge', options: { ringTimeoutSecs?: number } = {}): Promise<void> {
   const session = await getSession(sessionId);
   if (!session || ['ended', 'failed'].includes(session.status)) throw new Error('That call is not live.');
   const operator = process.env.TELNYX_OWNER_NUMBER || process.env.OUTBOUND_CAMPAIGN_OPERATOR_NUMBER;
@@ -1113,7 +1385,7 @@ export async function joinLiveCall(sessionId: string, role: 'monitor' | 'whisper
   const hook = webhookUrl();
   if (!connectionId || !hook) throw new Error('Call bridge connection is not configured.');
   const campaign = await getCampaign(session.campaignId);
-  const ringTimeoutSecs = campaign ? campaignConfig(campaign).cadence.ringTimeoutSecs || 40 : 40;
+  const ringTimeoutSecs = options.ringTimeoutSecs ?? (campaign ? campaignConfig(campaign).cadence.ringTimeoutSecs || 40 : 40);
   const json = await telnyx('POST', '/calls', {
     connection_id: connectionId,
     from,
@@ -1132,6 +1404,7 @@ export async function joinLiveCall(sessionId: string, role: 'monitor' | 'whisper
   });
   const data = json.data as { call_control_id?: string } | undefined;
   await updateSession(sessionId, { operatorCallControlId: data?.call_control_id ?? null, operatorJoinRole: role });
+  noteOperatorRinging(sessionId);
   await appendEvent(session.campaignId, 'join', `Operator joined as ${role}.`, { callId: sessionId, leadId: session.leadId });
 }
 
@@ -1141,10 +1414,9 @@ export async function takeoverCall(sessionId: string): Promise<void> {
   await stopSpeaking(session);
   if (session.customerCallControlId) {
     try {
-      await telnyx('POST', `/calls/${encodeURIComponent(session.customerCallControlId)}/actions/speak`, {
-        payload: 'Hold on a moment, I am bringing Don on the line.',
-        voice: 'female',
-      });
+      // Speak the handoff in the agent's own voice (Cartesia for Daniel), not Telnyx's generic voice.
+      const campaign = await getCampaign(session.campaignId);
+      if (campaign) await speakOnCall(session, 'Hold on a moment, I am bringing Don on the line.', campaignConfig(campaign));
     } catch {
       // Warm handoff line is best-effort.
     }

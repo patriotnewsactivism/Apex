@@ -38,6 +38,8 @@ export interface BrainResult {
   provider: string;
   latencyMs: number;
   reason?: string;
+  /** The brain ended its reply with [TRANSFER]: the prospect is interested and should be handed to Don. */
+  transfer?: boolean;
 }
 
 const HOLD_RE = /\b(one second|one sec|a second|just a sec|hold on|hang on|hold please|please hold|give me a (second|minute|moment)|one moment|a moment|let me (check|see|look|grab|get)|bear with me|wait a (second|minute|moment))\b/i;
@@ -150,6 +152,7 @@ Rules:
 - If they sincerely ask whether you are an AI, a robot, or a real person, be honest: you are an AI assistant calling for ${seller}.
 - Never invent prices, promises, or facts about their business beyond the lead facts below.
 - Never say "looking for not" or read placeholder text.
+- Live transfer: if the person is clearly interested (says yes to getting the website fixed, asks about pricing or details after showing interest, asks to talk to Don or a person, or is ready to sign up), reply briefly and end your reply with the exact token [TRANSFER]. Never add [TRANSFER] for voicemail, phone menus, gatekeepers, or anyone who is not interested.
 
 Lead facts:
 ${facts}
@@ -210,11 +213,15 @@ export async function generateBrainReply(input: BrainInput): Promise<BrainResult
   const messages = buildBrainMessages(input);
   const deadline = started + brainTimeoutMs();
   let lastReason = 'error';
+  let sawTransfer = false;
   for (const model of models) {
     const remaining = deadline - Date.now();
     if (remaining < 150) { lastReason = 'timeout'; break; }
     try {
-      const raw = await groqChat(model, messages, AbortSignal.timeout(remaining));
+      const rawReply = await groqChat(model, messages, AbortSignal.timeout(remaining));
+      const transfer = /\[\s*transfer\s*\]/i.test(rawReply);
+      if (transfer) sawTransfer = true;
+      const raw = rawReply.replace(/\[\s*transfer\s*\]/gi, ' ');
       const full = cleanSpokenReply(raw, 4);
       const reply = cleanSpokenReply(raw, 3);
       if (!reply) { lastReason = 'empty'; continue; }
@@ -222,11 +229,12 @@ export async function generateBrainReply(input: BrainInput): Promise<BrainResult
       if (isBareAcknowledgment(reply)) { lastReason = 'bare_ack'; continue; }
       // Check repeats on the full reply too, so cutting to one sentence cannot hide a repeat.
       if (repeatsEarlierLine(full, input.transcript) || repeatsEarlierLine(reply, input.transcript)) { lastReason = 'repeat'; continue; }
-      return { reply, provider: `groq:${model}`, latencyMs: Date.now() - started };
+      return { reply, provider: `groq:${model}`, latencyMs: Date.now() - started, ...(transfer ? { transfer: true } : {}) };
     } catch (error) {
       lastReason = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError') ? 'timeout' : 'error';
       if (lastReason === 'timeout') break;
     }
   }
-  return { reply: null, provider: 'groq', latencyMs: Date.now() - started, reason: lastReason };
+  // Keep the transfer signal even when the spoken reply itself was unusable; the keyword check still gates it.
+  return { reply: null, provider: 'groq', latencyMs: Date.now() - started, reason: lastReason, ...(sawTransfer ? { transfer: true } : {}) };
 }
