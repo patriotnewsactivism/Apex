@@ -95,3 +95,28 @@ describe('Warmer smiling Cartesia emotion & brain prompt (zero speed/pitch/tempo
     expect(sys).toMatch(/new website going up/i);
   });
 });
+
+
+describe('Voicemail exact WAV hangup timing & conversational AI receptionist (District Smiles)', () => {
+  it('computes exact WAV playback duration and keeps fallback ~2 s after audio ends (never 60 s dead air)', async () => {
+    const { wavDurationMs, voicemailHangupFallbackMs } = await import('../outbound-call-campaign-dialer.js');
+    // Build a minimal valid 44-byte RIFF/WAVE header for 15.0 s of 24 kHz 16-bit mono PCM (720,000 data bytes)
+    const dataBytes = 15 * 48_000;
+    const buf = new Uint8Array(44 + dataBytes);
+    buf.set([0x52, 0x49, 0x46, 0x46], 0); // RIFF
+    const dv = new DataView(buf.buffer);
+    dv.setUint32(28, 48_000, true); // byteRate = 24000 * 1 * 2
+    buf.set([0x64, 0x61, 0x74, 0x61], 36); // data
+    dv.setUint32(40, dataBytes, true);
+    expect(wavDurationMs(buf)).toBe(15_000);
+    expect(voicemailHangupFallbackMs(15_000, 'short msg')).toBe(17_000);
+    expect(voicemailHangupFallbackMs(null, 'word '.repeat(40))).toBeLessThan(25_000);
+  });
+
+  it('classifies District Smiles AI receptionist ("Katie, an AI receptionist... leave a message") as ai_receptionist, not voicemail', async () => {
+    const { classifyMachineTranscript } = await import('@workspace/core');
+    const katie = "Thank you for choosing Two Aces Dentistry at Tenlytown. My name is Katie, an AI receptionist. How may I assist you? Dr. Kasam is currently unavailable. If you'd like to leave a message regarding our website, please text us at 202-363-4361.";
+    expect(classifyMachineTranscript(katie)).toBe('ai_receptionist');
+    expect(classifyMachineTranscript('Please leave a message after the beep.')).toBe('voicemail');
+  });
+});
