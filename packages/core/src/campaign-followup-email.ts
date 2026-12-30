@@ -115,14 +115,22 @@ export function phoneNumbersIn(text: string): string[] {
 }
 
 export function extractSpokenEmail(text: string): string | null {
+  // If this is a multi-line call transcript, inspect ONLY the prospect's (Them:) lines
+  // so Daniel's own spoken email (e.g. daniel@donmatthews.live in voicemail) is never captured.
+  const lines = text.split('\n');
+  const hasSpeakerTags = lines.some((l) => /^(Agent|Them):/i.test(l.trim()));
+  const scoped = hasSpeakerTags
+    ? lines.filter((l) => /^Them:/i.test(l.trim())).map((l) => l.replace(/^Them:\s*/i, '')).join(' ')
+    : text;
+  text = scoped;
   const direct = text.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i);
-  if (direct) return direct[0].toLowerCase();
+  if (direct && !/@donmatthews\.live$/i.test(direct[0])) { const found = direct[0].toLowerCase(); return /@donmatthews\.live$/i.test(found) ? null : found; }
   const spoken = text.toLowerCase()
     .replace(/\s+at\s+/g, '@')
     .replace(/\s+dot\s+/g, '.')
     .replace(/\s+/g, '');
   const match = spoken.match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/);
-  return match?.[0] ?? null;
+  return match?.[0] && !/@donmatthews\.live$/i.test(match[0]) ? match[0] : null;
 }
 
 export function spellEmailForSpeech(email: string): string {

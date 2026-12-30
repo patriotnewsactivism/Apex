@@ -10,6 +10,7 @@ import {
 } from '@workspace/db';
 import {
   classifySessionVoicemail,
+  isPickupHangupSession,
   conversionRates,
   defaultCampaignConfig,
   flagLeadForState,
@@ -229,11 +230,15 @@ export async function campaignFunnel(campaignId: string): Promise<FunnelCounts &
   let voicemailLeft = 0;
   let voicemailNoMessage = 0;
   let answered = 0;
+  let pickupHangup = 0;
   for (const row of nonTest) {
     const vm = classifySessionVoicemail(row);
     if (vm === 'voicemail_left') voicemailLeft += 1;
     else if (vm === 'voicemail_no_message') voicemailNoMessage += 1;
-    else if (row.answeredAt) answered += 1;
+    else if (row.answeredAt) {
+      answered += 1;
+      if (row.outcome === 'pickup_hangup' || isPickupHangupSession(row)) pickupHangup += 1;
+    }
   }
   const voicemail = voicemailLeft + voicemailNoMessage;
   const minutesToday = minutesTodayChicago(sessions);
@@ -245,6 +250,7 @@ export async function campaignFunnel(campaignId: string): Promise<FunnelCounts &
   const funnel: FunnelCounts = {
     dialed,
     answered,
+    pickupHangup,
     voicemail,
     voicemailLeft,
     voicemailNoMessage,

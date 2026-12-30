@@ -555,11 +555,22 @@ export function lookingForLine(decisionMakerName: string | null | undefined): st
   return WEBSITE_HANDLER_ASK;
 }
 
+export function callerAlreadyNamedSelf(
+  callerHello: string | null | undefined,
+  decisionMakerName: string | null | undefined,
+): boolean {
+  const first = decisionMakerFirstName(decisionMakerName);
+  if (!first || !callerHello?.trim()) return false;
+  const escaped = first.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`\\b${escaped}\\b`, 'i').test(callerHello);
+}
+
 export function callGreeting(
   config: CampaignAgentConfig,
   discloseAi: boolean,
   decisionMakerName: string | null | undefined,
   websiteProblem?: string | null,
+  callerHello?: string | null,
 ): string {
   const who = config.spokenName?.trim() || config.callerName.trim() || 'Daniel';
   const seller = spokenSellerName(config);
@@ -567,6 +578,9 @@ export function callGreeting(
   const first = decisionMakerFirstName(decisionMakerName);
   const problem = websiteProblem?.trim() ? plainEnglishWebsiteProblem(websiteProblem) : '';
   const problemLine = problem ? ` I was checking your site and noticed ${problem}.` : '';
+  if (first && callerAlreadyNamedSelf(callerHello, decisionMakerName)) {
+    return `Hey ${first}, this is ${who} with ${seller}.${problemLine} Are you the one who handles the website?`;
+  }
   if (first) return `Hey, this is ${who} with ${seller}.${problemLine} I'm looking for ${first}.`;
   return `Hey, this is ${who} with ${seller}.${problemLine} ${WEBSITE_HANDLER_ASK}`;
 }
@@ -781,17 +795,20 @@ export function offerUrgencyLine(offer: CampaignOfferConfig, at: Date): string {
   return '';
 }
 
+export const FIXED_YEAR_END_SPECIAL_SPEECH =
+  'Right now through December 31, a one-page site is $500, and our optional $150 a month maintenance plan is free for your first three months — a $450 value.';
+
 export function activeOfferSpeech(config: OutboundCampaignConfig, at: Date): string {
   if (!offerIsActive(config.offer, at)) return '';
   if (config.offer.text.trim() === DEFAULT_OFFER_TEXT) {
-    return 'Through December 31, a one-page site is $500, and we waive the $150 a month care plan for the first 3 months.';
+    return FIXED_YEAR_END_SPECIAL_SPEECH;
   }
   return config.offer.text.trim();
 }
 
-export function buildCallScript(lead: ParsedLeadRow, config: OutboundCampaignConfig, at: Date): { opening: string; script: string; aiDisclosure: boolean; timezone: string | null } {
+export function buildCallScript(lead: ParsedLeadRow, config: OutboundCampaignConfig, at: Date, callerHello?: string | null): { opening: string; script: string; aiDisclosure: boolean; timezone: string | null } {
   const timezone = timezoneForLead(lead.state, lead.phoneE164);
-  const opening = stripStageDirections(callGreeting(config.agent, false, lead.decisionMakerName, lead.websiteProblem));
+  const opening = stripStageDirections(callGreeting(config.agent, false, lead.decisionMakerName, lead.websiteProblem, callerHello));
   const vars = leadTemplateVars(lead, config.agent, opening, config.offer);
   vars.offer = activeOfferSpeech(config, at);
   const script = renderCampaignTemplate(config.agent.scriptTemplate, vars).replace(/\s+/g, ' ').trim();
@@ -896,10 +913,24 @@ export function detectStage(text: string, current: CallStage = 'opening'): CallS
   if (/\b(book|schedule|calendar|tomorrow|quote|send (me )?a quote)\b/.test(value)) return 'booking';
   if (/\b(deposit|two fifty|250|start (the|this) (job|work)|let's do it|lets do it)\b/.test(value)) return 'interested';
   if (/\b(interested|sounds good|tell me more|how much|pricing)\b/.test(value)) return 'interested';
-  if (/\b(too expensive|already have|no budget|who is this)\b/.test(value)) return 'objection';
+  if (/\b(too expensive|too much|no way|can'?t afford|out of (?:my |our )?budget|no budget|tight budget|don'?t have (?:the )?(?:money|budget)|already have|who is this)\b/.test(value)) return 'objection';
   if (confirmsDecisionMaker(text, null) && current !== 'gatekeeper') return 'decision_maker';
   if (/\b(who('s| is) calling|hold on)\b/.test(value)) return 'gatekeeper';
   return current;
+}
+
+const FAREWELL_UTTERANCE_RE = /^\s*(?:ok(?:ay)?[,.]?\s*)?(?:well[,.]?\s*)?(?:all\s+right[,.]?\s*)?(?:thanks?(?:\s+(?:so\s+much|a\s+lot|you(?:\s+(?:so\s+much|very\s+much))?))?|thank\s+you(?:\s+(?:so\s+much|very\s+much))?|bye(?:\s+bye)?|goodbye|good\s+bye|have\s+a\s+(?:good|great|nice)\s+(?:day|one|rest\s+of\s+your\s+day)|take\s+care|see\s+ya|talk\s+to\s+you\s+later)(?:[,\s]+(?:thanks?|thank\s+you|bye|goodbye|have\s+a\s+(?:good|great|nice)\s+(?:day|one)|take\s+care|daniel))?[.!\s]*$/i;
+
+export function isFarewellUtterance(text: string | null | undefined): boolean {
+  const t = (text ?? '').trim();
+  if (!t || t.includes('?')) return false;
+  return FAREWELL_UTTERANCE_RE.test(t);
+}
+
+export function isClosingAgentReply(text: string | null | undefined): boolean {
+  const t = (text ?? '').trim();
+  if (!t || t.includes('?')) return false;
+  return /\b(goodbye|good bye|have a (?:good|great|nice) (?:day|one)|take care|thanks for your time|talk soon)\b/i.test(t);
 }
 
 export function detectSentiment(text: string): CallSentiment {
@@ -1089,6 +1120,9 @@ export function nextConversationTurn(input: {
   }
   if (agentTurnCount(input.transcript) >= 14) {
     return wrap('loop_ended', 'I do not want to keep you. Thanks for your time. Goodbye.');
+  }
+  if (isFarewellUtterance(utterance) && agentTurnCount(input.transcript) >= 2) {
+    return wrap(input.stage === 'booking' ? 'appointment_set' : 'no_decision', 'Thanks so much, have a great day. Goodbye.');
   }
   if (asksIfHumanOrAi(utterance)) {
     return {
@@ -1282,7 +1316,15 @@ export function nextConversationTurn(input: {
     };
   }
   if (stage === 'objection') {
-    return { reply: 'Understood. If it helps later, we can send a short quote with no obligation.', stage, hangup: false, outcome: null };
+    if (/\b(too expensive|too much|no way|can'?t afford|budget|money|cost|price|afford)\b/i.test(utterance)) {
+      return {
+        reply: "Totally get it — we do have a $500 one-page option, or I can check back in a few months. What's the best email to send you a quick overview with zero pressure?",
+        stage,
+        hangup: false,
+        outcome: null,
+      };
+    }
+    return { reply: "Understood. I'd be happy to check back later — what's the best email to send a quick overview with zero pressure?", stage, hangup: false, outcome: null };
   }
   if (/best email to send you|Let me read that back|still the best email/i.test(input.transcript)) {
     return emailTurn(input.transcript, utterance, input.lead.businessEmail || '');
@@ -1420,6 +1462,7 @@ export function summarizeTranscript(transcript: string, outcome: string | null):
 export interface FunnelCounts {
   dialed: number;
   answered: number;
+  pickupHangup: number;
   voicemail: number;
   voicemailLeft: number;
   voicemailNoMessage: number;
@@ -1594,6 +1637,7 @@ function upgradeAllowedStates(states: string[]): string[] {
 
 export const CAMPAIGN_CALL_OUTCOMES = [
   'connected',
+  'pickup_hangup',
   'voicemail',
   'voicemail_no_message',
   'appointment_set',

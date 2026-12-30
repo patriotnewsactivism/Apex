@@ -39,12 +39,14 @@ type StreamSession = {
   keepAlive: ReturnType<typeof setInterval> | null;
   playToken: number;
   playQueue: Buffer[];
-  playTimer: ReturnType<typeof setInterval> | null;
+  playTimer: ReturnType<typeof setTimeout> | null;
   playCarry: Buffer;
   playing: boolean;
   onPlayEnd: (() => void) | null;
   lastLinearSample: number;
   utteranceFadedIn: boolean;
+  nextFrameAtMs: number;
+
 };
 
 const sessions = new Map<string, StreamSession>();
@@ -68,7 +70,8 @@ function getOrCreate(callControlId: string): StreamSession {
     s = {
       callControlId, socket: null, bidirectional: false, deepgram: null, deepgramReady: false, deepgramFailed: false,
       pendingAudio: [], segments: [], interim: '', lastVoiceAtMs: 0, speechActive: false, keepAlive: null,
-      playToken: 0, playQueue: [], playTimer: null, playCarry: Buffer.alloc(0), playing: false, onPlayEnd: null, lastLinearSample: 0, utteranceFadedIn: false,
+      playToken: 0, playQueue: [], playTimer: null, playCarry: Buffer.alloc(0), playing: false, onPlayEnd: null, lastLinearSample: 0, utteranceFadedIn: false, nextFrameAtMs: 0,
+
     };
     sessions.set(callControlId, s);
   }
@@ -99,7 +102,8 @@ export function streamSpeechActive(callControlId: string | null | undefined): bo
 }
 
 function deepgramUrl(): string {
-  const endpointing = Number(process.env.OUTBOUND_STREAM_ENDPOINTING_MS) || 300;
+  const endpointing = Number(process.env.OUTBOUND_STREAM_ENDPOINTING_MS) || 250;
+  const utteranceEnd = Number(process.env.OUTBOUND_STREAM_UTTERANCE_END_MS) || 700;
   const params = new URLSearchParams({
     model: process.env.OUTBOUND_STREAM_STT_MODEL || 'nova-3',
     encoding: 'mulaw',
@@ -107,7 +111,7 @@ function deepgramUrl(): string {
     channels: '1',
     interim_results: 'true',
     endpointing: String(endpointing),
-    utterance_end_ms: '1000',
+    utterance_end_ms: String(utteranceEnd),
     vad_events: 'true',
     smart_format: 'true',
     language: 'en-US',
@@ -230,9 +234,14 @@ export function closeCampaignStream(callControlId: string | null | undefined): v
 
 // ── Playback into the Telnyx bidirectional stream ──────────────────────────
 
-const FRAME_BYTES = 160; // 20 ms of 8 kHz mu-law (1 byte per sample, never splits s16le)
-const FADE_SAMPLES = 64; // 8 ms fade-in / fade-out at 8 kHz (within 5-10 ms target)
-const JOIN_RAMP_SAMPLES = 16; // 2 ms smoothing ramp if chunk boundary jumps > 2000
+const FRAME_BYTES = 160; // 20 ms of 8 kHz mu-law (1 byte/sample)
+const FRAME_MS = 20;
+const PREBUFFER_BYTES = FRAME_BYTES * 5; // 100 ms jitter pre-buffer before pacing starts
+const INITIAL_PRIME_FRAMES = 2; // 40 ms initial cushion in Telnyx's RTP playout buffer
+const MAX_CATCHUP_FRAMES = 3; // cap burst after event-loop pause
+const FADE_SAMPLES = 64; // 8 ms fade-in / fade-out at 8 kHz
+const JOIN_RAMP_SAMPLES = 16; // 2 ms smoothing ramp on chunk boundary jumps > 2000
+
 
 /** Decode ITU-T G.711 mu-law byte to signed 16-bit linear PCM. */
 export function mulawToLinear(byte: number): number {
@@ -255,39 +264,37 @@ export function linearToMulaw(sample: number): number {
   pcm += BIAS;
   let exponent = 7;
   for (let expMask = 0x4000; (pcm & expMask) === 0 && exponent > 0; exponent--, expMask >>= 1) {
-    // find highest set bit
+    // highest set bit
+
   }
   const mantissa = (pcm >> (exponent + 3)) & 0x0f;
   return (~(sign | (exponent << 4) | mantissa)) & 0xff;
 }
 
-/** Apply a linear fade-in (default 8 ms at 8 kHz) to a mu-law buffer in place. */
+
 export function applyMulawFadeIn(buf: Buffer, fadeSamples = FADE_SAMPLES): Buffer {
   const out = Buffer.from(buf);
   const n = Math.min(fadeSamples, out.length);
   for (let i = 0; i < n; i++) {
-    const gain = i / n;
-    out[i] = linearToMulaw(mulawToLinear(out[i]!) * gain);
+    out[i] = linearToMulaw(mulawToLinear(out[i]!) * (i / n));
+
   }
   return out;
 }
 
-/** Apply a linear fade-out (default 8 ms at 8 kHz) to the tail of a mu-law buffer. */
+
 export function applyMulawFadeOut(buf: Buffer, fadeSamples = FADE_SAMPLES): Buffer {
   const out = Buffer.from(buf);
   const n = Math.min(fadeSamples, out.length);
   const start = out.length - n;
   for (let i = 0; i < n; i++) {
-    const gain = (n - 1 - i) / n;
-    out[start + i] = linearToMulaw(mulawToLinear(out[start + i]!) * gain);
+    out[start + i] = linearToMulaw(mulawToLinear(out[start + i]!) * ((n - 1 - i) / n));
+
   }
   return out;
 }
 
-/**
- * Smooth a streaming chunk boundary when the step between prevLastSample and
- * nextChunk[0] would cause an audible click (> 2000 in 16-bit PCM).
- */
+
 export function smoothMulawChunkJoin(prevLastSample: number, nextChunk: Buffer, rampSamples = JOIN_RAMP_SAMPLES): Buffer {
   if (!nextChunk.length) return nextChunk;
   const firstSample = mulawToLinear(nextChunk[0]!);
@@ -296,22 +303,49 @@ export function smoothMulawChunkJoin(prevLastSample: number, nextChunk: Buffer, 
   const n = Math.min(rampSamples, out.length);
   for (let i = 0; i < n; i++) {
     const t = (i + 1) / (n + 1);
-    const target = mulawToLinear(out[i]!);
-    const blended = prevLastSample * (1 - t) + target * t;
-    out[i] = linearToMulaw(blended);
+    out[i] = linearToMulaw(prevLastSample * (1 - t) + mulawToLinear(out[i]!) * t);
+
   }
   return out;
 }
+
+/**
+ * Pure drift-compensated RTP pacer step: computes how many 20 ms frames are due
+ * at `nowMs` relative to `nextFrameAtMs`, advancing `nextFrameAtMs` by exact
+ * 20 ms increments so average rate stays exactly 50.000 fps (8000 Hz) with 0 drift.
+ */
+export function computePacerFramesDue(
+  nowMs: number,
+  nextFrameAtMs: number,
+  frameMs = FRAME_MS,
+  maxCatchup = MAX_CATCHUP_FRAMES,
+): { due: number; nextFrameAtMs: number; delayMs: number } {
+  if (nowMs < nextFrameAtMs) {
+    return { due: 0, nextFrameAtMs, delayMs: Math.max(1, Math.round(nextFrameAtMs - nowMs)) };
+  }
+  const behind = Math.floor((nowMs - nextFrameAtMs) / frameMs) + 1;
+  const due = Math.min(maxCatchup, behind);
+  // If we fell far behind (e.g. > 200 ms stall), resync clock so we don't burst endlessly
+  const next = behind > maxCatchup * 3 ? nowMs + frameMs : nextFrameAtMs + due * frameMs;
+  return { due, nextFrameAtMs: next, delayMs: Math.max(1, Math.round(next - nowMs)) };
+}
+
 
 function makeFadeToSilenceFrame(startSample: number, fadeSamples = FADE_SAMPLES): Buffer {
   const frame = Buffer.alloc(FRAME_BYTES, 0xff);
   const n = Math.min(fadeSamples, FRAME_BYTES);
   for (let i = 0; i < n; i++) {
-    const gain = (n - 1 - i) / n;
-    frame[i] = linearToMulaw(startSample * gain);
+    frame[i] = linearToMulaw(startSample * ((n - 1 - i) / n));
   }
   return frame;
 }
+
+function queuedBytes(s: StreamSession): number {
+  let n = s.playCarry.length;
+  for (const b of s.playQueue) n += b.length;
+  return n;
+}
+
 
 function sendFrame(s: StreamSession, frame: Buffer): void {
   if (!s.socket || s.socket.readyState !== 1) return;
@@ -319,27 +353,35 @@ function sendFrame(s: StreamSession, frame: Buffer): void {
   s.socket.send(JSON.stringify({ event: 'media', media: { payload: frame.toString('base64') } }));
 }
 
-function pump(s: StreamSession, token: number, generationDone: boolean): void {
-  if (s.playToken !== token) return;
+function pumpOneFrame(s: StreamSession, token: number, generationDone: boolean): boolean {
+  if (s.playToken !== token) return false;
+
   let buf = s.playCarry;
   while (buf.length < FRAME_BYTES && s.playQueue.length) {
     const next = s.playQueue.shift() as Buffer;
     const prev = buf.length > 0 ? mulawToLinear(buf[buf.length - 1]!) : s.lastLinearSample;
-    const smoothed = smoothMulawChunkJoin(prev, next);
-    buf = Buffer.concat([buf, smoothed]);
+    buf = Buffer.concat([buf, smoothMulawChunkJoin(prev, next)]);
+
   }
   if (buf.length >= FRAME_BYTES) {
     let frame = buf.subarray(0, FRAME_BYTES);
     const rest = buf.subarray(FRAME_BYTES);
-    // If this is the very last full frame of the utterance, fade out its tail.
     if (generationDone && s.playQueue.length === 0 && rest.length === 0) {
       frame = applyMulawFadeOut(frame);
     }
     sendFrame(s, frame);
     s.playCarry = rest;
-  } else {
-    s.playCarry = buf;
+    return true;
   }
+  s.playCarry = buf;
+  if (generationDone && s.playQueue.length === 0 && s.playCarry.length > 0) {
+    const faded = applyMulawFadeOut(s.playCarry);
+    sendFrame(s, Buffer.concat([faded, Buffer.alloc(FRAME_BYTES - faded.length, 0xff)]));
+    s.playCarry = Buffer.alloc(0);
+    s.lastLinearSample = 0;
+    return true;
+  }
+  return false;
 }
 
 export function stopStreamPlayback(callControlId: string | null | undefined): void {
@@ -349,7 +391,7 @@ export function stopStreamPlayback(callControlId: string | null | undefined): vo
   const wasPlaying = s.playing;
   const lastSample = s.lastLinearSample;
   s.playToken += 1;
-  if (s.playTimer) clearInterval(s.playTimer);
+  if (s.playTimer) clearTimeout(s.playTimer);
   s.playTimer = null;
   s.playQueue = [];
   s.playCarry = Buffer.alloc(0);
@@ -357,9 +399,10 @@ export function stopStreamPlayback(callControlId: string | null | undefined): vo
   s.onPlayEnd = null;
   s.lastLinearSample = 0;
   s.utteranceFadedIn = false;
+  s.nextFrameAtMs = 0;
   if (s.socket && s.socket.readyState === 1) {
     try {
-      // Short 8 ms fade-out before clearing on barge-in to prevent a hard click.
+
       if (wasPlaying && Math.abs(lastSample) > 256) {
         sendFrame(s, makeFadeToSilenceFrame(lastSample));
       }
@@ -382,9 +425,9 @@ export interface StreamSpeakOptions {
 }
 
 /**
- * Generate speech over the Cartesia websocket and play it into the call as chunks arrive.
- * Requests native 8 kHz pcm_mulaw (no resampling), applies an 8 ms fade-in/fade-out,
- * smooths chunk boundaries, and never injects hard silence mid-utterance on underrun.
+ * Generate speech over Cartesia WS and pace 20 ms 8 kHz mu-law frames into Telnyx
+ * using a 100 ms pre-buffer + drift-compensated monotonic clock (0 cumulative drift).
+
  */
 export function speakViaStream(callControlId: string, opts: StreamSpeakOptions): Promise<boolean> {
   const s = sessions.get(callControlId);
@@ -396,6 +439,7 @@ export function speakViaStream(callControlId: string, opts: StreamSpeakOptions):
   s.utteranceFadedIn = false;
   return new Promise<boolean>((resolve) => {
     let started = false;
+    let pacerStarted = false;
     let generationDone = false;
     let settled = false;
     const finish = (ok: boolean) => { if (!settled) { settled = true; resolve(ok); } };
@@ -407,30 +451,37 @@ export function speakViaStream(callControlId: string, opts: StreamSpeakOptions):
       finish(false);
       return;
     }
-    const startPump = () => {
-      if (s.playTimer) clearInterval(s.playTimer);
-      s.playTimer = setInterval(() => {
-        if (s.playToken !== token) return;
-        pump(s, token, generationDone);
-        const drained = s.playQueue.length === 0 && s.playCarry.length === 0;
-        if (generationDone && drained) {
-          if (s.playTimer) clearInterval(s.playTimer);
-          s.playTimer = null;
-          s.playing = false;
-          s.lastLinearSample = 0;
-          const end = s.onPlayEnd;
-          s.onPlayEnd = null;
-          end?.();
-        } else if (generationDone && s.playQueue.length === 0 && s.playCarry.length > 0) {
-          // Last partial frame: apply fade-out before padding with mu-law silence (0xff).
-          const faded = applyMulawFadeOut(s.playCarry);
-          sendFrame(s, Buffer.concat([faded, Buffer.alloc(FRAME_BYTES - faded.length, 0xff)]));
-          s.playCarry = Buffer.alloc(0);
-          s.lastLinearSample = 0;
-        }
-        // On mid-utterance underrun (!generationDone && playCarry < FRAME_BYTES), hold playCarry
-        // instead of padding with hard 0xff silence so we never introduce a mid-word click.
-      }, 20);
+    const tick = () => {
+      if (s.playToken !== token) return;
+      const now = performance.now();
+      const step = computePacerFramesDue(now, s.nextFrameAtMs);
+      s.nextFrameAtMs = step.nextFrameAtMs;
+      for (let i = 0; i < step.due; i++) {
+        if (!pumpOneFrame(s, token, generationDone)) break;
+      }
+      const drained = s.playQueue.length === 0 && s.playCarry.length === 0;
+      if (generationDone && drained) {
+        s.playTimer = null;
+        s.playing = false;
+        s.lastLinearSample = 0;
+        const end = s.onPlayEnd;
+        s.onPlayEnd = null;
+        end?.();
+        return;
+      }
+      s.playTimer = setTimeout(tick, step.delayMs);
+    };
+    const maybeStartPacer = () => {
+      if (pacerStarted || s.playToken !== token) return;
+      if (!generationDone && queuedBytes(s) < PREBUFFER_BYTES) return;
+      pacerStarted = true;
+      // Prime Telnyx's RTP playout buffer with 2 frames (40 ms) so network jitter never underruns
+      for (let i = 0; i < INITIAL_PRIME_FRAMES; i++) {
+        if (!pumpOneFrame(s, token, generationDone)) break;
+      }
+      s.nextFrameAtMs = performance.now() + FRAME_MS;
+      s.playTimer = setTimeout(tick, FRAME_MS);
+
     };
     s.onPlayEnd = () => opts.onEnd?.();
     const firstAudioTimeout = setTimeout(() => {
@@ -478,12 +529,13 @@ export function speakViaStream(callControlId: string, opts: StreamSpeakOptions):
         if (!started) {
           started = true;
           clearTimeout(firstAudioTimeout);
-          startPump();
           opts.onFirstAudio?.();
           finish(true);
         }
+        maybeStartPacer();
       } else if (msg.type === 'done') {
         generationDone = true;
+        maybeStartPacer();
         if (!started) {
           clearTimeout(firstAudioTimeout);
           s.playing = false;
@@ -492,6 +544,7 @@ export function speakViaStream(callControlId: string, opts: StreamSpeakOptions):
         try { ws.close(); } catch { /* ignore */ }
       } else if (msg.type === 'error') {
         generationDone = true;
+        maybeStartPacer();
         if (!started) {
           clearTimeout(firstAudioTimeout);
           s.playing = false;
@@ -507,10 +560,11 @@ export function speakViaStream(callControlId: string, opts: StreamSpeakOptions):
         finish(false);
       } else {
         generationDone = true;
+        maybeStartPacer();
       }
     });
     ws.addEventListener('close', () => {
-      if (started) generationDone = true;
+      if (started) { generationDone = true; maybeStartPacer(); }
       else {
         clearTimeout(firstAudioTimeout);
         finish(false);
