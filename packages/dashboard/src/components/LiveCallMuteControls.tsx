@@ -1,21 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { MicOff, Volume2, VolumeX } from 'lucide-react';
 import { api } from '../lib/api.js';
-
-function decodeMulaw(payload: string): Float32Array<ArrayBuffer> {
-  const binary = atob(payload);
-  const out = new Float32Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) {
-    const mu = ~binary.charCodeAt(i) & 0xff;
-    const sign = mu & 0x80;
-    const exponent = (mu >> 4) & 0x07;
-    const mantissa = mu & 0x0f;
-    let sample = ((mantissa << 3) + 0x84) << exponent;
-    sample -= 0x84;
-    out[i] = (sign ? -sample : sample) / 32768;
-  }
-  return out;
-}
+import { createListenAudioPlayer, type ListenAudioPlayer } from '../lib/listenAudioPlayer.js';
 
 function buttonStyle(active: boolean): React.CSSProperties {
   return {
@@ -46,10 +32,8 @@ export function LiveCallMuteControls({
   initialAgentMuted: boolean;
   onChanged: () => void;
 }) {
-  const ctx = useRef<AudioContext | null>(null);
-  const gain = useRef<GainNode | null>(null);
+  const player = useRef<ListenAudioPlayer | null>(null);
   const socket = useRef<WebSocket | null>(null);
-  const sources = useRef(new Set<AudioBufferSourceNode>());
   const localMutedRef = useRef(false);
   const startingRef = useRef(false);
   const mounted = useRef(true);
@@ -71,22 +55,15 @@ export function LiveCallMuteControls({
       mounted.current = false;
       if (socket.current) {
         socket.current.onmessage = null;
+        socket.current.onerror = null;
+        socket.current.onclose = null;
         socket.current.close();
         socket.current = null;
       }
-      for (const src of sources.current) {
-        try {
-          src.stop();
-        } catch {
-          /* already stopped */
-        }
+      if (player.current) {
+        void player.current.close();
+        player.current = null;
       }
-      sources.current.clear();
-      if (ctx.current) {
-        void ctx.current.close().catch(() => undefined);
-        ctx.current = null;
-      }
-      gain.current = null;
     };
   }, []);
 
@@ -94,47 +71,51 @@ export function LiveCallMuteControls({
     if (startingRef.current || on) return;
     startingRef.current = true;
     setError(null);
+    let createdPlayer: ListenAudioPlayer | null = null;
     try {
+      // Create and resume AudioContext inside the user click gesture before awaiting network calls.
+      createdPlayer = await createListenAudioPlayer({ initialMuted: localMutedRef.current });
+      if (!mounted.current) {
+        await createdPlayer.close();
+        return;
+      }
       const { ticket } = await api.auth.websocketTicket();
-      if (!mounted.current) return;
+      if (!mounted.current) {
+        await createdPlayer.close();
+        return;
+      }
+      player.current = createdPlayer;
       const proto = location.protocol === 'https:' ? 'wss' : 'ws';
       const ws = new WebSocket(
         `${proto}://${location.host}/api/outbound-campaigns/listen?callId=${encodeURIComponent(callId)}&ticket=${encodeURIComponent(ticket)}`,
       );
+      ws.binaryType = 'arraybuffer';
       socket.current = ws;
-      const audio = new AudioContext({ sampleRate: 8000 });
-      ctx.current = audio;
-      const output = audio.createGain();
-      output.gain.value = localMutedRef.current ? 0 : 1;
-      output.connect(audio.destination);
-      gain.current = output;
       ws.onmessage = (event) => {
-        try {
-          const msg = JSON.parse(String(event.data)) as {
-            event?: string;
-            media?: { payload?: string };
-          };
-          if (msg.event !== 'media' || !msg.media?.payload || localMutedRef.current) return;
-          const samples = decodeMulaw(msg.media.payload);
-          const buffer = audio.createBuffer(1, samples.length, 8000);
-          buffer.copyToChannel(samples, 0);
-          const src = audio.createBufferSource();
-          src.buffer = buffer;
-          src.connect(output);
-          sources.current.add(src);
-          src.onended = () => {
-            sources.current.delete(src);
-          };
-          src.start();
-        } catch {
-          // Ignore malformed frames.
+        const activePlayer = player.current;
+        if (!activePlayer) return;
+        if (event.data instanceof ArrayBuffer) {
+          activePlayer.pushBinaryMulaw(event.data);
+        } else if (typeof event.data === 'string') {
+          activePlayer.pushTextMessage(event.data);
         }
       };
       ws.onerror = () => {
         if (mounted.current) setError('The browser listen-in connection failed.');
       };
+      ws.onclose = () => {
+        if (socket.current === ws) socket.current = null;
+        if (player.current) {
+          void player.current.close();
+          player.current = null;
+        }
+        if (mounted.current) setOn(false);
+      };
       setOn(true);
     } catch (err) {
+      if (createdPlayer && player.current !== createdPlayer) {
+        await createdPlayer.close();
+      }
       if (mounted.current) setError(err instanceof Error ? err.message : 'Could not start listening.');
     } finally {
       startingRef.current = false;
@@ -145,17 +126,7 @@ export function LiveCallMuteControls({
     const next = !localMutedRef.current;
     localMutedRef.current = next;
     setLocalMuted(next);
-    if (gain.current) gain.current.gain.value = next ? 0 : 1;
-    if (next) {
-      for (const src of sources.current) {
-        try {
-          src.stop();
-        } catch {
-          /* already stopped */
-        }
-      }
-      sources.current.clear();
-    }
+    player.current?.setMuted(next);
   };
 
   const toggleAgent = async () => {

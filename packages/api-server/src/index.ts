@@ -932,10 +932,13 @@ async function main() {
             return;
           }
           telnyxVoiceWss.handleUpgrade(request, socket, head, (ws) => {
-            const stop = addListenClient(callId, (payload) => {
-              if (ws.readyState === ws.OPEN) ws.send(payload);
+            const stop = addListenClient(callId, (data) => {
+              if (ws.readyState !== ws.OPEN) return;
+              if (typeof data !== 'string' && ws.bufferedAmount > 65536) return;
+              ws.send(data);
             });
             ws.on('close', stop);
+            ws.on('error', stop);
           });
         }).catch(() => {
           socket.destroy();

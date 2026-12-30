@@ -91,6 +91,14 @@ import {
   streamSttActive,
   streamingConfigured,
 } from './outbound-call-campaign-stream.js';
+import {
+  addListenClient as addSmoothListenClient,
+  bindListenControlId,
+  clearListenCall,
+  forgetListenControlId,
+  ingestListenMedia,
+  type ListenClientSend,
+} from './outbound-call-campaign-listen.js';
 import { listUnloggedSessions, logCampaignCallFinal, logCampaignCallStart, saveWebsiteContact } from './outbound-call-campaign-crm.js';
 import { coachAfterTurn, queuePostCallQa, recordQaTranscriptTurn, waitForCampaignQa } from './outbound-call-campaign-qa.js';
 import type { LiveCoachState } from './outbound-call-campaign-live-coach.js';
@@ -174,7 +182,6 @@ type LiveRuntime = {
 
 const runtime = new Map<string, LiveRuntime>();
 const audioCache = new Map<string, { bytes: Uint8Array; contentType: string; expiresAt: number }>();
-const listenClients = new Map<string, Set<(payload: string) => void>>();
 
 let fetchImpl: typeof fetch = (...args) => fetch(...args);
 export function setOutboundCampaignFetchForTests(replacement: typeof fetch | null): void {
@@ -669,6 +676,7 @@ async function onAnswered(session: SessionRow): Promise<void> {
   await updateSession(session.id, { status: 'connected', answeredAt: new Date(), ...(isInbound ? { amdDecision: 'human' } : {}) });
   if (session.customerCallControlId) {
     const ccid = session.customerCallControlId;
+    bindListenControlId(ccid, session.id);
     const media = streamUrl(ccid);
     const settled = await Promise.allSettled([
       media
@@ -1870,6 +1878,7 @@ async function onHangup(session: SessionRow, recordingUrl?: string | null, hangu
   clearWatchdogTimers(state);
   runtime.delete(session.id);
   forgetAgentMute(session.id);
+  clearListenCall(session.id, session.customerCallControlId);
   closeCampaignStream(session.customerCallControlId);
   if (session.leadId && !session.testCall) {
     const lead = await getLead(session.leadId);
@@ -2102,14 +2111,8 @@ export async function takeoverCall(sessionId: string): Promise<void> {
   await appendEvent(session.campaignId, 'takeover', 'Operator took over. The AI stopped speaking.', { callId: sessionId, leadId: session.leadId });
 }
 
-export function addListenClient(callId: string, send: (payload: string) => void): () => void {
-  const set = listenClients.get(callId) ?? new Set();
-  set.add(send);
-  listenClients.set(callId, set);
-  return () => {
-    set.delete(send);
-    if (set.size === 0) listenClients.delete(callId);
-  };
+export function addListenClient(callId: string, send: ListenClientSend): () => void {
+  return addSmoothListenClient(callId, send);
 }
 
 const PCMU_ENERGY_THRESHOLD = 250; // linear RMS; silence is ~0-20, faint speech ~100-600+
@@ -2152,6 +2155,7 @@ export function attachCampaignMedia(callControlId: string, socket: { readyState:
 
 export function detachCampaignMedia(callControlId: string, socket: { readyState: number; send: (data: string) => void }): void {
   detachCampaignMediaSocket(callControlId, socket);
+  forgetListenControlId(callControlId);
 }
 
 async function onStreamTranscript(callControlId: string, text: string, isFinal: boolean): Promise<void> {
@@ -2194,12 +2198,7 @@ setStreamTranscriptHandlers({
 export function fanoutMedia(callControlId: string, payload: string): void {
   handleCampaignMediaMessage(callControlId, payload);
   noteInboundMediaEnergy(callControlId, payload);
-  void getSessionByControlId(callControlId).then((session) => {
-    if (!session) return;
-    const listeners = listenClients.get(session.id);
-    if (!listeners) return;
-    for (const send of listeners) send(payload);
-  });
+  ingestListenMedia(callControlId, payload, async (ccid) => (await getSessionByControlId(ccid))?.id ?? null);
 }
 
 export async function runOutboundCampaignsOnce(): Promise<void> {
