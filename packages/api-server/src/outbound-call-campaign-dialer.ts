@@ -85,6 +85,10 @@ type LiveRuntime = {
   playbackToken?: string;
   playbackEndedAtMs?: number;
   brainPrefetch?: { version: number; promise: Promise<BrainResult> };
+  helloPromptTimer?: ReturnType<typeof setTimeout> | null;
+  helloPromptSpoken?: boolean;
+  inboundVoiceAtMs?: number;
+  helloExtensions?: number;
 };
 
 const runtime = new Map<string, LiveRuntime>();
@@ -541,7 +545,7 @@ async function onAnswered(session: SessionRow): Promise<void> {
   runtime.set(session.id, state);
   if (config.agent.waitForHello) {
     if (state.waitingForHello && !state.openingStarted && !state.amd.voicemailLeft) {
-      state.helloTimer = setTimeout(() => { void hangupWithoutGreeting(session.id).catch(() => undefined); }, config.agent.helloTimeoutMs);
+      armHelloTimers(session.id, state, config);
     }
   } else if (!state.openingStarted && !state.amd.voicemailLeft) {
     await beginConversation(session.id, '(answered)');
@@ -552,7 +556,58 @@ async function onAnswered(session: SessionRow): Promise<void> {
   });
 }
 
+// Silent-pickup handling. The campaign setting helloTimeoutMs (4000) hung up on the
+// Dec 30 3:30 PM CT test call: the recording has only a faint ~0.7 s sound and no
+// transcript arrived. Wait at least 9 s from answer, prompt "Hello?" once at 3 s,
+// and never hang up while inbound speech energy or a partial transcript was just heard.
+const HELLO_MIN_WAIT_MS = 9000;
+const HELLO_PROMPT_AT_MS = 3000;
+const HELLO_VOICE_GRACE_MS = 3000;
+const HELLO_MAX_EXTENSIONS = 3;
+
+function helloWaitMs(config: OutboundCampaignConfig): number {
+  return Math.max(config.agent.helloTimeoutMs || 0, HELLO_MIN_WAIT_MS);
+}
+
+function armHelloTimers(sessionId: string, state: LiveRuntime, config: OutboundCampaignConfig, delayMs = helloWaitMs(config)): void {
+  if (state.helloTimer) clearTimeout(state.helloTimer);
+  state.helloTimer = setTimeout(() => { void hangupWithoutGreeting(sessionId).catch(() => undefined); }, delayMs);
+  if (!state.helloPromptSpoken && !state.helloPromptTimer) {
+    state.helloPromptTimer = setTimeout(() => { void promptHelloIfSilent(sessionId).catch(() => undefined); }, Math.min(HELLO_PROMPT_AT_MS, Math.max(1000, delayMs - 1000)));
+  }
+}
+
+function clearHelloTimers(state: LiveRuntime | undefined): void {
+  if (!state) return;
+  if (state.helloTimer) clearTimeout(state.helloTimer);
+  if (state.helloPromptTimer) clearTimeout(state.helloPromptTimer);
+  state.helloPromptTimer = null;
+}
+
+async function promptHelloIfSilent(sessionId: string): Promise<void> {
+  const state = runtime.get(sessionId);
+  if (!state?.waitingForHello || state.openingStarted || state.amd.voicemailLeft || state.helloPromptSpoken) return;
+  if (state.inboundVoiceAtMs || state.pendingFinal || state.speaking) return;
+  if (state.amd.machineReported && !state.amd.humanLocked) return;
+  const session = await getSession(sessionId);
+  if (!session || session.status === 'ended' || session.voicemailLeft || runtime.get(sessionId) !== state) return;
+  const campaign = await getCampaign(session.campaignId);
+  if (!campaign) return;
+  state.helloPromptSpoken = true;
+  await speakOnCall(session, 'Hello?', campaignConfig(campaign));
+  await appendTranscript(sessionId, 'Agent', 'Hello?');
+}
+
 async function hangupWithoutGreeting(sessionId: string): Promise<void> {
+  const live = runtime.get(sessionId);
+  if (live?.waitingForHello && !live.openingStarted && live.inboundVoiceAtMs
+    && Date.now() - live.inboundVoiceAtMs < HELLO_VOICE_GRACE_MS
+    && (live.helloExtensions ?? 0) < HELLO_MAX_EXTENSIONS) {
+    // Someone is speaking or just spoke: give the transcript time to arrive.
+    live.helloExtensions = (live.helloExtensions ?? 0) + 1;
+    live.helloTimer = setTimeout(() => { void hangupWithoutGreeting(sessionId).catch(() => undefined); }, HELLO_VOICE_GRACE_MS);
+    return;
+  }
   const state = runtime.get(sessionId);
   if (!state?.waitingForHello || state.openingStarted || state.amd.voicemailLeft) return;
   state.waitingForHello = false;
@@ -574,7 +629,7 @@ async function beginConversation(sessionId: string, hello: string): Promise<void
   const state = runtime.get(sessionId);
   if (!state || state.openingStarted || state.amd.voicemailLeft || (state.amd.machineReported && !state.amd.humanLocked)) return;
   state.openingStarted = true;
-  if (state.helloTimer) clearTimeout(state.helloTimer);
+  clearHelloTimers(state);
   state.waitingForHello = false;
   const helloAt = session.helloAt ?? new Date();
   if (hello !== '(answered)') {
@@ -676,6 +731,7 @@ async function onTranscript(session: SessionRow, text: string, isFinal: boolean,
   const version = (state.turnVersion ?? 0) + 1;
   state.turnVersion = version;
   if (isFinal) state.pendingFinal = [state.pendingFinal, text].filter(Boolean).join(' ');
+  if (state.waitingForHello) state.inboundVoiceAtMs = Date.now();
   if (state.speaking && config.agent.interruptionHandling === 'barge_in') await stopSpeaking(session);
   if (state.turnVersion !== version) return;
   // Partial speech invalidates the earlier final's timer; never answer a stale fragment.
@@ -684,7 +740,7 @@ async function onTranscript(session: SessionRow, text: string, isFinal: boolean,
   if (state.waitingForHello && (isMachineGreeting(text) || (state.amd.machineReported && !state.amd.humanLocked))) { state.pendingFinal = undefined; return; }
   if (state.waitingForHello && state.helloTimer) {
     clearTimeout(state.helloTimer);
-    state.helloTimer = setTimeout(() => { void hangupWithoutGreeting(session.id).catch(() => undefined); }, config.agent.helloTimeoutMs);
+    armHelloTimers(session.id, state, config);
   }
   const endpointMs = Math.max(config.agent.silenceEndpointMs, config.cadence.endpointSilenceMs || 800, 700);
   // Daniel receives a final transcript. Use one settling window instead of stacking two waits.
@@ -854,6 +910,7 @@ async function onHangup(session: SessionRow, recordingUrl?: string | null, hangu
   if (state?.helloTimer) clearTimeout(state.helloTimer);
   if (state?.durationTimer) clearTimeout(state.durationTimer);
   if (state?.turnTimer) clearTimeout(state.turnTimer);
+  clearHelloTimers(state);
   runtime.delete(session.id);
   if (session.leadId && !session.testCall) {
     const lead = await getLead(session.leadId);
@@ -1037,7 +1094,37 @@ export function addListenClient(callId: string, send: (payload: string) => void)
   };
 }
 
+const PCMU_ENERGY_THRESHOLD = 250; // linear RMS; silence is ~0-20, faint speech ~100-600+
+
+function pcmuToLinear(byte: number): number {
+  const u = ~byte & 0xff;
+  const sign = u & 0x80;
+  const exponent = (u >> 4) & 0x07;
+  const mantissa = u & 0x0f;
+  const magnitude = (((mantissa << 3) + 0x84) << exponent) - 0x84;
+  return sign ? -magnitude : magnitude;
+}
+
+/** Mark inbound caller speech energy while Daniel is waiting for a greeting. */
+export function noteInboundMediaEnergy(callControlId: string, payload: string): void {
+  let msg: { event?: string; media?: { track?: string; payload?: string } };
+  try { msg = JSON.parse(payload); } catch { return; }
+  if (msg.event !== 'media' || !msg.media?.payload) return;
+  const track = msg.media.track;
+  if (track && track !== 'inbound' && track !== 'inbound_track') return;
+  const audio = Buffer.from(msg.media.payload, 'base64');
+  if (!audio.length) return;
+  let sum = 0;
+  for (const byte of audio) { const v = pcmuToLinear(byte); sum += v * v; }
+  if (Math.sqrt(sum / audio.length) < PCMU_ENERGY_THRESHOLD) return;
+  void getSessionByControlId(callControlId).then((session) => {
+    const state = session ? runtime.get(session.id) : undefined;
+    if (state?.waitingForHello) state.inboundVoiceAtMs = Date.now();
+  }).catch(() => undefined);
+}
+
 export function fanoutMedia(callControlId: string, payload: string): void {
+  noteInboundMediaEnergy(callControlId, payload);
   void getSessionByControlId(callControlId).then((session) => {
     if (!session) return;
     const listeners = listenClients.get(session.id);
