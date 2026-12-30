@@ -120,3 +120,21 @@ describe('Voicemail exact WAV hangup timing & conversational AI receptionist (Di
     expect(classifyMachineTranscript('Please leave a message after the beep.')).toBe('voicemail');
   });
 });
+
+
+describe('Title skipping (New Life Temple of Praise: Bishop Ronald B. Dewberry)', () => {
+  it('skips religious and professional titles instead of saying "I\'m looking for Bishop"', async () => {
+    const { decisionMakerFirstName, callGreeting, defaultCampaignConfig } = await import('@workspace/core');
+    expect(decisionMakerFirstName('Bishop Ronald B. Dewberry')).toBe('Ronald');
+    expect(decisionMakerFirstName('Pastor John Smith')).toBe('John');
+    expect(decisionMakerFirstName('Reverend Mary Jones')).toBe('Mary');
+    expect(decisionMakerFirstName('Bishop')).toBe('');
+    expect(decisionMakerFirstName('Pastor')).toBe('');
+    expect(decisionMakerFirstName('Reverend')).toBe('');
+    expect(decisionMakerFirstName('Dr. Rodriguez')).toBe('Dr. Rodriguez');
+    const cfg = defaultCampaignConfig();
+    const g = callGreeting(cfg.agent, false, 'Bishop Ronald B. Dewberry', 'account suspended');
+    expect(g).toContain("I'm looking for Ronald.");
+    expect(g).not.toContain('looking for Bishop');
+  });
+});

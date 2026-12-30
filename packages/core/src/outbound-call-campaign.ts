@@ -532,7 +532,8 @@ export function callerOpening(config: CampaignAgentConfig, _discloseAi = false):
   return `Hey, this is ${who} with ${seller}.`;
 }
 
-const HONORIFIC_RE = /^(?:dr|mr|mrs|ms|miss|prof|rev|sir|madam)$/i;
+const HONORIFIC_RE = /^(?:dr|mr|mrs|ms|miss|prof|rev|fr|sr|br|hon|capt|sgt|sir|madam)$/i;
+const FULL_TITLE_RE = /^(?:bishop|pastor|reverend|elder|deacon|father|rabbi|imam|minister|apostle|prophet|archbishop|cardinal|monsignor|chaplain|sister|brother|mother|professor|coach|chef|judge|honorable|sheriff|chief|captain|officer)$/i;
 
 export function decisionMakerFirstName(decisionMakerName: string | null | undefined): string {
   const name = cleanContactName(decisionMakerName);
@@ -540,9 +541,14 @@ export function decisionMakerFirstName(decisionMakerName: string | null | undefi
   const parts = name.split(/\s+/).map((p) => cleanContactName(p)).filter(Boolean);
   if (!parts.length) return '';
   const first = parts[0]!;
+  // Skip full titles like "Bishop", "Pastor", "Reverend" so Daniel never says "I'm looking for Bishop."
+  if (FULL_TITLE_RE.test(first)) {
+    const next = parts.slice(1).find((p) => p.length >= 2 && !HONORIFIC_RE.test(p) && !FULL_TITLE_RE.test(p));
+    return next ?? '';
+  }
   if (HONORIFIC_RE.test(first)) {
     const second = parts[1] ?? '';
-    if (second.length < 2 || HONORIFIC_RE.test(second)) return '';
+    if (second.length < 2 || HONORIFIC_RE.test(second) || FULL_TITLE_RE.test(second)) return '';
     return `${first}. ${second}`;
   }
   if (first.length < 2) return '';

@@ -35,7 +35,7 @@ export function holdTimeoutMs(env: NodeJS.ProcessEnv = process.env): number {
 }
 
 export function openerRepromptMs(env: NodeJS.ProcessEnv = process.env): number {
-  return envMs('OUTBOUND_OPENER_REPROMPT_MS', 2_200, 1_500, 5_000, env);
+  return envMs('OUTBOUND_OPENER_REPROMPT_MS', 4_000, 1_500, 8_000, env);
 }
 
 export function voicemailSilenceMs(env: NodeJS.ProcessEnv = process.env): number {

@@ -896,6 +896,33 @@ function armPostSpeechWatchdogs(sessionId: string, state: LiveRuntime, config: O
   if (isAgentMuted(sessionId)) return;
   if (transferActive(state)) return;
   if (state.amd.machineReported || state.waitingForBeep || state.amd.voicemailLeft) return;
+  // speakOnCall resolves on the first audio chunk while Daniel is still talking (~8 s opener).
+  // Wait until playback actually finishes before starting the post-speech silence watchdogs so
+  // openerReprompt / silenceCheck never fire mid-sentence and silently die.
+  if (state.speaking) {
+    let armed = false;
+    const armNow = () => {
+      if (armed) return;
+      armed = true;
+      const live = runtime.get(sessionId);
+      if (!live || live !== state || live.speaking) return;
+      armPostSpeechWatchdogs(sessionId, live, config, isOpener);
+    };
+    const prev = state.onPlaybackEnded;
+    state.onPlaybackEnded = () => {
+      prev?.();
+      armNow();
+    };
+    const fallbackMs = Math.max(4_000, Math.min(18_000, (state.lastPlaybackDurationMs ?? 11_000) + 1_000));
+    state.silenceHangupTimer = setTimeout(() => {
+      state.silenceHangupTimer = null;
+      const live = runtime.get(sessionId);
+      if (!live || live !== state) return;
+      if (live.speaking) live.speaking = false;
+      armNow();
+    }, fallbackMs);
+    return;
+  }
   const now = Date.now();
   if (state.onHoldUntilMs && now < state.onHoldUntilMs) {
     const remaining = state.onHoldUntilMs - now;
