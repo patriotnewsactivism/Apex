@@ -137,6 +137,42 @@ export function enforceSingleQuestion(text: string): string {
   return text.slice(0, firstQ + 1).trim();
 }
 
+export const DANIEL_CALLBACK_PHONE_SPOKEN = '8 3 2, 3 0 7, 1 2 3 4';
+export const DANIEL_CALLBACK_EMAIL_SPOKEN = 'daniel at don matthews dot live';
+
+const PHONE_DIGIT_WORDS: Record<string, string> = {
+  zero: '0', oh: '0', one: '1', two: '2', three: '3', four: '4', five: '5', six: '6', seven: '7', eight: '8', nine: '9',
+};
+
+/**
+ * Lock every spoken reply to Daniel's real contact details: the only phone number
+ * he may say is (832) 307-1234 and the only email is daniel@donmatthews.live.
+ * Any other phone number (e.g. the invented "1-800-555-0199") or email is replaced.
+ */
+export function enforceDanielContactDetails(text: string): string {
+  let out = text;
+  // Numeric phone numbers, including unicode dashes/non-breaking hyphens.
+  out = out.replace(/(?:\+?1[\s.\-\u2010-\u2015\u2212]?)?\(?\d{3}\)?[\s.\-\u2010-\u2015\u2212]?\d{3}[\s.\-\u2010-\u2015\u2212]?\d{4}\b/g, (m) => {
+    const digits = m.replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
+    return digits === '8323071234' ? m : DANIEL_CALLBACK_PHONE_SPOKEN;
+  });
+  // Spoken digit sequences of 7+ digits ("eight three two, three zero seven...").
+  out = out.replace(/\b(?:(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)[\s,.\-]+){6,}(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)\b/gi, (m) => {
+    const digits = m.toLowerCase().split(/[^a-z]+/).filter(Boolean).map((w) => PHONE_DIGIT_WORDS[w] ?? '').join('');
+    return digits === '8323071234' ? m : DANIEL_CALLBACK_PHONE_SPOKEN;
+  });
+  // Written emails.
+  out = out.replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, (m) => (
+    m.toLowerCase() === 'daniel@donmatthews.live' ? m : DANIEL_CALLBACK_EMAIL_SPOKEN
+  ));
+  // Spoken emails ("bob at gmail dot com").
+  out = out.replace(/\b[a-z0-9]+(?:\s+dot\s+[a-z0-9]+)*\s+at\s+[a-z0-9]+(?:\s+dot\s+[a-z0-9]+)+\b/gi, (m) => {
+    const norm = m.toLowerCase().replace(/\s+/g, ' ').trim();
+    return norm === DANIEL_CALLBACK_EMAIL_SPOKEN ? m : DANIEL_CALLBACK_EMAIL_SPOKEN;
+  });
+  return out;
+}
+
 export function cleanSpokenReply(raw: string, maxSentences = 1): string {
   let text = raw.trim();
   text = text.replace(/^\s*(daniel|agent)\s*:\s*/i, '');
@@ -147,7 +183,7 @@ export function cleanSpokenReply(raw: string, maxSentences = 1): string {
   text = text.replace(/\s+/g, ' ').trim();
   const sentences = text.match(/[^.!?]+[.!?]+|[^.!?]+$/g) ?? [text];
   if (sentences.length > maxSentences) text = sentences.slice(0, maxSentences).join('').trim();
-  return enforceSingleQuestion(text);
+  return enforceDanielContactDetails(enforceSingleQuestion(text));
 }
 
 export function buildBrainMessages(input: BrainInput): Array<{ role: 'system' | 'user' | 'assistant'; content: string }> {
@@ -215,6 +251,9 @@ ${liveTransfer && !input.isInbound ? `- Live transfer is enabled for this call. 
 - If they sincerely ask whether you are an AI, a robot, or a real person, be honest: you are an AI assistant calling for ${seller}.
 - Never invent prices, promises, or facts about their business beyond the lead facts below.
 - Never say "looking for not" or read placeholder text.
+- CONTACT LOCK: the ONLY phone number you may ever give is 8 3 2, 3 0 7, 1 2 3 4, and the ONLY email is daniel at don matthews dot live. Never invent, guess, or repeat any other phone number or email address, even if the other person asks for a number or reads one out.
+- If they name who handles the website or their role ("He's the owner", "the manager does"), do NOT ask whether that person decides. Ask for that person's name and the best time or number to reach them.
+- If they give a callback time ("tomorrow at noon"), read back that exact day and time.
 ${liveTransfer && !input.isInbound ? `- Live transfer: if the person is clearly interested (says yes to getting the website fixed, asks about pricing or details after showing interest, asks to talk to Don or a person, or is ready to sign up), reply briefly and end your reply with the exact token [TRANSFER]. Never add [TRANSFER] for voicemail, phone menus, gatekeepers, or anyone who is not interested.\n` : ''}
 
 ${(liveBlock + lessonBlock) ? (liveBlock + lessonBlock).trim() + '\n\n' : ''}Lead facts:
