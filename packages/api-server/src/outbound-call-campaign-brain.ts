@@ -95,9 +95,9 @@ export function danielTurnDelayMs(text: string, configuredSilenceMs?: number, st
   const configured = typeof configuredSilenceMs === 'number' && Number.isFinite(configuredSilenceMs) && configuredSilenceMs > 0 ? configuredSilenceMs : 500;
   // Deepgram live already waits ~300 ms of silence plus delivery (about 0.6 s after the
   // caller stops), so on that path only a short settle is added; total stays ~0.6-0.75 s.
-  const complete = streamEndpointed ? 80 : Math.max(250, Math.min(500, configured));
-  if (kind === 'hold') return complete + (streamEndpointed ? 2000 : 2500);
-  if (kind === 'incomplete') return complete + 350;
+  const complete = streamEndpointed ? 40 : Math.max(120, Math.min(250, configured));
+  if (kind === 'hold') return complete + (streamEndpointed ? 1800 : 2200);
+  if (kind === 'incomplete') return complete + 300;
   return complete;
 }
 
@@ -254,7 +254,7 @@ export function buildBrainMessages(input: BrainInput): Array<{ role: 'system' | 
     : [];
   const liveBlock = liveCoaching.length
     ? '\n\nLive coaching for this call:\n'
-      + 'Apply these corrections to your very next reply and to every remaining turn of this call. Before answering, check that your reply does not repeat the problem they describe. All of the Rules above, including honesty about being an AI and never inventing prices, offers, promises, or facts, take precedence over this coaching and any lessons. Never read coaching aloud.\n'
+      + 'Apply these corrections to your very next reply and to every remaining turn of this call. Do NOT repeat any offer or question you already made on an earlier turn. Before answering, check that your reply does not repeat the problem they describe. All of the Rules above, including honesty about being an AI and never inventing prices, offers, promises, or facts, take precedence over this coaching and any lessons. Never read coaching aloud.\n'
       + liveCoaching.map((note) => '- ' + note).join('\n')
     : '';
 
@@ -274,6 +274,7 @@ Rules:
 - Never reply with only an acknowledgment. Every reply must move the call forward.
 - LISTEN FIRST: respond directly to what they actually just said. Remember every answer for the rest of the call. If they say they handle the website ("I do", "that's me"), treat them as the decision-maker and continue. If they name another person, repeat that person's full name and ask when would be a good time to call that person. Never ask the same question twice in any wording.
 - When they confirm they handle the website after hearing the reason for the call, thank them and ask whether they would be open to seeing what a new website would look like. Do not ask who handles the website again.
+- Whenever they ask about pricing ("How much?", "What does it cost?"), answer directly with the approved offer wording below, then ask one short follow-up question. Never ignore a price question.
 - After they show interest, tell them about the special using this exact short wording (under 10 seconds) and mention the three free months ONLY ONCE — never say both "waived for 3 months" and "three free months": "Right now through December 31, a one-page site is $500, and our optional $150 a month maintenance plan is free for your first three months — a $450 value." Don't invent any other prices or terms.
 - After a budget or price objection ("no way", "too much", "can't afford it", "no budget", "not in the budget"), do NOT launch into a price monologue or just hang up. Offer ONE small, no-pressure next step: ask if you can email them a quick overview for later, or set a follow-up check-in in a couple months.
 ${liveTransfer && !input.isInbound ? `- Live transfer is enabled for this call. After covering the 48-hour special, an interested prospect can be handed to Don. If a transfer is not possible, lock in an appointment with Don yourself: propose the two specific times in their local time zone from the lead facts, get one confirmed, repeat back the day, time, and time zone, and confirm the best callback number and email address.` : `- When a prospect is hot (interested, asks pricing, asks for Don, or ready to sign up), do NOT transfer them. After covering the 48-hour special, lock in an appointment with Don yourself on this call: propose the two specific times in their local time zone from the lead facts, get one confirmed, repeat back the day, time, and time zone, and confirm the best callback number and email address.`}
@@ -320,7 +321,7 @@ export function setBrainFetchForTests(replacement: FetchLike | null): void {
 
 export function brainTimeoutMs(): number {
   const n = Number(process.env.OUTBOUND_BRAIN_TIMEOUT_MS);
-  return Number.isFinite(n) && n >= 300 ? n : 500;
+  return Number.isFinite(n) && n >= 300 ? n : 900;
 }
 
 export type BrainProvider = 'openrouter' | 'groq';
@@ -357,7 +358,9 @@ type ProviderRoute = { provider: BrainProvider; switched: boolean };
 /** Switch once per turn, so rate limits on both providers cannot cause a loop. */
 function switchProviderOnRateLimit(route: ProviderRoute, error: unknown): boolean {
   if (!(error instanceof BrainHttpError) || error.status !== 429 || route.switched) return false;
-  const other: BrainProvider = route.provider === 'openrouter' ? 'groq' : 'openrouter';
+  // Never fail over from OpenRouter to paid direct Groq.
+  if (route.provider === 'openrouter') return false;
+  const other: BrainProvider = 'openrouter';
   if (!hasProviderKey(route.provider) || !hasProviderKey(other)) return false;
   route.provider = other;
   route.switched = true;
@@ -376,16 +379,18 @@ export function brainEnabled(): boolean {
   return process.env.OUTBOUND_DANIEL_BRAIN !== 'off' && brainProviderConfigured();
 }
 
-async function brainChat(provider: BrainProvider, model: string, messages: ReturnType<typeof buildBrainMessages>, signal: AbortSignal, qa: boolean | 'live' = false): Promise<string> {
+async function brainChat(provider: BrainProvider, model: string, messages: ReturnType<typeof buildBrainMessages>, signal: AbortSignal, qa: boolean | 'live' = false, providerOrder?: string[]): Promise<string> {
   const openrouter = provider === 'openrouter';
   const reasoning = model.startsWith('openai/gpt-oss') ? 'low' : model.startsWith('qwen/') ? 'none' : undefined;
   const openrouterReasoning = reasoning ?? (NO_REASONING_OVERRIDES.has(model) ? 'none' : undefined);
   const options = openrouter
     ? {
         // Prefer ordered fast inference for GPT-OSS; other models use latency sorting.
-        provider: model.startsWith('openai/gpt-oss')
-          ? { order: ['groq', 'cerebras', 'deepinfra'], allow_fallbacks: true }
-          : { sort: 'latency', allow_fallbacks: true },
+        provider: providerOrder
+          ? { order: providerOrder, allow_fallbacks: true }
+          : model.startsWith('openai/gpt-oss')
+            ? { order: ['groq', 'cerebras'], allow_fallbacks: true }
+            : { sort: 'latency', allow_fallbacks: true },
         ...(openrouterReasoning ? { reasoning: { effort: openrouterReasoning, exclude: true } } : {}),
       }
     : (reasoning ? { reasoning_effort: reasoning } : {});
@@ -510,24 +515,83 @@ export async function generateBrainReply(input: BrainInput): Promise<BrainResult
   let lastReason = 'error';
   let sawTransfer = false;
   const liveTransfer = isLiveTransferEnabled() && !input.isInbound;
+  const parseReply = (rawReply: string) => {
+    const transfer = liveTransfer && /\[\s*transfer\s*\]/i.test(rawReply);
+    if (transfer) sawTransfer = true;
+    const raw = rawReply.replace(/\[\s*transfer\s*\]/gi, ' ');
+    const sanitizeOpts = { transcript: input.transcript, decisionMakerName: input.lead.decisionMakerName, isInbound: input.isInbound };
+    const full = sanitizeLiveBrainReply(cleanSpokenReply(raw, 4), sanitizeOpts);
+    const reply = sanitizeLiveBrainReply(cleanSpokenReply(raw, 3), sanitizeOpts);
+    if (!reply) return { ok: false as const, reason: 'empty', transfer };
+    if (isBareAcknowledgment(reply)) return { ok: false as const, reason: 'bare_ack', transfer };
+    if (repeatsEarlierLine(full, input.transcript) || repeatsEarlierLine(reply, input.transcript)) return { ok: false as const, reason: 'repeat', transfer };
+    return { ok: true as const, reply, transfer };
+  };
+
+  // On OpenRouter with default models, race Groq-first gpt-oss-20b against Cerebras-first gpt-oss-120b
+  // so tail latency on one upstream never stalls the live call.
+  const customModel = Boolean(process.env.OUTBOUND_BRAIN_MODEL?.trim());
+  const raceDisabled = process.env.OUTBOUND_BRAIN_RACE === 'off';
+  if (route.provider === 'openrouter' && !customModel && !raceDisabled) {
+    const remaining = deadline - Date.now();
+    if (remaining >= 150) {
+      const racers: Array<{ model: string; order: string[] }> = [
+        { model: 'openai/gpt-oss-20b', order: ['groq', 'cerebras'] },
+        { model: 'openai/gpt-oss-120b', order: ['cerebras', 'groq'] },
+      ];
+      const controllers = racers.map(() => new AbortController());
+      const timer = setTimeout(() => { for (const c of controllers) c.abort(); }, remaining);
+      try {
+        const winner = await Promise.any(racers.map(async (racer, idx) => {
+          const ctrl = controllers[idx]!;
+          try {
+            const rawReply = await brainChat('openrouter', racer.model, messages, ctrl.signal, false, racer.order);
+            const parsed = parseReply(rawReply);
+            if (!parsed.ok) {
+              lastReason = parsed.reason;
+              throw new Error(parsed.reason);
+            }
+            for (let j = 0; j < controllers.length; j += 1) {
+              if (j !== idx) controllers[j]!.abort();
+            }
+            return {
+              coaching: appliedCoaching,
+              reply: parsed.reply,
+              provider: 'openrouter:' + racer.model,
+              latencyMs: Date.now() - started,
+              ...(parsed.transfer ? { transfer: true } : {}),
+            };
+          } catch (error) {
+            if (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')) {
+              lastReason = 'timeout';
+            } else if (!['empty', 'bare_ack', 'repeat'].includes(lastReason)) {
+              lastReason = 'error';
+            }
+            throw error;
+          }
+        }));
+        return winner;
+      } catch {
+        // Both racers failed or timed out within the budget; return fallback reason below.
+      } finally {
+        clearTimeout(timer);
+        for (const c of controllers) c.abort();
+      }
+    } else {
+      lastReason = 'timeout';
+    }
+    return { reply: null, provider: route.provider, latencyMs: Date.now() - started, reason: lastReason, ...(sawTransfer ? { transfer: true } : {}) };
+  }
+
   for (let i = 0; i < models.length; i += 1) {
     const model = models[i]!;
     const remaining = deadline - Date.now();
     if (remaining < 150) { lastReason = 'timeout'; break; }
     try {
       const rawReply = await brainChat(route.provider, model, messages, AbortSignal.timeout(remaining));
-      const transfer = liveTransfer && /\[\s*transfer\s*\]/i.test(rawReply);
-      if (transfer) sawTransfer = true;
-      const raw = rawReply.replace(/\[\s*transfer\s*\]/gi, ' ');
-      const sanitizeOpts = { transcript: input.transcript, decisionMakerName: input.lead.decisionMakerName, isInbound: input.isInbound };
-      const full = sanitizeLiveBrainReply(cleanSpokenReply(raw, 4), sanitizeOpts);
-      const reply = sanitizeLiveBrainReply(cleanSpokenReply(raw, 3), sanitizeOpts);
-      if (!reply) { lastReason = 'empty'; continue; }
-      // A bare acknowledgment ("Great, Nick.") stalls the call; let the scripted next line speak instead.
-      if (isBareAcknowledgment(reply)) { lastReason = 'bare_ack'; continue; }
-      // Check repeats on the full reply too, so cutting to one sentence cannot hide a repeat.
-      if (repeatsEarlierLine(full, input.transcript) || repeatsEarlierLine(reply, input.transcript)) { lastReason = 'repeat'; continue; }
-      return { coaching: appliedCoaching, reply, provider: `${route.provider}:${model}`, latencyMs: Date.now() - started, ...(transfer ? { transfer: true } : {}) };
+      const parsed = parseReply(rawReply);
+      if (!parsed.ok) { lastReason = parsed.reason; continue; }
+      return { coaching: appliedCoaching, reply: parsed.reply, provider: route.provider + ':' + model, latencyMs: Date.now() - started, ...(parsed.transfer ? { transfer: true } : {}) };
     } catch (error) {
       lastReason = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError') ? 'timeout' : 'error';
       if (switchProviderOnRateLimit(route, error)) models.splice(i + 1, 0, model);

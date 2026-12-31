@@ -108,7 +108,7 @@ import {
 import { listUnloggedSessions, logCampaignCallFinal, logCampaignCallStart, saveWebsiteContact } from './outbound-call-campaign-crm.js';
 import { coachAfterTurn, queuePostCallQa, recordQaTranscriptTurn, waitForCampaignQa } from './outbound-call-campaign-qa.js';
 import { liveCoachNotes, type LiveCoachState } from './outbound-call-campaign-live-coach.js';
-import { enforceProfessionalReply, professionalScriptedTurn, professionalWording } from '@workspace/core';
+import { activeOfferSpeech, enforceProfessionalReply, professionalScriptedTurn, professionalWording } from '@workspace/core';
 import { saveCapturedEmail, saveEmailDeclined, sendCampaignFollowUp } from './outbound-call-campaign-followup.js';
 import { inIntroEmailWindow } from '@workspace/core';
 import {
@@ -199,6 +199,18 @@ type LiveRuntime = {
   testCall?: boolean;
   provisionalMachine?: boolean;
   lastCallerAudioAtMs?: number;
+  lastFinalReceivedAtMs?: number;
+  lastSttSource?: 'stream' | 'telnyx';
+  currentPlaybackConfirmed?: boolean;
+  playbackStartWaiter?: { token: string; resolve: (started: boolean) => void; timer: ReturnType<typeof setTimeout> } | null;
+  lastSpeakTiming?: {
+    path: 'stream' | 'playback_start' | 'speak';
+    ttsFirstByteMs: number | null;
+    playbackStartMs: number | null;
+    retried: boolean;
+    confirmed: boolean;
+    reason?: string;
+  };
   helloPromptTimer?: ReturnType<typeof setTimeout> | null;
   helloPromptSpoken?: boolean;
   inboundVoiceAtMs?: number;
@@ -426,29 +438,101 @@ function leadAsParsed(lead: LeadRow): ParsedLeadRow {
   };
 }
 
-/** False only when an operator mute prevented this line from starting. */
+type SpeakAttemptResult = {
+  confirmed: boolean;
+  path: 'stream' | 'playback_start' | 'speak';
+  ttsFirstByteMs: number | null;
+  playbackStartMs: number | null;
+  reason?: string;
+};
+
+function playbackConfirmTimeoutMs(): number {
+  const n = Number(process.env.OUTBOUND_PLAYBACK_CONFIRM_MS);
+  return Number.isFinite(n) && n >= 100 ? n : 1100;
+}
+
+function resolvePlaybackStartWaiter(state: LiveRuntime | undefined, started: boolean, token?: string): void {
+  const waiter = state?.playbackStartWaiter;
+  if (!waiter) return;
+  if (token && waiter.token !== token) return;
+  clearTimeout(waiter.timer);
+  state.playbackStartWaiter = null;
+  waiter.resolve(started);
+}
+
+/**
+ * Speak a line on the call and verify that playback actually started (first audio chunk
+ * written to the live media stream, or Telnyx playback.started/speak.started webhook within ~1 s).
+ * Retries once on unconfirmed playback and logs failures. Returns true ONLY when playback started.
+ */
 async function speakOnCall(session: SessionRow, text: string, config: OutboundCampaignConfig, options?: { atomic?: boolean }): Promise<boolean> {
   const mute = agentMuteState(session.id);
   if (mute && session.customerCallControlId) mute.controlId = session.customerCallControlId;
   if (mute?.muted) return false;
   const epoch = agentMuteEpoch(session.id);
-  let issued = false;
-  await speakOnCallUnchecked(session, text, config, () => { issued = true; }, options);
-  return issued || !muteInterrupted(session.id, epoch);
+  const state = runtime.get(session.id);
+
+  let first: SpeakAttemptResult;
+  try {
+    first = await speakOnCallUnchecked(session, text, config, options);
+  } catch (error) {
+    console.warn('[campaign] speakOnCall attempt 1 failed for ' + session.id + ':', error instanceof Error ? error.message : String(error));
+    first = { confirmed: false, path: 'playback_start', ttsFirstByteMs: null, playbackStartMs: null, reason: 'error' };
+  }
+
+  if (first.confirmed) {
+    if (state) state.lastSpeakTiming = { ...first, retried: false };
+    return true;
+  }
+
+  // Do not retry if muted, hung up, or intentionally cancelled by a newer turn/barge-in.
+  if (muteInterrupted(session.id, epoch) || first.reason === 'cancelled' || !runtime.has(session.id)) {
+    if (state) state.lastSpeakTiming = { ...first, retried: false };
+    return false;
+  }
+
+  console.warn('[campaign] playback start not confirmed for ' + session.id + ' (path=' + first.path + ', reason=' + (first.reason ?? 'unknown') + '); retrying once.');
+  let second: SpeakAttemptResult;
+  try {
+    second = await speakOnCallUnchecked(session, text, config, { ...options, forceRest: first.path === 'stream' });
+  } catch (error) {
+    console.warn('[campaign] speakOnCall retry failed for ' + session.id + ':', error instanceof Error ? error.message : String(error));
+    second = { confirmed: false, path: 'playback_start', ttsFirstByteMs: null, playbackStartMs: null, reason: 'retry_error' };
+  }
+
+  if (state) state.lastSpeakTiming = { ...second, retried: true };
+  if (!second.confirmed) {
+    console.warn('[campaign] speakOnCall failed after retry for ' + session.id + ' (path=' + second.path + ', reason=' + (second.reason ?? 'unknown') + ').');
+  }
+  return second.confirmed;
 }
 
-async function speakOnCallUnchecked(session: SessionRow, text: string, config: OutboundCampaignConfig, onIssued?: () => void, options?: { atomic?: boolean }): Promise<void> {
+async function speakOnCallUnchecked(
+  session: SessionRow,
+  text: string,
+  config: OutboundCampaignConfig,
+  options?: { atomic?: boolean; forceRest?: boolean },
+): Promise<SpeakAttemptResult> {
   text = enforceDanielContactDetails(stripStageDirections(text));
-  if (!session.customerCallControlId) return;
+  if (!session.customerCallControlId) {
+    return { confirmed: false, path: 'playback_start', ttsFirstByteMs: null, playbackStartMs: null, reason: 'no_control_id' };
+  }
+  const speakStartedAt = Date.now();
   const state: LiveRuntime = runtime.get(session.id) ?? { speaking: false, waitingForHello: false, helloTimer: null, durationTimer: null, answeredAtMs: null, lastSpeakText: '', amd: emptyAmdState() };
+  resolvePlaybackStartWaiter(state, false);
   state.speaking = true;
+  state.currentPlaybackConfirmed = false;
   state.lastSpeakText = text;
   const playbackToken = randomUUID();
   state.playbackToken = playbackToken;
   const clientState = Buffer.from(JSON.stringify({ sessionId: session.id, role: 'customer', playbackToken })).toString('base64');
   runtime.set(session.id, state);
+
+  const isCancelled = () => isAgentMuted(session.id) || runtime.get(session.id)?.playbackToken !== playbackToken;
+
   try {
-    if (!options?.atomic && config.agent.voiceProvider === 'cartesia' && streamPlaybackReady(session.customerCallControlId)) {
+    if (!options?.atomic && !options?.forceRest && config.agent.voiceProvider === 'cartesia' && streamPlaybackReady(session.customerCallControlId)) {
+      let ttsFirstByteMs: number | null = null;
       const started = await speakViaStream(session.customerCallControlId, {
         text,
         voiceId: config.agent.voiceId || CARTESIA_DANIEL_VOICE_ID,
@@ -457,9 +541,11 @@ async function speakOnCallUnchecked(session: SessionRow, text: string, config: O
         volume: config.agent.volume,
         emotion: resolveDanielEmotion(config.agent.emotion),
         cartesiaVersion: CARTESIA_VERSION,
-        isCancelled: () => isAgentMuted(session.id) || runtime.get(session.id)?.playbackToken !== playbackToken,
+        isCancelled,
         onFirstAudio: () => {
-          onIssued?.();
+          ttsFirstByteMs = Date.now() - speakStartedAt;
+          const live = runtime.get(session.id);
+          if (live && live.playbackToken === playbackToken) live.currentPlaybackConfirmed = true;
           void (async () => {
             const current = await getSession(session.id);
             if (!current || current.firstWordAt || runtime.get(session.id)?.playbackToken !== playbackToken) return;
@@ -472,6 +558,7 @@ async function speakOnCallUnchecked(session: SessionRow, text: string, config: O
           const live = runtime.get(session.id);
           if (live && live.playbackToken === playbackToken) {
             live.speaking = false;
+            live.currentPlaybackConfirmed = false;
             live.playbackToken = undefined;
             live.playbackEndedAtMs = Date.now();
             const cb = live.onPlaybackEnded;
@@ -480,9 +567,26 @@ async function speakOnCallUnchecked(session: SessionRow, text: string, config: O
           }
         },
       });
-      if (started) return;
-      if (runtime.get(session.id)?.playbackToken !== playbackToken) return;
+      if (started) {
+        return { confirmed: true, path: 'stream', ttsFirstByteMs, playbackStartMs: ttsFirstByteMs };
+      }
+      if (isCancelled()) {
+        return { confirmed: false, path: 'stream', ttsFirstByteMs: null, playbackStartMs: null, reason: 'cancelled' };
+      }
+      console.warn('[campaign] stream TTS failed for ' + session.id + '; falling back to REST playback_start.');
     }
+
+    const waitForStart = (): Promise<boolean> => new Promise<boolean>((resolve) => {
+      const timeoutMs = playbackConfirmTimeoutMs();
+      const timer = setTimeout(() => {
+        if (state.playbackStartWaiter?.token === playbackToken) {
+          state.playbackStartWaiter = null;
+        }
+        resolve(false);
+      }, timeoutMs);
+      state.playbackStartWaiter = { token: playbackToken, resolve, timer };
+    });
+
     if (config.agent.voiceProvider === 'cartesia' && process.env.CARTESIA_API_KEY) {
       const audio = await previewCartesiaVoice({
         voiceId: config.agent.voiceId || CARTESIA_DANIEL_VOICE_ID,
@@ -492,32 +596,63 @@ async function speakOnCallUnchecked(session: SessionRow, text: string, config: O
         volume: config.agent.volume,
         modelId: config.agent.modelId,
       });
-      // Recipient speech or hangup may have canceled this generation while TTS was in flight.
-      if (isAgentMuted(session.id) || runtime.get(session.id)?.playbackToken !== playbackToken) return;
-      onIssued?.();
+      const ttsFirstByteMs = Date.now() - speakStartedAt;
+      if (isCancelled()) {
+        return { confirmed: false, path: 'playback_start', ttsFirstByteMs, playbackStartMs: null, reason: 'cancelled' };
+      }
       state.lastPlaybackDurationMs = wavDurationMs(audio.bytes);
       const audioId = rememberAudio(audio.bytes, audio.contentType);
       const key = process.env.TELNYX_CALL_BRIDGE_WEBHOOK_SECRET || process.env.OUTBOUND_CAMPAIGN_WEBHOOK_SECRET || process.env.TELNYX_ASSISTANT_WEBHOOK_SECRET || '';
-      await telnyx('POST', `/calls/${encodeURIComponent(session.customerCallControlId)}/actions/playback_start`, {
-        audio_url: `${publicBase()}/api/outbound-campaigns/audio/${audioId}?key=${encodeURIComponent(key)}`,
+      const confirmPromise = waitForStart();
+      await telnyx('POST', '/calls/' + encodeURIComponent(session.customerCallControlId) + '/actions/playback_start', {
+        audio_url: publicBase() + '/api/outbound-campaigns/audio/' + audioId + '?key=' + encodeURIComponent(key),
         audio_type: 'wav',
         client_state: clientState,
         command_id: playbackToken,
       });
-    } else {
-      onIssued?.();
-      await telnyx('POST', `/calls/${encodeURIComponent(session.customerCallControlId)}/actions/speak`, {
-        payload: text,
-        voice: config.agent.voiceProvider === 'telnyx' ? config.agent.voiceId || 'female' : 'female',
-        language: 'en-US',
-        client_state: clientState,
-        command_id: playbackToken,
-      });
+      const confirmed = await confirmPromise;
+      const playbackStartMs = confirmed ? Date.now() - speakStartedAt : null;
+      if (!confirmed && state.playbackToken === playbackToken) {
+        state.speaking = false;
+        state.playbackToken = undefined;
+      }
+      return {
+        confirmed,
+        path: 'playback_start',
+        ttsFirstByteMs,
+        playbackStartMs,
+        ...(confirmed ? {} : { reason: isCancelled() ? 'cancelled' : 'start_timeout' }),
+      };
     }
-    if (runtime.get(session.id)?.playbackToken !== playbackToken) return;
-    // Provider acceptance is not playback; first-word timing is recorded by the started webhook.
+
+    const confirmPromise = waitForStart();
+    await telnyx('POST', '/calls/' + encodeURIComponent(session.customerCallControlId) + '/actions/speak', {
+      payload: text,
+      voice: config.agent.voiceProvider === 'telnyx' ? config.agent.voiceId || 'female' : 'female',
+      language: 'en-US',
+      client_state: clientState,
+      command_id: playbackToken,
+    });
+    const confirmed = await confirmPromise;
+    const playbackStartMs = confirmed ? Date.now() - speakStartedAt : null;
+    if (!confirmed && state.playbackToken === playbackToken) {
+      state.speaking = false;
+      state.playbackToken = undefined;
+    }
+    return {
+      confirmed,
+      path: 'speak',
+      ttsFirstByteMs: playbackStartMs,
+      playbackStartMs,
+      ...(confirmed ? {} : { reason: isCancelled() ? 'cancelled' : 'start_timeout' }),
+    };
   } catch (error) {
-    if (state.playbackToken === playbackToken) { state.speaking = false; state.playbackToken = undefined; }
+    resolvePlaybackStartWaiter(state, false, playbackToken);
+    if (state.playbackToken === playbackToken) {
+      state.speaking = false;
+      state.currentPlaybackConfirmed = false;
+      state.playbackToken = undefined;
+    }
     throw error;
   }
 }
@@ -525,14 +660,19 @@ async function speakOnCallUnchecked(session: SessionRow, text: string, config: O
 async function stopSpeaking(session: SessionRow): Promise<void> {
   const state = runtime.get(session.id);
   // Invalidate queued/in-flight audio before awaiting the stop command.
-  if (state) { state.speaking = false; state.playbackToken = undefined; }
+  if (state) {
+    resolvePlaybackStartWaiter(state, false);
+    state.speaking = false;
+    state.currentPlaybackConfirmed = false;
+    state.playbackToken = undefined;
+  }
   if (!session.customerCallControlId) return;
   stopStreamPlayback(session.customerCallControlId);
   try {
-    await telnyx('POST', `/calls/${encodeURIComponent(session.customerCallControlId)}/actions/playback_stop`, {});
+    await telnyx('POST', '/calls/' + encodeURIComponent(session.customerCallControlId) + '/actions/playback_stop', {});
   } catch {
     try {
-      await telnyx('POST', `/calls/${encodeURIComponent(session.customerCallControlId)}/actions/speak`, {
+      await telnyx('POST', '/calls/' + encodeURIComponent(session.customerCallControlId) + '/actions/speak', {
         payload: ' ',
         voice: 'female',
         stop: 'current',
@@ -821,9 +961,9 @@ const HELLO_MIN_WAIT_MS = 9000;
 const HELLO_PROMPT_AT_MS = 3000;
 const HELLO_VOICE_GRACE_MS = 3000;
 const HELLO_MAX_EXTENSIONS = 3;
-const HELLO_POST_SPEECH_MS = 550;
-const HELLO_STREAM_FINAL_DELAY_MS = 250;
-const HELLO_FALLBACK_OPENER_MS = 2500;
+const HELLO_POST_SPEECH_MS = 280;
+const HELLO_STREAM_FINAL_DELAY_MS = 120;
+const HELLO_FALLBACK_OPENER_MS = 3200;
 export const MAX_SILENCE_PROMPTS_PER_CALL = 1;
 const HELLO_MAX_HUMAN_BURST_MS = 2200;
 
@@ -1301,13 +1441,40 @@ async function beginConversation(sessionId: string, hello: string, options?: { e
     ? inboundGreeting({ matched: Boolean(session.leadId), businessName: lead.businessName, websiteProblem: lead.websiteProblem })
     : built.opening.replace(/\bthanks\s+for\s+calling\s+(?:us\s+)?back[.!,]*\s*/gi, '').trim();
   const spoke = !muteInterrupted(sessionId, openerEpoch) && await speakOnCall(fresh, opening, config);
-  if (spoke) await appendTranscript(sessionId, 'Agent', opening);
-  else if (muteInterrupted(sessionId, openerEpoch) && runtime.get(sessionId) === state) {
+  const openerTiming = state.lastSpeakTiming;
+  console.info('[campaign] Daniel opener ' + JSON.stringify({
+    sessionId,
+    confirmed: spoke,
+    path: openerTiming?.path ?? null,
+    ttsFirstByteMs: openerTiming?.ttsFirstByteMs ?? null,
+    playbackStartMs: openerTiming?.playbackStartMs ?? null,
+    retried: openerTiming?.retried ?? false,
+    answeredToConfirmMs: state.answeredAtMs ? Date.now() - state.answeredAtMs : null,
+  }));
+  void appendEvent(session.campaignId, 'opener', spoke ? 'Daniel opener played.' : 'Daniel opener failed to confirm playback.', {
+    callId: sessionId,
+    leadId: session.leadId,
+    detail: {
+      confirmed: spoke,
+      path: openerTiming?.path ?? null,
+      ttsFirstByteMs: openerTiming?.ttsFirstByteMs ?? null,
+      playbackStartMs: openerTiming?.playbackStartMs ?? null,
+      retried: openerTiming?.retried ?? false,
+      answeredToConfirmMs: state.answeredAtMs ? Date.now() - state.answeredAtMs : null,
+    },
+  }).catch(() => undefined);
+  if (spoke) {
+    await appendTranscript(sessionId, 'Agent', opening);
+  } else if (muteInterrupted(sessionId, openerEpoch) && runtime.get(sessionId) === state) {
     // Suppress the discarded opener and deliver the introduction after unmuting.
     state.openingStarted = false;
     const mute = agentMuteState(sessionId);
     if (mute) mute.deferredOpener = true;
     if (!isAgentMuted(sessionId)) resumeDeferredOpener(sessionId);
+  } else if (runtime.get(sessionId) === state && !state.amd.voicemailLeft) {
+    // Opener failed to confirm playback: allow the next caller utterance to re-trigger it.
+    state.openingStarted = false;
+    state.waitingForHello = true;
   }
   if (state.openingStarted && !isAgentMuted(sessionId)) armPostSpeechWatchdogs(sessionId, state, config, true);
 }
@@ -1630,7 +1797,11 @@ async function onTranscript(session: SessionRow, text: string, isFinal: boolean,
   if (state.turnTimer) clearTimeout(state.turnTimer);
   const version = (state.turnVersion ?? 0) + 1;
   state.turnVersion = version;
-  if (isFinal) state.pendingFinal = [state.pendingFinal, text].filter(Boolean).join(' ');
+  if (isFinal) {
+    state.pendingFinal = [state.pendingFinal, text].filter(Boolean).join(' ');
+    state.lastFinalReceivedAtMs = Date.now();
+    state.lastSttSource = source;
+  }
   if (state.waitingForHello && !isFinal) {
     if (isMachineGreeting(text)) {
       clearHelloTimers(state);
@@ -1725,6 +1896,7 @@ function professionalContext(fresh: SessionRow, lead: LeadRow, text: string, con
     spokenName: config.agent.spokenName || 'Daniel',
     sellerName: config.agent.sellerName || 'Don Matthews Design',
     coaching: liveCoachNotes(fresh.id),
+    offerSpeech: activeOfferSpeech(config, new Date()),
     isInbound: Boolean(fresh.conferenceName?.startsWith('occ-in-')),
   };
 }
@@ -1791,6 +1963,7 @@ async function prefetchBrainReply(sessionId: string, utterance: string): Promise
 }
 
 async function processTranscriptTurn(session: SessionRow, text: string, config: OutboundCampaignConfig, version: number): Promise<void> {
+  const turnStartedAtMs = Date.now();
   const muteEpoch = agentMuteEpoch(session.id);
   const state = runtime.get(session.id);
   const matchedLead = session.leadId ? await getLead(session.leadId) : (session.toNumber ? await findLeadByPhone(session.toNumber) : null);
@@ -1861,18 +2034,42 @@ async function processTranscriptTurn(session: SessionRow, text: string, config: 
   }
   if (muteInterrupted(session.id, muteEpoch)) { await preserveMutedDnc(fresh, text); return; }
   if (transferEnabled() && await maybeStartLiveTransfer(fresh, lead, text, config, turn, brainTransfer, version)) return;
+  let danielCtx: ReturnType<typeof professionalContext> | null = null;
   if (isDaniel(config)) {
     // Read coaching again immediately before speaking, including when a prefetched reply is older.
-    const ctx = professionalContext(fresh, lead, text, config);
-    if (scriptedTurnIsLocked(turn, text, config)) reply = professionalWording(reply);
-    else reply = enforceProfessionalReply(reply, ctx);
+    danielCtx = professionalContext(fresh, lead, text, config);
+    if (scriptedTurnIsLocked(turn, text, config)) reply = professionalWording(reply, lead?.websiteProblem);
+    else reply = enforceProfessionalReply(reply, danielCtx);
+  }
+  const brainDoneAtMs = Date.now();
+  const spoke = await speakOnCall(fresh, reply, config);
+  if (danielCtx) {
+    const speakTiming = state.lastSpeakTiming;
+    const confirmedAtMs = Date.now();
+    const finalAt = state.lastFinalReceivedAtMs ?? turnStartedAtMs;
+    const endOfSpeechAt = state.lastCallerAudioAtMs ?? finalAt;
+    const timings = {
+      sttSource: state.lastSttSource ?? 'telnyx',
+      endOfSpeechToFinalMs: Math.max(0, finalAt - endOfSpeechAt),
+      settleDelayMs: Math.max(0, turnStartedAtMs - finalAt),
+      brainWaitMs: Math.max(0, brainDoneAtMs - turnStartedAtMs),
+      brainLatencyMs: turnTelemetry.get(turn)?.latencyMs ?? null,
+      ttsFirstByteMs: speakTiming?.ttsFirstByteMs ?? null,
+      playbackStartMs: speakTiming?.playbackStartMs ?? null,
+      totalFromFinalMs: Math.max(0, confirmedAtMs - finalAt),
+      totalFromEndOfSpeechMs: Math.max(0, confirmedAtMs - endOfSpeechAt),
+      playbackPath: speakTiming?.path ?? null,
+      retried: speakTiming?.retried ?? false,
+      confirmed: spoke,
+    };
     console.info('[campaign] Daniel turn ' + JSON.stringify({
       sessionId: session.id,
       provider: turnTelemetry.get(turn)?.provider ?? 'scripted',
       brainLatencyMs: turnTelemetry.get(turn)?.latencyMs ?? null,
       fallbackReason: turnTelemetry.get(turn)?.reason ?? null,
-      coachingCount: ctx.coaching.length,
+      coachingCount: danielCtx.coaching.length,
       overridden: Boolean(turnTelemetry.get(turn)?.reply && turnTelemetry.get(turn)?.reply !== reply),
+      timings,
     }));
     void appendEvent(session.campaignId, 'brain_turn', 'Daniel reply prepared.', {
       callId: session.id,
@@ -1881,13 +2078,13 @@ async function processTranscriptTurn(session: SessionRow, text: string, config: 
         provider: turnTelemetry.get(turn)?.provider ?? 'scripted',
         brainLatencyMs: turnTelemetry.get(turn)?.latencyMs ?? null,
         fallbackReason: turnTelemetry.get(turn)?.reason ?? null,
-        coachingCount: ctx.coaching.length,
-        coaching: ctx.coaching,
+        coachingCount: danielCtx.coaching.length,
+        coaching: danielCtx.coaching,
         reply,
+        timings,
       },
     }).catch(() => undefined);
   }
-  const spoke = await speakOnCall(fresh, reply, config);
   if (state.turnVersion !== version || runtime.get(session.id) !== state) return;
   if (!spoke) { await preserveMutedDnc(fresh, text); return; }
   await appendTranscript(session.id, 'Agent', reply);
@@ -2283,6 +2480,7 @@ async function onHangup(session: SessionRow, recordingUrl?: string | null, hangu
   releaseOperator(session.id);
   clearHelloTimers(state);
   clearWatchdogTimers(state);
+  resolvePlaybackStartWaiter(state, false);
   runtime.delete(session.id);
   for (const [controlId, id] of runtimeByControlId) if (id === session.id) runtimeByControlId.delete(controlId);
   forgetAgentMute(session.id);
@@ -2399,6 +2597,8 @@ export async function handleCampaignWebhook(body: Record<string, unknown>): Prom
       cb?.();
     }
     else {
+      state.currentPlaybackConfirmed = true;
+      resolvePlaybackStartWaiter(state, true, matchedToken);
       if (state.voicemailPlaybackStarted && !state.voicemailPlaybackAudioStartedAtMs) {
         state.voicemailPlaybackAudioStartedAtMs = Date.now();
       }
@@ -2631,8 +2831,14 @@ setStreamTranscriptHandlers({
         noteHelloSpeechActivity(session.id, state, HELLO_POST_SPEECH_MS);
         return;
       }
-      // Caller started talking: immediately barge in (stop Daniel speaking) and cancel any pending reply.
+      // Caller started talking: barge in only after playback has actually started and past the initial opener echo window.
       if (state.speaking) {
+        const inOpenerEcho = Boolean(
+          state.openerTriggeredByEarlySpeech
+          && state.openerStartedAtMs
+          && Date.now() - state.openerStartedAtMs < EARLY_OPENER_ECHO_WINDOW_MS
+        );
+        if (!state.currentPlaybackConfirmed || inOpenerEcho) return;
         if (state.turnTimer) { clearTimeout(state.turnTimer); state.turnTimer = undefined; }
         state.turnVersion = (state.turnVersion ?? 0) + 1;
         if (!isAgentMuted(session.id)) {

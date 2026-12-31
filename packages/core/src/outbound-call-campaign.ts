@@ -1521,6 +1521,16 @@ export function nextConversationTurn(input: {
       outcome: 'appointment_set',
     };
   }
+  if (/\b(how much|what(?:['’]?s| is| are| does| do)\s+(?:it|that|this|the|your)?\s*(?:cost|price|pricing|charge|rate|fee)|what\s+do\s+you\s+charge|pricing|prices)\b/i.test(utterance)
+    && !/\b(too expensive|too much|no way|can'?t afford|no budget|not in the budget)\b/i.test(utterance)) {
+    const offer = activeOfferSpeech(input.config, at) || FIXED_YEAR_END_SPECIAL_SPEECH;
+    return {
+      reply: `${offer} Would you like to set up a quick call with Don to see what fits your business?`,
+      stage: 'decision_maker',
+      hangup: false,
+      outcome: null,
+    };
+  }
   if (stage === 'objection') {
     if (/\b(too expensive|too much|no way|can'?t afford|budget|money|cost|price|afford)\b/i.test(utterance)) {
       return {
@@ -1561,9 +1571,9 @@ export function nextConversationTurn(input: {
     return { reply: `Thank you. ${rapportQuestion(input.lead)}`, stage: 'decision_maker', hangup: false, outcome: null };
   }
   if (!/i noticed/i.test(input.transcript)) {
-    const problem = input.lead.websiteProblem || 'a problem on the site';
+    const problem = spokenWebsiteProblem(input.lead.websiteProblem);
     return {
-      reply: `Makes sense. I noticed ${problem}. Has that been turning customers away?`,
+      reply: `I noticed that ${problem}. Has that been turning customers away?`,
       stage: 'decision_maker',
       hangup: false,
       outcome: null,

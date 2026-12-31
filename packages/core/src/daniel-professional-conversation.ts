@@ -11,6 +11,7 @@ export interface ProfessionalContext {
   spokenName?: string | null;
   sellerName?: string | null;
   coaching?: string[];
+  offerSpeech?: string | null;
   isInbound?: boolean;
 }
 
@@ -181,8 +182,31 @@ function coachStopsHandler(c: string): boolean {
     || /\balready (?:said|told|confirmed|identified)\b/i.test(c);
 }
 
-export function professionalWording(text: string): string {
+export const APPROVED_PRICE_SPEECH =
+  'Right now through December 31, a one-page site is $500, and our optional $150 a month maintenance plan is free for your first three months — a $450 value.';
+
+const RAW_AUDIT_RE = /(?:HTTP\s*\d{3}\b[^.?!]*|HTTPS\s+serves\s+a\s+certificate[^.?!]*|hostname\s+mismatch[^.?!]*|ERR_CERT_[A-Z_]+[^.?!]*|NXDOMAIN[^.?!]*|SSL\s+(?:error|mismatch|expired|certificate)[^.?!]*|\*\.[a-z0-9-]+\.[a-z]{2,}[^.?!]*)/gi;
+
+export function sanitizeRawAuditText(text: string, fallbackProblem?: string | null): string {
+  if (!RAW_AUDIT_RE.test(text)) return text;
+  RAW_AUDIT_RE.lastIndex = 0;
+  const plain = plainEnglishWebsiteProblem(fallbackProblem || text);
   return text
+    .replace(/(?:I noticed\s+)(?:HTTP\s*\d{3}|HTTPS\s+serves|hostname\s+mismatch|ERR_CERT|NXDOMAIN|SSL\b)[^.?!]*/gi, 'I noticed that ' + plain)
+    .replace(RAW_AUDIT_RE, plain)
+    .replace(/\.{2,}/g, '.')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+export function asksAboutPrice(text: string): boolean {
+  const t = text.replace(/[’]/g, "'");
+  if (/\b(too expensive|too much|no way|can'?t afford|no budget|not in the budget)\b/i.test(t)) return false;
+  return /\b(how much|what(?:'s| is| are| does| do)\s+(?:it|that|this|the|your)?\s*(?:cost|price|pricing|charge|rate|fee)|what\s+do\s+you\s+charge|pricing|prices|how expensive)\b/i.test(t);
+}
+
+export function professionalWording(text: string, fallbackProblem?: string | null): string {
+  return sanitizeRawAuditText(text, fallbackProblem)
     .replace(/Who up there handles everything in regards to y['’]?all['’]?s website\?/gi, 'Who is responsible for your website?')
     .replace(/\by['’]?all['’]s\b/gi, 'your')
     .replace(/\bya?['’]?ll\b/gi, 'you')
@@ -207,7 +231,7 @@ export function requestsIntroduction(text: string, spokenName = 'Daniel'): boole
     || /\byou (?:should|need to|have to) say\b.*\b(?:my name is|calling)\b/i.test(t);
 }
 
-type Category = 'handler' | 'name' | 'callback' | 'email' | 'pitch' | 'other';
+type Category = 'handler' | 'name' | 'callback' | 'email_info' | 'mockup' | 'pitch' | 'other';
 
 function questions(text: string): string[] {
   return (text.match(/[^.!?]*\?/g) ?? []).map(norm).filter(Boolean);
@@ -216,8 +240,11 @@ function questions(text: string): string[] {
 function category(q: string): Category {
   if (asksContactName(q)) return 'name';
   if (asksWhoHandlesWebsite(q)) return 'handler';
-  if (/\b(email|e-mail)\b/i.test(q) && /\b(what|which|address|best|give|share)\b/i.test(q)) return 'email';
-  if (/\b(best time|good time|when|what time|convenient time)\b/i.test(q) && /\b(call|reach|callback|back|connect|schedule)\b/i.test(q)) return 'callback';
+  if (/\b(email|e-mail|send)\b.{0,50}\b(overview|info|information|examples?|details?|link|summary|something|services)\b/i.test(q)
+      || (/\b(email|e-mail)\b/i.test(q) && /\b(what|which|address|best|give|share|send|may i|can i)\b/i.test(q))) return 'email_info';
+  if (/\b(mockup|mock-up|preview|sample)\b/i.test(q)) return 'mockup';
+  if (/\b(best time|good time|when|what time|convenient time|quick call|schedule|appointment|set up a call)\b/i.test(q)
+      && /\b(call|reach|callback|back|connect|schedule|don|talk|speak)\b/i.test(q)) return 'callback';
   if (/would you be open to seeing what that would look like|would you like to hear about how we could help|would you like (?:it|your website|us to fix)|interested in (?:getting|having) (?:it|your website).*fixed|interested in getting (?:it|that) fixed/i.test(q)) return 'pitch';
   return 'other';
 }
@@ -289,7 +316,7 @@ export function enforceProfessionalReply(reply: string, ctx: ProfessionalContext
   const facts = conversationFacts(ctx);
   const lines = facts.agentLines;
   const coaching = (ctx.coaching ?? []).filter(Boolean);
-  let out = professionalWording(reply);
+  let out = professionalWording(reply, ctx.websiteProblem);
 
   const spoken = ctx.spokenName?.trim() || 'Daniel';
   const seller = ctx.sellerName?.trim() || 'Don Matthews Design';
@@ -309,6 +336,17 @@ export function enforceProfessionalReply(reply: string, ctx: ProfessionalContext
 
   if (facts.newContact && facts.contactName) {
     return `Thank you for letting me know about ${facts.contactName}. When would be a good time to call ${facts.contactName}?`;
+  }
+
+  if (asksAboutPrice(ctx.lastUtterance) && !/\$\s*\d|\b(?:five hundred|fifteen hundred|500|1,?500)\b/i.test(out)) {
+    const offer = (ctx.offerSpeech && ctx.offerSpeech.trim()) || APPROVED_PRICE_SPEECH;
+    const followups = [
+      'Would you like to set up a quick call with Don to see what fits your business?',
+      'May I email you the details?',
+      'What is a convenient time for Don to call you back?',
+    ];
+    const q = followups.find(c => !repeatsQuestion(c, lines)) ?? 'Would that be helpful for your business?';
+    return offer + ' ' + q;
   }
 
   if (facts.newDecisionMaker && !pitched(lines)) return professionalPitch(ctx.websiteProblem, true);
@@ -345,13 +383,21 @@ export function enforceProfessionalReply(reply: string, ctx: ProfessionalContext
 
   if (repeatsQuestion(out, lines)) {
     // Keep a useful non-question statement, then advance to an unasked question.
-    const statements = (out.match(/[^.!?]+[.!?]+/g) ?? []).filter(s => !s.includes('?')).map(s => s.trim());
+    const statements = (out.match(/[^.!?]+[.!?]+/g) ?? []).filter(st => !st.includes('?')).map(st => st.trim());
     const fallback = forwardReply(ctx, facts);
-    if (!repeatsQuestion(fallback, lines)) return fallback;
-    const statement = statements.find(s => !lines.some(l => norm(l).includes(norm(s))));
-    const next = nextQuestion(lines, facts);
-    if (statement && next.startsWith('Thank you for your time')) return next;
-    return statement ? `${statement} ${next}` : next;
+    if (!repeatsQuestion(fallback, lines)) {
+      out = fallback;
+    } else {
+      const statement = statements.find(st => !lines.some(l => norm(l).includes(norm(st))));
+      const next = nextQuestion(lines, facts);
+      if (statement && next.startsWith('Thank you for your time')) out = next;
+      else out = statement ? (statement + ' ' + next) : next;
+    }
+  }
+  const coachWantsApology = coaching.some(c => /\b(apologize|abrupt|profanity|tone)\b/i.test(c));
+  if (coachWantsApology && !/\b(apologize|sorry)\b/i.test(out)) {
+    const cleaned = out.replace(/^(?:I hear you\.|I understand\.|Makes sense\.|Thank you\.)\s*/i, '').trim();
+    out = 'I apologize for the misunderstanding. ' + cleaned;
   }
   if ((ctx.coaching ?? []).some(coachStopsHandler) && asksWhoHandlesWebsite(out)) {
     out = out.replace(/(?:Who is responsible for your website\?)/gi, DANIEL_PITCH_QUESTION);
@@ -375,7 +421,7 @@ export function enforceProfessionalReply(reply: string, ctx: ProfessionalContext
 /** Correct the scripted turn before it reaches the model, preserving contact and booking state. */
 export function professionalScriptedTurn(turn: ConversationTurn, ctx: ProfessionalContext): ConversationTurn {
   if (turn.hangup && ['dnc', 'voicemail', 'ivr', 'max_duration', 'not_interested'].includes(turn.outcome ?? '')) {
-    return { ...turn, reply: professionalWording(turn.reply) };
+    return { ...turn, reply: professionalWording(turn.reply, ctx.websiteProblem) };
   }
   const facts = conversationFacts(ctx);
   if (!ctx.isInbound && !turn.hangup && awaitingOpeningResponse(facts.agentLines)
@@ -398,7 +444,7 @@ export function professionalScriptedTurn(turn: ConversationTurn, ctx: Profession
     };
   }
   if (facts.contactName && turn.stage === 'callback' && turn.hangup) {
-    return { ...turn, reply: professionalWording(turn.reply) };
+    return { ...turn, reply: professionalWording(turn.reply, ctx.websiteProblem) };
   }
   if (facts.decisionMaker && (facts.newDecisionMaker || turn.stage === 'gatekeeper' || turn.stage === 'opening')) {
     if (turn.hangup && turn.outcome !== 'wrong_contact' && turn.outcome !== 'no_decision') return turn;
@@ -410,6 +456,6 @@ export function professionalScriptedTurn(turn: ConversationTurn, ctx: Profession
   if (!ctx.isInbound && requestsIntroduction(ctx.lastUtterance, ctx.spokenName || 'Daniel')) {
     return { ...turn, reply: enforceProfessionalReply(turn.reply, ctx), hangup: false, outcome: null };
   }
-  if (turn.hangup) return { ...turn, reply: professionalWording(turn.reply) };
+  if (turn.hangup) return { ...turn, reply: professionalWording(turn.reply, ctx.websiteProblem) };
   return { ...turn, reply: enforceProfessionalReply(turn.reply, ctx) };
 }

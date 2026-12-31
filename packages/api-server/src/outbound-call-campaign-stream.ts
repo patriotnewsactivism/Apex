@@ -38,6 +38,7 @@ type StreamSession = {
   lastVoiceAtMs: number;
   speechActive: boolean;
   keepAlive: ReturnType<typeof setInterval> | null;
+  flushTimer: ReturnType<typeof setTimeout> | null;
   playToken: number;
   playQueue: Buffer[];
   playTimer: ReturnType<typeof setTimeout> | null;
@@ -70,7 +71,7 @@ function getOrCreate(callControlId: string): StreamSession {
   if (!s) {
     s = {
       callControlId, socket: null, bidirectional: false, deepgram: null, deepgramReady: false, deepgramFailed: false,
-      pendingAudio: [], segments: [], interim: '', lastVoiceAtMs: 0, speechActive: false, keepAlive: null,
+      pendingAudio: [], segments: [], interim: '', lastVoiceAtMs: 0, speechActive: false, keepAlive: null, flushTimer: null,
       playToken: 0, playQueue: [], playTimer: null, playCarry: Buffer.alloc(0), playing: false, onPlayEnd: null, lastLinearSample: 0, utteranceFadedIn: false, nextFrameAtMs: 0,
 
     };
@@ -103,7 +104,7 @@ export function streamSpeechActive(callControlId: string | null | undefined): bo
 }
 
 function deepgramUrl(): string {
-  const endpointing = Number(process.env.OUTBOUND_STREAM_ENDPOINTING_MS) || 250;
+  const endpointing = Number(process.env.OUTBOUND_STREAM_ENDPOINTING_MS) || 180;
   // Deepgram rejects utterance_end_ms below 1000 (handshake fails, socket closes 1006,
   // and every call falls back to slow Telnyx transcription). Clamp to its minimum.
   const utteranceEnd = Math.max(1000, Number(process.env.OUTBOUND_STREAM_UTTERANCE_END_MS) || 1000);
@@ -153,6 +154,7 @@ function connectDeepgram(s: StreamSession): void {
     s.deepgramReady = false;
     s.deepgramFailed = true;
     if (s.keepAlive) clearInterval(s.keepAlive);
+  if (s.flushTimer) { clearTimeout(s.flushTimer); s.flushTimer = null; }
     console.warn(`[campaign] Deepgram stream ${reason} for ${s.callControlId}; falling back to Telnyx transcription.`);
   };
   ws.addEventListener('close', (ev) => fail(`closed (${ev.code}${ev.reason ? ': ' + ev.reason : ''})`));
@@ -160,6 +162,7 @@ function connectDeepgram(s: StreamSession): void {
 }
 
 function flushUtterance(s: StreamSession): void {
+  if (s.flushTimer) { clearTimeout(s.flushTimer); s.flushTimer = null; }
   const text = [...s.segments, s.interim].join(' ').replace(/\s+/g, ' ').trim();
   const confidence = s.lastConfidence;
   s.segments = [];
@@ -172,6 +175,7 @@ function flushUtterance(s: StreamSession): void {
 export function handleDeepgramMessage(s: Pick<StreamSession, 'callControlId' | 'segments' | 'interim' | 'speechActive' | 'lastVoiceAtMs'> & Partial<StreamSession>, msg: Record<string, unknown>): void {
   const full = s as StreamSession;
   if (msg.type === 'SpeechStarted') {
+    if (full.flushTimer) { clearTimeout(full.flushTimer); full.flushTimer = null; }
     full.speechActive = true;
     handlers?.onSpeechStarted(full.callControlId);
     return;
@@ -200,7 +204,20 @@ export function handleDeepgramMessage(s: Pick<StreamSession, 'callControlId' | '
     const current = [...full.segments, full.interim].join(' ').trim();
     if (!speechFinal && current) handlers?.onPartial(full.callControlId, current);
   }
-  if (speechFinal && (full.segments.length || full.interim)) flushUtterance(full);
+  if (speechFinal && (full.segments.length || full.interim)) {
+    flushUtterance(full);
+  } else if (isFinal && full.segments.length) {
+    // Deepgram sometimes emits is_final without speech_final and waits 1000 ms for UtteranceEnd.
+    // Flush after 300 ms of quiet if no more speech arrives.
+    if (full.flushTimer) clearTimeout(full.flushTimer);
+    full.flushTimer = setTimeout(() => {
+      full.flushTimer = null;
+      if (full.segments.length || full.interim) flushUtterance(full);
+    }, 300);
+  } else if (transcript && full.flushTimer) {
+    clearTimeout(full.flushTimer);
+    full.flushTimer = null;
+  }
 }
 
 /** Called for every Telnyx media websocket message. */
@@ -245,7 +262,7 @@ export function closeCampaignStream(callControlId: string | null | undefined): v
 
 const FRAME_BYTES = 160; // 20 ms of 8 kHz mu-law (1 byte/sample)
 const FRAME_MS = 20;
-const PREBUFFER_BYTES = FRAME_BYTES * 5; // 100 ms jitter pre-buffer before pacing starts
+const PREBUFFER_BYTES = FRAME_BYTES * 3; // 60 ms jitter pre-buffer before pacing starts
 const INITIAL_PRIME_FRAMES = 2; // 40 ms initial cushion in Telnyx's RTP playout buffer
 const MAX_CATCHUP_FRAMES = 3; // cap burst after event-loop pause
 const FADE_SAMPLES = 64; // 8 ms fade-in / fade-out at 8 kHz
@@ -536,6 +553,13 @@ export function speakViaStream(callControlId: string, opts: StreamSpeakOptions):
         }
         s.playQueue.push(chunk);
         if (!started) {
+          if (!s.socket || s.socket.readyState !== 1) {
+            clearTimeout(firstAudioTimeout);
+            try { ws.close(); } catch { /* ignore */ }
+            if (s.playToken === token) s.playing = false;
+            finish(false);
+            return;
+          }
           started = true;
           clearTimeout(firstAudioTimeout);
           opts.onFirstAudio?.();
