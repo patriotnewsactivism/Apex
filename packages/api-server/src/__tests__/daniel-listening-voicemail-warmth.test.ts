@@ -61,11 +61,10 @@ describe('Listening-first (Ramon\'s Pizza) & one-question-per-turn', () => {
     expect(cleanSpokenReply(stacked, 3)).toBe('Oh nice! When is the new site going live?');
   });
 
-  it('keeps stream turn delay in the 0.5-0.75 s total response target', () => {
-    // Deepgram endpointing (250 ms) + delivery (~180 ms) + 150 ms settle = ~580 ms
-    const delay = danielTurnDelayMs('Yeah, I handle the website.', 500, true);
-    expect(delay).toBeGreaterThanOrEqual(30);
-    expect(delay).toBeLessThanOrEqual(250);
+  it('keeps stream turn delay at 0 ms for complete turns and waits on incomplete pauses', () => {
+    expect(danielTurnDelayMs('Yeah, I handle the website.', 500, true)).toBe(0);
+    expect(danielTurnDelayMs("I'm pretty short", 500, true)).toBeGreaterThanOrEqual(300);
+    expect(danielTurnDelayMs('Well, um, so', 500, true)).toBeGreaterThanOrEqual(300);
   });
 });
 

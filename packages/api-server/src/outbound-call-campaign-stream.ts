@@ -10,8 +10,17 @@
 //    back into the call as they arrive, so playback starts on the first chunk.
 // Telnyx transcription and playback_start stay as the fallback.
 
+import { classifyTurnCompleteness } from './outbound-call-campaign-brain.js';
+
 // Uses the global WebSocket available in Node 22+ (production runs Node 22).
 const WS_OPEN = 1;
+
+export interface StreamPlayStopInfo {
+  completed: boolean;
+  sentMs: number;
+  receivedMs: number;
+  playedRatio: number;
+}
 
 type MediaSocket = {
   readyState: number;
@@ -45,6 +54,9 @@ type StreamSession = {
   playCarry: Buffer;
   playing: boolean;
   onPlayEnd: (() => void) | null;
+  onPlayStop: ((info: StreamPlayStopInfo) => void) | null;
+  playReceivedBytes: number;
+  playSentBytes: number;
   lastLinearSample: number;
   utteranceFadedIn: boolean;
   nextFrameAtMs: number;
@@ -77,7 +89,7 @@ function getOrCreate(callControlId: string): StreamSession {
     s = {
       callControlId, socket: null, bidirectional: false, deepgram: null, deepgramReady: false, deepgramFailed: false,
       pendingAudio: [], segments: [], interim: '', lastVoiceAtMs: 0, speechActive: false, keepAlive: null, flushTimer: null,
-      playToken: 0, playQueue: [], playTimer: null, playCarry: Buffer.alloc(0), playing: false, onPlayEnd: null, lastLinearSample: 0, utteranceFadedIn: false, nextFrameAtMs: 0,
+      playToken: 0, playQueue: [], playTimer: null, playCarry: Buffer.alloc(0), playing: false, onPlayEnd: null, onPlayStop: null, playReceivedBytes: 0, playSentBytes: 0, lastLinearSample: 0, utteranceFadedIn: false, nextFrameAtMs: 0,
       ttsWs: null, ttsConnecting: null, ttsContextId: null, ttsSink: null, ttsClosed: null,
 
     };
@@ -110,7 +122,7 @@ export function streamSpeechActive(callControlId: string | null | undefined): bo
 }
 
 function deepgramUrl(): string {
-  const endpointing = Number(process.env.OUTBOUND_STREAM_ENDPOINTING_MS) || 180;
+  const endpointing = Number(process.env.OUTBOUND_STREAM_ENDPOINTING_MS) || 140;
   // Deepgram rejects utterance_end_ms below 1000 (handshake fails, socket closes 1006,
   // and every call falls back to slow Telnyx transcription). Clamp to its minimum.
   const utteranceEnd = Math.max(1000, Number(process.env.OUTBOUND_STREAM_UTTERANCE_END_MS) || 1000);
@@ -214,12 +226,15 @@ export function handleDeepgramMessage(s: Pick<StreamSession, 'callControlId' | '
     flushUtterance(full);
   } else if (isFinal && full.segments.length) {
     // Deepgram sometimes emits is_final without speech_final and waits 1000 ms for UtteranceEnd.
-    // Flush after 300 ms of quiet if no more speech arrives.
+    // Flush complete sentences quickly (100 ms) while holding longer on trailing incomplete words.
+    const pending = [...full.segments, full.interim].join(' ').trim();
+    const kind = classifyTurnCompleteness(pending);
+    const flushMs = kind === 'complete' ? 100 : kind === 'hold' ? 450 : 380;
     if (full.flushTimer) clearTimeout(full.flushTimer);
     full.flushTimer = setTimeout(() => {
       full.flushTimer = null;
       if (full.segments.length || full.interim) flushUtterance(full);
-    }, 300);
+    }, flushMs);
   } else if (transcript && full.flushTimer) {
     clearTimeout(full.flushTimer);
     full.flushTimer = null;
@@ -274,7 +289,7 @@ export function closeCampaignStream(callControlId: string | null | undefined): v
 
 const FRAME_BYTES = 160; // 20 ms of 8 kHz mu-law (1 byte/sample)
 const FRAME_MS = 20;
-const PREBUFFER_BYTES = FRAME_BYTES * 3; // 60 ms jitter pre-buffer before pacing starts
+const PREBUFFER_BYTES = FRAME_BYTES; // 20 ms: start playing on the very first TTS chunk
 const INITIAL_PRIME_FRAMES = 2; // 40 ms initial cushion in Telnyx's RTP playout buffer
 const MAX_CATCHUP_FRAMES = 3; // cap burst after event-loop pause
 const FADE_SAMPLES = 64; // 8 ms fade-in / fade-out at 8 kHz
@@ -408,6 +423,7 @@ function pumpOneFrame(s: StreamSession, token: number, generationDone: boolean):
       frame = applyMulawFadeOut(frame);
     }
     sendFrame(s, frame);
+    s.playSentBytes += frame.length;
     s.playCarry = rest;
     return true;
   }
@@ -415,6 +431,7 @@ function pumpOneFrame(s: StreamSession, token: number, generationDone: boolean):
   if (generationDone && s.playQueue.length === 0 && s.playCarry.length > 0) {
     const faded = applyMulawFadeOut(s.playCarry);
     sendFrame(s, Buffer.concat([faded, Buffer.alloc(FRAME_BYTES - faded.length, 0xff)]));
+    s.playSentBytes += faded.length;
     s.playCarry = Buffer.alloc(0);
     s.lastLinearSample = 0;
     return true;
@@ -438,9 +455,20 @@ export function stopStreamPlayback(callControlId: string | null | undefined): vo
   s.playTimer = null;
   s.playQueue = [];
   s.playCarry = Buffer.alloc(0);
+  const stopCb = wasPlaying ? s.onPlayStop : null;
+  const sentMs = Math.round(s.playSentBytes / 8);
+  const receivedMs = Math.round(s.playReceivedBytes / 8);
+  const playedRatio = s.playReceivedBytes > 0 ? Math.min(1, s.playSentBytes / s.playReceivedBytes) : 0;
   s.playing = false;
   s.onPlayEnd = null;
+  s.onPlayStop = null;
+  s.playReceivedBytes = 0;
+  s.playSentBytes = 0;
   s.lastLinearSample = 0;
+  if (stopCb) {
+    console.warn(`[campaign] stream playback interrupted for ${callControlId} (sentMs=${sentMs}, receivedMs=${receivedMs}, ratio=${playedRatio.toFixed(2)})`);
+    stopCb({ completed: false, sentMs, receivedMs, playedRatio });
+  }
   s.utteranceFadedIn = false;
   s.nextFrameAtMs = 0;
   if (s.socket && s.socket.readyState === 1) {
@@ -464,6 +492,7 @@ export interface StreamSpeakOptions {
   cartesiaVersion: string;
   onFirstAudio?: () => void;
   onEnd?: () => void;
+  onStop?: (info: StreamPlayStopInfo) => void;
   isCancelled?: () => boolean;
 }
 
@@ -540,6 +569,8 @@ export function speakViaStream(callControlId: string, opts: StreamSpeakOptions):
   stopStreamPlayback(callControlId);
   const token = ++s.playToken;
   s.playing = true;
+  s.playReceivedBytes = 0;
+  s.playSentBytes = 0;
   s.lastLinearSample = 0;
   s.utteranceFadedIn = false;
   return new Promise<boolean>((resolve) => {
@@ -565,8 +596,13 @@ export function speakViaStream(callControlId: string, opts: StreamSpeakOptions):
         s.playTimer = null;
         s.playing = false;
         s.lastLinearSample = 0;
+        const sentMs = Math.round(s.playSentBytes / 8);
+        const receivedMs = Math.round(s.playReceivedBytes / 8);
         const end = s.onPlayEnd;
+        const stopCb = s.onPlayStop;
         s.onPlayEnd = null;
+        s.onPlayStop = null;
+        stopCb?.({ completed: true, sentMs, receivedMs, playedRatio: 1 });
         end?.();
         return;
       }
@@ -583,6 +619,7 @@ export function speakViaStream(callControlId: string, opts: StreamSpeakOptions):
       s.playTimer = setTimeout(tick, FRAME_MS);
     };
     s.onPlayEnd = () => opts.onEnd?.();
+    s.onPlayStop = (info) => opts.onStop?.(info);
 
     const request = {
       model_id: opts.modelId,
@@ -629,6 +666,7 @@ export function speakViaStream(callControlId: string, opts: StreamSpeakOptions):
             chunk = applyMulawFadeIn(chunk);
             s.utteranceFadedIn = true;
           }
+          s.playReceivedBytes += chunk.length;
           s.playQueue.push(chunk);
           if (!started) {
             if (!s.socket || s.socket.readyState !== 1) {
@@ -642,6 +680,9 @@ export function speakViaStream(callControlId: string, opts: StreamSpeakOptions):
           }
           maybeStartPacer();
         } else if (msg.type === 'done' || msg.type === 'error') {
+          if (msg.type === 'error') {
+            console.warn(`[campaign] Cartesia TTS error for ${callControlId}:`, msg);
+          }
           generationDone = true;
           maybeStartPacer();
           if (!started) failBeforeStart();
@@ -658,6 +699,9 @@ export function speakViaStream(callControlId: string, opts: StreamSpeakOptions):
           return;
         }
         if (started) {
+          if (!generationDone) {
+            console.warn(`[campaign] Cartesia TTS socket closed mid-utterance for ${callControlId} (sentMs=${Math.round(s.playSentBytes / 8)}, receivedMs=${Math.round(s.playReceivedBytes / 8)})`);
+          }
           generationDone = true;
           maybeStartPacer();
         } else {

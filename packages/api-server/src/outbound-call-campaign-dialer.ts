@@ -253,7 +253,8 @@ type LiveRuntime = {
   transferTimer?: ReturnType<typeof setTimeout> | null;
   transferOperatorId?: string | null;
   liveCoach?: LiveCoachState;
-
+  cachedConfig?: OutboundCampaignConfig;
+  cachedLead?: LeadRow;
 };
 
 const runtime = new Map<string, LiveRuntime>();
@@ -566,6 +567,12 @@ async function speakOnCallUnchecked(
             const cb = live.onPlaybackEnded;
             live.onPlaybackEnded = undefined;
             cb?.();
+          }
+        },
+        onStop: (info) => {
+          if (!info.completed) {
+            const actual = truncateToPlayedText(text, info.sentMs, info.playedRatio);
+            void replaceLastAgentTranscriptLine(session.id, text, actual).catch(() => undefined);
           }
         },
       });
@@ -1643,6 +1650,32 @@ async function handleVoicemail(sessionId: string): Promise<void> {
   }
 }
 
+/** Estimate the portion of an Agent line that actually played before interruption. */
+export function truncateToPlayedText(text: string, sentMs: number, playedRatio: number): string {
+  const clean = text.trim();
+  if (!clean || sentMs < 150 || playedRatio <= 0.02) return '';
+  if (playedRatio >= 0.95) return clean;
+  const words = clean.split(/\s+/).filter(Boolean);
+  const count = Math.max(1, Math.min(words.length, Math.round(words.length * playedRatio)));
+  if (count >= words.length) return clean;
+  return words.slice(0, count).join(' ').replace(/[,;:-]+$/, '') + '…';
+}
+
+async function replaceLastAgentTranscriptLine(sessionId: string, original: string, actual: string): Promise<void> {
+  const session = await getSession(sessionId);
+  if (!session) return;
+  const lines = session.transcript.split('\n');
+  const target = `Agent: ${original.trim()}`;
+  let idx = -1;
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (lines[i]?.trim() === target) { idx = i; break; }
+  }
+  if (idx === -1) return;
+  if (!actual) lines.splice(idx, 1);
+  else lines[idx] = `Agent: ${actual}`;
+  await updateSession(sessionId, { transcript: lines.join('\n').trim() });
+}
+
 async function appendTranscript(sessionId: string, who: string, text: string): Promise<void> {
   const session = await getSession(sessionId);
   if (!session) return;
@@ -1834,13 +1867,19 @@ async function onTranscript(session: SessionRow, text: string, isFinal: boolean,
   if (state.turnVersion !== version) return;
   // Partial speech invalidates the earlier final's timer; never answer a stale fragment.
   // Only a final transcript can initiate a new turn once the conversation has begun.
+  state.cachedConfig = config;
   if (!isFinal) {
     // Speculative start: if a streaming partial already reads as a complete sentence,
-    // begin the LLM reply now so it is ready when end-of-speech is confirmed.
+    // begin the LLM reply now using cached config/lead so it is ready when final arrives.
     if (source === 'stream' && danielAgent(config) && !state.waitingForHello && state.openingStarted
       && classifyTurnCompleteness(text) === 'complete'
       && !(state.brainPrefetch && normalizePrefetchKey(state.brainPrefetch.text) === normalizePrefetchKey(text))) {
-      state.brainPrefetch = { version, text, promise: prefetchBrainReply(session.id, text).catch(() => ({ reply: null, provider: 'none', latencyMs: 0, reason: 'error' })) };
+      state.brainPrefetch = {
+        version,
+        text,
+        promise: prefetchBrainReply(session.id, text, { session, config, lead: state.cachedLead })
+          .catch(() => ({ reply: null, provider: 'none', latencyMs: 0, reason: 'error' })),
+      };
     }
     return;
   }
@@ -1869,7 +1908,12 @@ async function onTranscript(session: SessionRow, text: string, isFinal: boolean,
   if (daniel && !state.waitingForHello && state.openingStarted && classifyTurnCompleteness(state.pendingFinal || text) !== 'hold') {
     const utterance = state.pendingFinal || text;
     if (!(state.brainPrefetch && normalizePrefetchKey(state.brainPrefetch.text) === normalizePrefetchKey(utterance))) {
-      state.brainPrefetch = { version, text: utterance, promise: prefetchBrainReply(session.id, utterance).catch(() => ({ reply: null, provider: 'none', latencyMs: 0, reason: 'error' })) };
+      state.brainPrefetch = {
+        version,
+        text: utterance,
+        promise: prefetchBrainReply(session.id, utterance, { session, config, lead: state.cachedLead })
+          .catch(() => ({ reply: null, provider: 'none', latencyMs: 0, reason: 'error' })),
+      };
     }
   }
   const turnMuteEpoch = agentMuteEpoch(session.id);
@@ -1917,6 +1961,7 @@ function professionalContext(fresh: SessionRow, lead: LeadRow, text: string, con
     coaching: liveCoachNotes(fresh.id),
     offerSpeech: activeOfferSpeech(config, new Date()),
     isInbound: Boolean(fresh.conferenceName?.startsWith('occ-in-')),
+    leadTimeZone: timezoneForLead(lead.state, lead.phoneE164) || 'America/Chicago',
   };
 }
 
@@ -1966,14 +2011,23 @@ async function brainReplyFor(fresh: SessionRow, lead: LeadRow, text: string, con
   });
 }
 
-async function prefetchBrainReply(sessionId: string, utterance: string): Promise<BrainResult> {
+async function prefetchBrainReply(
+  sessionId: string,
+  utterance: string,
+  cached?: { session?: SessionRow; config?: OutboundCampaignConfig; lead?: LeadRow },
+): Promise<BrainResult> {
   if (isAgentMuted(sessionId)) return { reply: null, provider: 'none', latencyMs: 0, reason: 'agent_muted' };
-  const session = await getSession(sessionId);
+  const session = cached?.session ?? await getSession(sessionId);
   if (!session) return { reply: null, provider: 'none', latencyMs: 0, reason: 'no_session' };
-  const campaign = await getCampaign(session.campaignId);
-  if (!campaign) return { reply: null, provider: 'none', latencyMs: 0, reason: 'no_campaign' };
-  const config = campaignConfig(campaign);
-  const lead = inboundLead(session, session.leadId ? await getLead(session.leadId) : null);
+  let config = cached?.config;
+  if (!config) {
+    const campaign = await getCampaign(session.campaignId);
+    if (!campaign) return { reply: null, provider: 'none', latencyMs: 0, reason: 'no_campaign' };
+    config = campaignConfig(campaign);
+  }
+  const lead = cached?.lead ?? inboundLead(session, session.leadId ? await getLead(session.leadId) : null);
+  const live = runtime.get(sessionId);
+  if (live) { live.cachedConfig = config; live.cachedLead = lead; }
   if (isAgentMuted(sessionId)) return { reply: null, provider: 'none', latencyMs: 0, reason: 'agent_muted' };
   const withUtterance = { ...session, transcript: `${session.transcript}\nThem: ${utterance}`.trim() };
   const scripted = scriptedTurnFor(withUtterance, lead, utterance, config);
@@ -1985,8 +2039,9 @@ async function processTranscriptTurn(session: SessionRow, text: string, config: 
   const turnStartedAtMs = Date.now();
   const muteEpoch = agentMuteEpoch(session.id);
   const state = runtime.get(session.id);
-  const matchedLead = session.leadId ? await getLead(session.leadId) : (session.toNumber ? await findLeadByPhone(session.toNumber) : null);
-  const lead = inboundLead(session, matchedLead);
+  const lead = state?.cachedLead
+    ?? inboundLead(session, session.leadId ? await getLead(session.leadId) : (session.toNumber ? await findLeadByPhone(session.toNumber) : null));
+  if (state) { state.cachedLead = lead; state.cachedConfig = config; }
   if (!state || state.turnVersion !== version) return;
   if (muteInterrupted(session.id, muteEpoch)) { await recordMutedTranscript(session, text); return; }
   if (!state.amd.humanLocked && (state.amd.machineReported || isMachineGreeting(text))) {
@@ -2001,7 +2056,9 @@ async function processTranscriptTurn(session: SessionRow, text: string, config: 
     state.onHoldUntilMs = undefined;
   }
   state.amd = lockHuman(state.amd);
-  await updateSession(session.id, { amdDecision: 'human' });
+  if (session.amdDecision !== 'human') {
+    await updateSession(session.id, { amdDecision: 'human' });
+  }
   await appendTranscript(session.id, 'Them', text);
   const fresh = await getSession(session.id);
   if (!fresh || fresh.status === 'ended' || fresh.stage === 'ended' || state.turnVersion !== version) return;
@@ -2850,21 +2907,11 @@ setStreamTranscriptHandlers({
         noteHelloSpeechActivity(session.id, state, HELLO_POST_SPEECH_MS);
         return;
       }
-      // Caller started talking: barge in only after playback has actually started and past the initial opener echo window.
-      if (state.speaking) {
-        const inOpenerEcho = Boolean(
-          state.openerTriggeredByEarlySpeech
-          && state.openerStartedAtMs
-          && Date.now() - state.openerStartedAtMs < EARLY_OPENER_ECHO_WINDOW_MS
-        );
-        if (!state.currentPlaybackConfirmed || inOpenerEcho) return;
-        if (state.turnTimer) { clearTimeout(state.turnTimer); state.turnTimer = undefined; }
-        state.turnVersion = (state.turnVersion ?? 0) + 1;
-        if (!isAgentMuted(session.id)) {
-          await stopSpeaking(session);
-        }
-        return;
-      }
+      // Do not cut off active playback on a raw Deepgram SpeechStarted VAD blip:
+      // acoustic echo, breaths, and line clicks trigger SpeechStarted with zero words
+      // and previously truncated Daniel's pitch mid-sentence. Real barge-in (when
+      // interruptionHandling === 'barge_in') is handled in onTranscript on actual speech words.
+      if (state.speaking) return;
       if (!state.turnTimer) return;
       clearTimeout(state.turnTimer);
       state.turnTimer = undefined;
