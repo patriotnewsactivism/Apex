@@ -1,3 +1,4 @@
+import { explicitThirdPartyName, professionalPitch } from './daniel-professional-conversation.js';
 // Outbound AI call campaigns for Don Matthews' web-design sales list.
 // Pure rules: CSV mapping, calling windows, retry cadence, TCPA landline/consent
 // gates, allowed states, AI-disclosure by state, and live-call stage/sentiment.
@@ -594,7 +595,7 @@ export function decisionMakerFirstName(decisionMakerName: string | null | undefi
   return first;
 }
 
-export const WEBSITE_HANDLER_ASK = "Who up there handles everything in regards to y'all's website?";
+export const WEBSITE_HANDLER_ASK = 'Who is responsible for your website?';
 
 const SELF_INTRO_STOP = new Set([
   'hello', 'hi', 'hey', 'yes', 'yeah', 'yep', 'no', 'nope', 'not', 'the', 'our', 'my', 'your',
@@ -697,17 +698,7 @@ export function callGreeting(
   const seller = spokenSellerName(config);
   void discloseAi;
   void websiteProblem;
-  const first = decisionMakerFirstName(decisionMakerName, businessName);
-  if (first && callerAlreadyNamedSelf(callerHello, decisionMakerName)) {
-    return `Hi ${first}, this is ${who} with ${seller}. Are you the one who handles the website?`;
-  }
-  const introName = extractSelfIntroName(callerHello, businessName);
-  if (introName) {
-    return `Hi ${introName}, this is ${who} with ${seller}. Are you the one who handles the website?`;
-  }
-  const askName = contactAskName(decisionMakerName, businessName, who);
-  if (askName) return `Hi, this is ${who} with ${seller}. Is ${askName} available?`;
-  return `Hi, this is ${who} with ${seller}. Who handles your website?`;
+  return "Hey, my name is " + who + ", calling on behalf of " + seller + ". How's your day going?";
 }
 
 const FORBIDDEN_OPENER = /\b(is the owner there|is the owner available|i'?m looking for the owner)\b/i;
@@ -1066,7 +1057,7 @@ export function detectSentiment(text: string): CallSentiment {
   return 'neutral';
 }
 
-const WEBSITE_NAME_ASK = "Gotcha. What's their name?";
+const WEBSITE_NAME_ASK = "What is that person's name?";
 const CALLBACK_DETAILS_ASK = "What's the best time to call back, and is there a number or email I should use?";
 const NEXT_STEP_ASK = 'Would a quick call with Don work, or would a free mockup be more useful?';
 const SOCIAL_LATER = 'We also help with your social media and overall online presence.';
@@ -1076,15 +1067,15 @@ function agentTurnCount(transcript: string): number {
 }
 
 function pitchAlreadySpoken(transcript: string): boolean {
-  return /\b(attractive online presence|i noticed|year-end 2026 special|one-page site is \$500)\b/i.test(transcript);
+  return /\b(attractive online presence|i noticed|year-end 2026 special|one-page site is \$500|would you like to hear about how we could help)\b/i.test(transcript);
 }
 
 function websiteHandlerAsked(transcript: string): boolean {
-  return /handles everything in regards to y'all's website/i.test(transcript);
+  return /handles everything in regards to y'all's website|who is responsible for your website/i.test(transcript);
 }
 
 function websiteNameAsked(transcript: string): boolean {
-  return /what's their name/i.test(transcript);
+  return /what's their name|what is that person's name/i.test(transcript);
 }
 
 function websiteRoleAsked(transcript: string): boolean {
@@ -1096,7 +1087,7 @@ function transferAsked(transcript: string): boolean {
 }
 
 function callbackAlreadyAsked(transcript: string): boolean {
-  return /best time to call back/i.test(transcript);
+  return /best time to call back|when would be a good time to call/i.test(transcript);
 }
 
 function handlesOnlinePresence(text: string): boolean {
@@ -1122,13 +1113,15 @@ const NAME_STOP = new Set([
 export function extractWebsiteContact(text: string): { name: string; role: string | null; bestTime: string | null } | null {
   const roleMatch = text.match(/\b(office manager|owner|manager|webmaster|receptionist|assistant|marketing)\b/i);
   const timeMatch = text.match(/\b((?:tomorrow|today|monday|tuesday|wednesday|thursday|friday|morning|afternoon|evening)[^.]{0,40})/i);
+  const explicit = explicitThirdPartyName(text);
+  if (explicit) return { name: explicit, role: roleMatch?.[1] ?? null, bestTime: timeMatch?.[1]?.trim() ?? null };
   const patterns = [
     /\b(?:name is|this is|that'?s|talk to|ask for|you want|it'?s)\s+([A-Za-z][A-Za-z'’-]{1,}(?:\s+[A-Za-z][A-Za-z'’-]{1,})?)/i,
     /\b([A-Za-z][A-Za-z'’-]{1,})\s+(?:handles|does|takes care of)\b/i,
     /^([A-Za-z][A-Za-z'’-]{1,}(?:\s+[A-Za-z][A-Za-z'’-]{1,})?)(?:\s*[,.]|\s+(?:here|speaking))?$/i,
   ];
   for (const pattern of patterns) {
-    const match = text.match(pattern);
+   for (const match of text.matchAll(new RegExp(pattern.source, pattern.flags + 'g'))) {
     const raw = cleanContactName(match?.[1]);
     if (!raw) continue;
     const words = raw.split(/\s+/).map((w) => cleanContactName(w)).filter(Boolean);
@@ -1138,6 +1131,7 @@ export function extractWebsiteContact(text: string): { name: string; role: strin
     if (words.every((w) => NAME_STOP.has(w.toLowerCase().replace(/[^a-z]/g, '')))) continue;
     const name = words.map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
     return { name, role: roleMatch?.[1] ?? null, bestTime: timeMatch?.[1]?.trim() ?? null };
+   }
   }
   if (roleMatch || timeMatch) return { name: '', role: roleMatch?.[1] ?? null, bestTime: timeMatch?.[1]?.trim() ?? null };
   return null;
@@ -1182,11 +1176,7 @@ export function portfolioExamples(lead: Pick<ParsedLeadRow, 'industry' | 'whatTh
 }
 
 function pitchReply(input: { lead: ParsedLeadRow; config: OutboundCampaignConfig; at: Date; reaction?: string }): string {
-  const problem = input.lead.websiteProblem || 'a problem on the site';
-  const pitch = DEFAULT_PITCH.replace('{{website_problem}}', problem);
-  const offer = activeOfferSpeech(input.config, input.at);
-  const reaction = input.reaction?.trim() ? `${input.reaction.trim()} ` : '';
-  return `${reaction}${pitch} ${portfolioExamples(input.lead)} You can see the work at ${PORTFOLIO_SPEECH}. ${offer} ${NEXT_STEP_ASK}`.replace(/\s+/g, ' ').trim();
+  return professionalPitch(input.lead.websiteProblem);
 }
 
 function continueAfterAiAnswer(input: {
@@ -1328,7 +1318,7 @@ export function nextConversationTurn(input: {
   if (inboundOrOutreachRef && !isUnmatchedInbound && !/2027|internet and on their phone|i noticed/i.test(input.transcript)) {
     const problem = spokenWebsiteProblem(input.lead.websiteProblem);
     return {
-      reply: `Oh awesome, glad you got that! Don's worked with businesses all over the country on high-end websites and web apps. I noticed ${problem}, and would love to see if you'd be interested in getting that fixed up for 2027 so customers find you on the internet and on their phone?`,
+      reply: professionalPitch(input.lead.websiteProblem),
       stage: 'decision_maker',
       hangup: false,
       outcome: null,
@@ -1372,12 +1362,12 @@ export function nextConversationTurn(input: {
   }
   if (isClarificationOrPurposeQuestion(utterance) && !confirmedOwner) {
     const problem = spokenWebsiteProblem(input.lead.websiteProblem);
-    const plainReason = `I build websites for local businesses and noticed ${problem}. Who handles that for you?`;
-    if (!/build websites for local businesses/i.test(input.transcript)) {
+    const plainReason = professionalPitch(input.lead.websiteProblem);
+    if (!/build websites for local businesses|we specialize in helping businesses/i.test(input.transcript)) {
       return { reply: plainReason, stage: 'gatekeeper', hangup: false, outcome: null };
     }
     return {
-      reply: `Sorry about that — I'm calling from ${spokenSellerName(input.config.agent)} because ${problem}. Are you the right person for that, or should I ask for someone else?`,
+      reply: "Our team can design a website for your business and help maintain your social media presence. Would you like to see an example?",
       stage: 'gatekeeper',
       hangup: false,
       outcome: null,
@@ -1387,14 +1377,14 @@ export function nextConversationTurn(input: {
     const relMatch = utterance.match(/\bmy\s+(daughter|son|wife|husband|partner|brother|sister|dad|mom|manager|boss)\b/i);
     if (relMatch) {
       return {
-        reply: `Gotcha — what's the best time or number to reach your ${relMatch[1]!.toLowerCase()}?`,
+        reply: `Thank you. What's the best time or number to reach your ${relMatch[1]!.toLowerCase()}?`,
         stage: 'callback',
         hangup: false,
         outcome: 'callback_requested',
       };
     }
     return {
-      reply: "Gotcha — what's the best time or number to reach them?",
+      reply: "Thank you. What's the best time or number to reach them?",
       stage: 'callback',
       hangup: false,
       outcome: 'callback_requested',
@@ -1414,7 +1404,7 @@ export function nextConversationTurn(input: {
       }
       if (captured?.name) {
         return {
-          reply: `Gotcha. What's ${captured.name}'s role, or a good time to reach them?`,
+          reply: "Thank you for letting me know about " + captured.name + ". When would be a good time to call " + captured.name + "?",
           stage: 'gatekeeper',
           hangup: false,
           outcome: null,
@@ -1426,7 +1416,7 @@ export function nextConversationTurn(input: {
     if (/20-second rundown/i.test(input.transcript) && saysYes(utterance)) {
       const problem = spokenWebsiteProblem(input.lead.websiteProblem);
       return {
-        reply: `Awesome. Don's helped businesses all over the country with high-end websites and web apps. I noticed ${problem}, and for the next 48 hours we're including three free months of maintenance, a $450 value, with $500 single-page sites. Would they be interested in getting that fixed up for 2027?`,
+        reply: professionalPitch(input.lead.websiteProblem),
         stage: 'decision_maker',
         hangup: false,
         outcome: null,
@@ -1434,7 +1424,7 @@ export function nextConversationTurn(input: {
     }
     if (/\b(call over|other location|not here|isn't here|isnt here|out of the office|another number|try calling)\b/i.test(utterance) && !/20-second rundown/i.test(input.transcript)) {
       return {
-        reply: "Gotcha — what's their name and the best number or time to reach them, or mind if I give you the quick 20-second rundown first?",
+        reply: "Thank you. What's their name and the best number or time to reach them, or mind if I give you the quick 20-second rundown first?",
         stage: 'gatekeeper',
         hangup: false,
         outcome: null,
@@ -1497,7 +1487,7 @@ export function nextConversationTurn(input: {
   }
   if (onlineHandler && captured?.name && !websiteRoleAsked(input.transcript) && !rapportAsked(input.transcript)) {
     return {
-      reply: `Gotcha. What's ${captured.name}'s role, or a good time to reach them?`,
+          reply: "Thank you for letting me know about " + captured.name + ". When would be a good time to call " + captured.name + "?",
       stage: 'gatekeeper',
       hangup: false,
       outcome: null,
@@ -1548,12 +1538,12 @@ export function nextConversationTurn(input: {
   if (input.introEmailSent && !/how's your day going/i.test(input.transcript)) {
     return { reply: "Hey, how's your day going?", stage: 'decision_maker', hangup: false, outcome: null };
   }
-  if (input.introEmailSent && !/sent y'all an email earlier/i.test(input.transcript)) {
+  if (input.introEmailSent && !/sent (?:y'all|you) an email earlier/i.test(input.transcript)) {
     const sawIt = /\b(saw|read|got|opened) (it|the email|your email)\b/i.test(utterance);
     return {
       reply: sawIt
-        ? "Oh good, glad it came through. I sent y'all an email earlier, not sure if you saw it or not..."
-        : "I sent y'all an email earlier, not sure if you saw it or not...",
+        ? "Oh good, glad it came through. I sent you an email earlier, not sure if you saw it or not..."
+        : "I sent you an email earlier, not sure if you saw it or not...",
       stage: 'decision_maker',
       hangup: false,
       outcome: null,
@@ -1568,7 +1558,7 @@ export function nextConversationTurn(input: {
     };
   }
   if (!input.introEmailSent && !rapportAsked(input.transcript) && !/i noticed/i.test(input.transcript)) {
-    return { reply: `Gotcha. ${rapportQuestion(input.lead)}`, stage: 'decision_maker', hangup: false, outcome: null };
+    return { reply: `Thank you. ${rapportQuestion(input.lead)}`, stage: 'decision_maker', hangup: false, outcome: null };
   }
   if (!/i noticed/i.test(input.transcript)) {
     const problem = input.lead.websiteProblem || 'a problem on the site';
@@ -1581,7 +1571,7 @@ export function nextConversationTurn(input: {
   }
   if (!/works on a phone/i.test(input.transcript)) {
     return {
-      reply: "Yeah, totally. We'd fix that with a clean site that works on a phone. Does that sound useful?",
+      reply: "We can redesign your site so it works well on mobile phones. Does that sound useful?",
       stage: 'decision_maker',
       hangup: false,
       outcome: null,
@@ -1592,7 +1582,7 @@ export function nextConversationTurn(input: {
       ? ''
       : ` ${SOCIAL_LATER}`;
     return {
-      reply: `Makes sense. ${portfolioExamples(input.lead)}${social} You can see the work at ${PORTFOLIO_SPEECH}. Want me to keep going?`,
+      reply: "We have designed websites for local businesses, including news and community organizations. Would you like me to send you some examples?",
       stage: 'decision_maker',
       hangup: false,
       outcome: null,
@@ -1612,7 +1602,7 @@ export function nextConversationTurn(input: {
   }
   if (knownEmail && /still the best email/i.test(input.transcript) && /\b(yes|yeah|yep|that's fine|that works)\b/i.test(utterance)) {
     return {
-      reply: 'Gotcha. Thanks for your time.',
+      reply: 'Thank you for your time.',
       stage: 'ended',
       hangup: true,
       outcome: 'interested',
@@ -1621,7 +1611,7 @@ export function nextConversationTurn(input: {
   }
   const offer = activeOfferSpeech(input.config, at);
   return {
-    reply: offer ? `Gotcha. ${offer} ${closeAsk}` : closeAsk,
+    reply: offer ? `Thank you. ${offer} ${closeAsk}` : closeAsk,
     stage: 'decision_maker',
     hangup: false,
     outcome: null,
@@ -1645,7 +1635,7 @@ function emailTurn(transcript: string, utterance: string, knownEmail = ''): Conv
       const spelled = pending[1]!.toLowerCase().replace(/,\s*/g, '').replace(/\bat\b/g, '@').replace(/\bdot\b/g, '.');
       const email = extractSpokenEmail(spelled) ?? extractSpokenEmail(transcript);
       return {
-        reply: 'Gotcha. I’ll send those examples over. Thanks for your time.',
+        reply: 'Thank you. I’ll send those examples over. Thanks for your time.',
         stage: 'ended',
         hangup: true,
         outcome: 'interested',

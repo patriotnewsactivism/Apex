@@ -21,6 +21,7 @@ export interface LiveCoachState {
 // The dialer passes each call's runtime object, so coaching stays with that call.
 export interface LiveCoachRuntime {
   liveCoach?: LiveCoachState;
+  brainPrefetch?: unknown;
 }
 
 const activeCalls = new Map<string, LiveCoachRuntime>();
@@ -64,6 +65,8 @@ async function runLiveCoach(session: CoachSession, runtime: LiveCoachRuntime, st
         if (result.length) {
           const older = state.notes.filter((old) => !result.some((note) => similarQaLessons(old, note)));
           state.notes = [...result, ...older].slice(0, 4);
+          // Discard any reply prepared before this correction arrived.
+          runtime.brainPrefetch = undefined;
           void appendEvent(session.campaignId, 'qa_live', 'Live coaching updated for this call.', {
             leadId: session.leadId,
             callId: session.id,

@@ -63,8 +63,8 @@ describe('Daniel R3 QA fixes: short opener, self-intros, same-name contact, unav
   it('S1: uses a short ~2 s live opener without the website monologue, keeping voicemail unchanged', () => {
     const cfg = defaultCampaignConfig({});
     const g = callGreeting(cfg.agent, false, 'Mark Suleiman', 'domain expired', 'Hello?', "Barry's Bar");
-    expect(g).toBe('Hi, this is Daniel with Don Matthews Design. Is Mark available?');
-    expect(g.split(/\s+/).length).toBeLessThanOrEqual(14);
+    expect(g).toBe("Hey, my name is Daniel, calling on behalf of Don Matthews Design. How's your day going?");
+    expect(g.split(/\s+/).length).toBeLessThanOrEqual(16);
     expect(g).not.toContain('expired');
     expect(cfg.agent.voicemailTemplate).toContain('{{callback_number}}');
     expect(cfg.agent.voicemailTemplate).toContain('{{voicemail_email_spoken}}');
@@ -78,11 +78,11 @@ describe('Daniel R3 QA fixes: short opener, self-intros, same-name contact, unav
     expect(extractSelfIntroName('Voyager.', 'Voyager')).toBe('');
 
     const barry = callGreeting(cfg.agent, false, 'Mark Suleiman', 'expired', 'This is Barry Steele.', "Barry's The Nebraska Bar");
-    expect(barry).toBe('Hi Barry, this is Daniel with Don Matthews Design. Are you the one who handles the website?');
+    expect(barry).toBe("Hey, my name is Daniel, calling on behalf of Don Matthews Design. How's your day going?");
     expect(barry).not.toContain('Mark');
 
     const tony = callGreeting(cfg.agent, false, 'Michael D. Lee', 'expired', "Brent, it's Tony.", 'Club Brady');
-    expect(tony).toBe('Hi Tony, this is Daniel with Don Matthews Design. Are you the one who handles the website?');
+    expect(tony).toBe("Hey, my name is Daniel, calling on behalf of Don Matthews Design. How's your day going?");
     expect(tony).not.toContain('Michael');
   });
 
@@ -161,7 +161,7 @@ describe('Daniel R3 QA fixes: short opener, self-intros, same-name contact, unav
       opening: '',
     });
     expect(t1.hangup).toBe(false);
-    expect(t1.reply).toMatch(/build websites for local businesses/i);
+    expect(t1.reply).toMatch(/We specialize in helping businesses/i);
     expect(t1.reply).not.toMatch(/Oh nice/i);
 
     // Asking again varies the phrasing so it never repeats verbatim
@@ -188,12 +188,12 @@ describe('Daniel R3 QA fixes: short opener, self-intros, same-name contact, unav
     const cfg = defaultCampaignConfig({});
     expect(decisionMakerFullName('Daniel J. Dasovick')).toBe('Daniel Dasovick');
     const g = callGreeting(cfg.agent, false, 'Daniel J. Dasovick', 'not loading');
-    expect(g).toBe('Hi, this is Daniel with Don Matthews Design. Is Daniel Dasovick available?');
+    expect(g).toBe("Hey, my name is Daniel, calling on behalf of Don Matthews Design. How's your day going?");
     expect(g).not.toMatch(/Is Daniel available\?|looking for Daniel\./);
 
     // Single-word "Daniel" with no last name falls back to website handler question
     const gNoLast = callGreeting(cfg.agent, false, 'Daniel', 'not loading');
-    expect(gNoLast).toBe('Hi, this is Daniel with Don Matthews Design. Who handles your website?');
+    expect(gNoLast).toBe("Hey, my name is Daniel, calling on behalf of Don Matthews Design. How's your day going?");
   });
 
   it('#5: detects garbled/non-Latin transcripts (Judd\'s) and asks to repeat instead of hanging up', () => {
@@ -234,8 +234,8 @@ describe('Daniel R3 QA fixes: short opener, self-intros, same-name contact, unav
     expect(voicemailSilenceMs({})).toBe(3_500);
   });
 
-  it('#7: caps "Hello, you still there?" at 2 per call', () => {
-    expect(MAX_SILENCE_PROMPTS_PER_CALL).toBe(2);
+  it('#7: caps silence check at 1 per call', () => {
+    expect(MAX_SILENCE_PROMPTS_PER_CALL).toBe(1);
   });
 
   it('#9 & S4: strips "thanks for calling back" on outbound calls and locks phone/email/domain before TTS', () => {
