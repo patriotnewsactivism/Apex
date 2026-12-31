@@ -104,4 +104,52 @@ describe('Daniel professional call flow', () => {
     expect(silenceCheckMs({ OUTBOUND_SILENCE_CHECK_MS: '1000' })).toBeGreaterThanOrEqual(4000);
     expect(WEBSITE_HANDLER_ASK).toBe('Who is responsible for your website?');
   });
+
+  it('never speaks raw audit text on fallbacks or replies', () => {
+    const raw = "Makes sense. I noticed HTTP 404 'Not Found'; HTTPS serves a certificate for *.bluehost.com (hostname mismatch).. Has that been turning customers away?";
+    const cleaned = enforceProfessionalReply(raw, {
+      transcript: 'Agent: Thank you for taking my call.\nThem: Go ahead.',
+      lastUtterance: 'Go ahead.',
+      websiteProblem: lead.websiteProblem,
+    });
+    expect(cleaned).not.toMatch(/HTTP 404|bluehost|hostname mismatch|certificate/i);
+    expect(cleaned).toMatch(/security warning|website/i);
+  });
+
+  it('answers price questions directly from the approved offer even on fallback', () => {
+    const c = conversation();
+    c.say('Doing well.');
+    c.say("It's me.");
+    const r = c.say('How much?');
+    expect(r.reply).toContain('$500');
+    expect(r.reply).toContain('$150');
+    expect(r.reply.match(/\?/g)).toHaveLength(1);
+    const enforced = enforceProfessionalReply('Would you like a free mockup of a new website?', {
+      transcript: "Agent: Thank you. Would you be open to seeing what that would look like for your business?\nThem: How much?",
+      lastUtterance: 'How much?',
+      websiteProblem: lead.websiteProblem,
+    });
+    expect(enforced).toContain('$500');
+    expect(enforced).not.toMatch(/free mockup/i);
+  });
+
+  it('never repeats an email or overview offer and applies tone coaching', () => {
+    const transcript = [
+      "Agent: Hey, my name is Daniel, calling on behalf of Don Matthews Design. How's your day going?",
+      "Them: Fine.",
+      "Agent: I understand. May I email you a quick overview you can review at your convenience?",
+      "Them: This is a problem.",
+    ].join('\n');
+    const reply = enforceProfessionalReply(
+      'I hear you. May I send you a brief overview you can look at when you have a moment?',
+      {
+        transcript,
+        lastUtterance: 'This is a problem.',
+        websiteProblem: lead.websiteProblem,
+        coaching: ['Apologize for the abrupt tone and shift to a professional, concise response.'],
+      },
+    );
+    expect(reply).not.toMatch(/brief overview|quick overview|email you/i);
+    expect(reply).toMatch(/apologize|sorry/i);
+  });
 });

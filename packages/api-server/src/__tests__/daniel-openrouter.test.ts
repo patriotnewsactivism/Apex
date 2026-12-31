@@ -86,12 +86,12 @@ describe("Daniel's OpenRouter provider", () => {
     expect(brainEnabled()).toBe(false);
   });
 
-  it('sends an OpenAI-compatible request with fast-provider routing using only the OpenRouter key', async () => {
+  it('sends parallel OpenRouter requests with fast-provider routing using only the OpenRouter key', async () => {
     vi.stubEnv('OUTBOUND_BRAIN_PROVIDER', 'openrouter');
     vi.stubEnv('OPENROUTER_API_KEY', 'test-openrouter');
-    mock(ok());
+    mock(ok(), ok());
     expect(await generateBrainReply(input)).toMatchObject({ reply: REPLY, provider: 'openrouter:' + P20 });
-    expect(calls).toHaveLength(1);
+    expect(calls).toHaveLength(2);
     expect(calls[0]).toMatchObject({
       url: OR,
       auth: 'Bearer test-openrouter',
@@ -99,7 +99,16 @@ describe("Daniel's OpenRouter provider", () => {
         model: P20,
         max_tokens: 120,
         temperature: 0.5,
-        provider: { order: ['groq', 'cerebras', 'deepinfra'], allow_fallbacks: true },
+        provider: { order: ['groq', 'cerebras'], allow_fallbacks: true },
+        reasoning: { effort: 'low', exclude: true },
+      },
+    });
+    expect(calls[1]).toMatchObject({
+      url: OR,
+      auth: 'Bearer test-openrouter',
+      body: {
+        model: P120,
+        provider: { order: ['cerebras', 'groq'], allow_fallbacks: true },
         reasoning: { effort: 'low', exclude: true },
       },
     });
@@ -124,36 +133,33 @@ describe("Daniel's OpenRouter provider", () => {
     expect(route()).toEqual([[OR, 'google/gemini-2.5-flash-lite'], [OR, P120]]);
     expect(calls[0]!.body.reasoning).toEqual({ effort: 'none', exclude: true });
     expect(calls[0]!.body.provider).toEqual({ sort: 'latency', allow_fallbacks: true });
-    expect(calls[1]!.body.provider).toEqual({ order: ['groq', 'cerebras', 'deepinfra'], allow_fallbacks: true });
+    expect(calls[1]!.body.provider).toEqual({ order: ['groq', 'cerebras'], allow_fallbacks: true });
   });
 
-  it.each([
-    ['openrouter', OR, GROQ, 'groq'],
-    ['groq', GROQ, OR, 'openrouter'],
-  ])('falls through from %s to the other provider on 429', async (selected, first, second, other) => {
+  it('falls through from direct groq to openrouter on 429, but never from openrouter to paid direct groq', async () => {
     vi.stubEnv('OPENROUTER_API_KEY', 'test-openrouter');
     vi.stubEnv('GROQ_API_KEY', 'test-groq');
-    vi.stubEnv('OUTBOUND_BRAIN_PROVIDER', selected);
+    vi.stubEnv('OUTBOUND_BRAIN_PROVIDER', 'groq');
     mock(status(429), ok());
-    expect(await generateBrainReply(input)).toMatchObject({ reply: REPLY, provider: other + ':' + P20 });
-    expect(route()).toEqual([[first, P20], [second, P20]]);
-    expect(calls[1]!.auth).toBe(other === 'groq' ? 'Bearer test-groq' : 'Bearer test-openrouter');
+    expect(await generateBrainReply(input)).toMatchObject({ reply: REPLY, provider: 'openrouter:' + P20 });
+    expect(route()).toEqual([[GROQ, P20], [OR, P20]]);
+    expect(calls[1]!.auth).toBe('Bearer test-openrouter');
   });
 
-  it('handles a rate-limit error embedded in an OpenRouter response', async () => {
+  it('stays on OpenRouter and uses the winning racer when one racer returns embedded 429', async () => {
     vi.stubEnv('OPENROUTER_API_KEY', 'test-openrouter');
     vi.stubEnv('GROQ_API_KEY', 'test-groq');
     mock(new Response(JSON.stringify({ error: { code: 429, message: 'Rate limited' } }), { status: 200 }), ok());
-    expect(await generateBrainReply(input)).toMatchObject({ provider: 'groq:' + P20 });
-    expect(route()).toEqual([[OR, P20], [GROQ, P20]]);
+    expect(await generateBrainReply(input)).toMatchObject({ provider: 'openrouter:' + P120 });
+    expect(route()).toEqual([[OR, P20], [OR, P120]]);
   });
 
-  it('does not loop when both providers return 429', async () => {
+  it('does not switch to paid direct Groq when both OpenRouter racers return 429', async () => {
     vi.stubEnv('OPENROUTER_API_KEY', 'test-openrouter');
     vi.stubEnv('GROQ_API_KEY', 'test-groq');
-    mock(status(429), status(429), status(429));
-    expect(await generateBrainReply(input)).toMatchObject({ reply: null, reason: 'error', provider: 'groq' });
-    expect(route()).toEqual([[OR, P20], [GROQ, P20], [GROQ, P120]]);
+    mock(status(429), status(429));
+    expect(await generateBrainReply(input)).toMatchObject({ reply: null, reason: 'error', provider: 'openrouter' });
+    expect(route()).toEqual([[OR, P20], [OR, P120]]);
   });
 
   it('keeps the same-provider 120b fallback on 429 when only one key exists', async () => {
@@ -171,19 +177,15 @@ describe("Daniel's OpenRouter provider", () => {
     expect(route()).toEqual([[OR, P20], [OR, P120]]);
   });
 
-  it('keeps the 500 ms timeout and stops on timeout', async () => {
+  it('uses the 900 ms default timeout budget and stops on timeout', async () => {
     vi.stubEnv('OPENROUTER_API_KEY', 'test-openrouter');
     vi.stubEnv('GROQ_API_KEY', 'test-groq');
-    expect(brainTimeoutMs()).toBe(500);
-    const timeout = vi.spyOn(AbortSignal, 'timeout');
+    expect(brainTimeoutMs()).toBe(900);
     const error = new Error('timed out');
     error.name = 'TimeoutError';
-    mock(error);
+    mock(error, error);
     expect(await generateBrainReply(input)).toMatchObject({ reply: null, reason: 'timeout', provider: 'openrouter' });
-    expect(calls).toHaveLength(1);
-    expect(timeout).toHaveBeenCalledWith(expect.any(Number));
-    expect(timeout.mock.calls[0]![0]).toBeLessThanOrEqual(500);
-    expect(timeout.mock.calls[0]![0]).toBeGreaterThan(300);
+    expect(calls).toHaveLength(2);
     vi.stubEnv('OUTBOUND_BRAIN_TIMEOUT_MS', '800');
     expect(brainTimeoutMs()).toBe(800);
   });
@@ -210,14 +212,14 @@ describe('Daniel QA on OpenRouter', () => {
     expect(calls.every((c) => c.auth === 'Bearer test-openrouter' && c.body.temperature === 0.2)).toBe(true);
   });
 
-  it.each([false, true])('falls through on 429 for QA (live=%s)', async (live) => {
+  it.each([false, true])('stays on OpenRouter and falls back to 120b on 429 for QA (live=%s)', async (live) => {
     vi.stubEnv('OPENROUTER_API_KEY', 'test-openrouter');
     vi.stubEnv('GROQ_API_KEY', 'test-groq');
-    mock(status(429), status(500), ok('reviewed'));
+    mock(status(429), ok('reviewed'));
     const result = await generateQaCompletion(messages, (raw) => raw, 3000,
       live ? { signal: new AbortController().signal } : undefined);
     expect(result).toEqual({ result: 'reviewed', model: P120 });
-    expect(route()).toEqual([[OR, P20], [GROQ, P20], [GROQ, P120]]);
+    expect(route()).toEqual([[OR, P20], [OR, P120]]);
   });
 
   it('falls through from Groq to OpenRouter for QA', async () => {

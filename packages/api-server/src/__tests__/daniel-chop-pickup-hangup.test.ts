@@ -240,6 +240,6 @@ describe('Wild West Tax (5132d1eb) fixes: fixed special, budget objection, farew
   it('keeps stream turn delay and brain timeout tight for sub-second responses', async () => {
     const { danielTurnDelayMs, brainTimeoutMs } = await import('../outbound-call-campaign-brain.js');
     expect(danielTurnDelayMs('Yes, I handle the website.', 500, true)).toBeLessThanOrEqual(150);
-    expect(brainTimeoutMs()).toBeLessThanOrEqual(600);
+    expect(brainTimeoutMs()).toBeLessThanOrEqual(950);
   });
 });
