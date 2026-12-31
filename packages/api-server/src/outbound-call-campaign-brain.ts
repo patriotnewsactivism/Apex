@@ -342,8 +342,11 @@ export function brainProviderConfigured(): boolean {
 }
 
 class BrainHttpError extends Error {
-  constructor(provider: BrainProvider, model: string, readonly status: number) {
+  readonly status: number;
+
+  constructor(provider: BrainProvider, model: string, status: number) {
     super(provider + ' ' + model + ' HTTP ' + status);
+    this.status = status;
   }
 }
 
