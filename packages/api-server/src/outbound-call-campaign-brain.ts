@@ -70,7 +70,7 @@ export interface BrainResult {
 }
 
 const HOLD_RE = /\b(can you (?:please )?hold|could you (?:please )?hold|one second|one sec|a second|just a sec|hold on|hang on|hold please|please hold|put you on (?:a )?(?:brief )?hold|give me a (second|minute|moment)|one moment|a moment|let me (check|see|look|grab|get|transfer)|bear with me|wait a (second|minute|moment))\b/i;
-const FILLER_END_RE = /(\b(uh+|um+|erm+|hmm+|mm+|well|so|and|but|or|like|because|cause|if|the|a|an|to|of|for|with|in|on|at|about|just|really|pretty|very|kind|sort|short|i|we|it's|its|that|is|was|am|are|been|being|my|our|your|he's|she's|they're|i'm|we're|don't|can't|won't|wouldn't|couldn't|haven't|didn't|can|could|would|should|will|have|has|had|trying|going|want|need|think|know|mean|actually|basically)\b[\s,.]*|\.\.\.|…|,|-)$/i;
+const FILLER_END_RE = /(\b(uh+|um+|erm+|hmm+|mm+|well|so|and|but|or|like|because|cause|if|the|a|an|to|of|for|with|in|on|at|about|just|really|pretty|very|kind|sort|short|i|we|it's|its|that|is|was|am|are|been|being|my|our|your|he's|she's|they're|i'm|we're|don't|can't|won't|wouldn't|couldn't|haven't|didn't|can|could|would|should|will|have|has|had|trying|going|want|need|think|know|mean|said|say|meant|actually|basically)\b[\s,.]*|\.\.\.|…|,|-)$/i;
 
 /** Classify a final transcript so the dialer knows how long to wait before replying. */
 export function classifyTurnCompleteness(text: string): TurnCompleteness {
@@ -99,6 +99,20 @@ export function danielTurnDelayMs(text: string, configuredSilenceMs?: number, st
   if (kind === 'hold') return complete + (streamEndpointed ? 1800 : 2200);
   if (kind === 'incomplete') return complete + (streamEndpointed ? 380 : 300);
   return complete;
+}
+
+/** Whether Daniel should stop speaking right now for a caller transcript.
+ * Short partials ("yes", "I said") used to cut Daniel off mid-sentence. Partials now
+ * need 3+ meaningful words; a final transcript still barges in except bare noise. */
+export function shouldBargeInDaniel(text: string, isFinal: boolean, confidence?: number): boolean {
+  const t = text.trim();
+  if (!t) return false;
+  if (typeof confidence === 'number' && confidence > 0 && confidence < 0.4) return false;
+  const words = t.replace(/[^\w'\s]/g, ' ').split(/\s+/).filter(Boolean);
+  if (!words.length) return false;
+  if (isFinal) return !(words.length === 1 && /^(?:uh|um|hmm|mm+|ah|er)$/i.test(words[0]!));
+  if (words.length < 3) return false;
+  return !/^(?:hello|hi|hey|okay|ok|yeah|yes|yep|alright|right)[\s,.?]+(?:hello|hey)[.!?]*$/i.test(t);
 }
 
 function normalizeLine(text: string): string {

@@ -62,6 +62,7 @@ import {
   voicemailSilenceMs,
 } from './outbound-call-campaign-appointment.js';
 import {
+  shouldBargeInDaniel,
   classifyTurnCompleteness,
   danielTurnDelayMs,
   generateBrainReply,
@@ -1863,7 +1864,7 @@ async function onTranscript(session: SessionRow, text: string, isFinal: boolean,
     noteHelloSpeechActivity(session.id, state, HELLO_POST_SPEECH_MS);
     return;
   }
-  if (state.speaking && config.agent.interruptionHandling === 'barge_in') await stopSpeaking(session);
+  if (state.speaking && config.agent.interruptionHandling === 'barge_in' && shouldBargeInDaniel(text, isFinal, confidence)) await stopSpeaking(session);
   if (state.turnVersion !== version) return;
   // Partial speech invalidates the earlier final's timer; never answer a stale fragment.
   // Only a final transcript can initiate a new turn once the conversation has begun.

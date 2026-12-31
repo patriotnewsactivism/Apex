@@ -58,6 +58,7 @@ export function explicitThirdPartyName(text: string): string | null {
     /\b(?:talk to|speak (?:to|with)|ask for|contact)\s+([A-Z][A-Za-z'’-]*(?:\s+[A-Z][A-Za-z'’-]*){0,2})/g,
     /\b([A-Z][A-Za-z'’-]*(?:\s+[A-Z][A-Za-z'’-]*)?)\s+(?:handles|manages|runs|takes care of|is in charge of)\s+(?:our|the|my|that|it|website|web\w*|site|online)\b/g,
     /\b(?:hired|hiring|using|use)\s+(?:a\s+)?(?:(?:guy|person|developer|designer|man|woman|lady)\s+)?([A-Z][A-Za-z'’-]*(?:\s+[A-Z][A-Za-z'’-]*)?)\b/g,
+    /\b([A-Za-z][A-Za-z'’-]*(?:\s+[A-Z][A-Za-z'’-]*)?)\s+(?:handles|manages|runs|takes care of)\s+(?:our|the|my|that|it|website|web\w*|site|online)\b/gi,
   ];
   for (const re of patterns) {
     for (const m of text.matchAll(re)) {
@@ -120,8 +121,8 @@ export function conversationFacts(ctx: ProfessionalContext): ConversationFacts {
     }
     let n = explicitThirdPartyName(t);
     if (!n && (asksWhoHandlesWebsite(previousAgent) || asksContactName(previousAgent))) {
-      const plain = t.trim().replace(/^(?:it(?:'s|’s| is)|that would be|try)\s+/i, '').replace(/[.!]+$/, '');
-      if (/^[A-Z][a-zA-Z'’-]+(?:\s+[A-Z][a-zA-Z'’-]*){0,2}$/.test(plain)) n = candidateName(plain);
+      const plain = t.trim().replace(/^(?:it['’]?s|it is|that['’]?s|that is|that would be|he['’]?s|he is|she['’]?s|she is|try)\s+/i, '').replace(/[.!]+$/, '');
+      if (/^[A-Za-z][a-zA-Z'’-]*(?:\s+[A-Za-z][a-zA-Z'’-]*){0,2}$/.test(plain)) n = candidateName(plain);
       else if (asksContactName(previousAgent) && /^[a-z]+(?:\s+[a-z]+)?$/.test(plain)) n = candidateName(plain);
     }
     if (n) {
@@ -427,7 +428,21 @@ export function enforceProfessionalReply(reply: string, ctx: ProfessionalContext
     questionSeen = true;
     return true;
   }).join('').trim();
+  if (!callerBackedTimeConfirmation(out, ctx)) {
+    return 'Sorry, I want to make sure I got that right — what day and time would work best for a quick call with Don?';
+  }
   return out;
+}
+
+/** Never let Daniel confirm a specific clock/day time the caller never proposed or agreed to. */
+export function callerBackedTimeConfirmation(reply: string, ctx: Pick<ProfessionalContext, 'transcript' | 'lastUtterance' | 'leadTimeZone'>): boolean {
+  const confirms = /\b(?:let['’]s lock in|lock in|locked in|confirmed|put you down|you['’]re booked|you are booked)\b/i.test(reply);
+  const specific = /\b\d{1,2}(?::\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.)\b|\b(?:today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\s+at\s+\d/i.test(reply);
+  if (!confirms || !specific) return true;
+  if (parseProposedCallbackTime(ctx.lastUtterance || '', ctx.leadTimeZone || 'America/Chicago')) return true;
+  const themLines = (ctx.transcript || '').split('\n').filter(l => /^Them:/i.test(l)).slice(-3).map(l => l.replace(/^Them:\s*/i, ''));
+  const said = [...themLines, ctx.lastUtterance || ''].join(' ');
+  return /\b(?:how about|what about|at\s+\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|noon|that works|that time works|sounds good|works for me|let['’]s do)\b/i.test(said);
 }
 
 

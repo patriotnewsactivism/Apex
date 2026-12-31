@@ -4,6 +4,7 @@ import { appendEvent, type SessionRow } from './outbound-call-campaign-store.js'
 import {
   buildLiveCoachMessages,
   danielLiveCoachEnabled,
+  filterLiveCoachNotes,
   parseLiveCoach,
   similarQaLessons,
   type QaTurnGap,
@@ -62,15 +63,16 @@ async function runLiveCoach(session: CoachSession, runtime: LiveCoachRuntime, st
           { signal: controller.signal },
         );
         if (!current() || controller.signal.aborted) return;
-        if (result.length) {
-          const older = state.notes.filter((old) => !result.some((note) => similarQaLessons(old, note)));
-          state.notes = [...result, ...older].slice(0, 4);
+        const fresh = filterLiveCoachNotes(result, transcript);
+        if (fresh.length) {
+          const older = state.notes.filter((old) => !fresh.some((note) => similarQaLessons(old, note)));
+          state.notes = [...fresh, ...older].slice(0, 4);
           // Discard any reply prepared before this correction arrived.
           runtime.brainPrefetch = undefined;
           void appendEvent(session.campaignId, 'qa_live', 'Live coaching updated for this call.', {
             leadId: session.leadId,
             callId: session.id,
-            detail: { corrections: result, model },
+            detail: { corrections: fresh, model },
           }).catch((error) => warn('logging live coaching', error));
         }
       } catch (error) {

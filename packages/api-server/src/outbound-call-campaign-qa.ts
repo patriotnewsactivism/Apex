@@ -20,6 +20,7 @@ import {
   hasUnansweredHelloRepeat,
   isQaVoicemail,
   mergeQaLessons,
+  qaReviewIntervalMs,
   parseQaReview,
   qaGateWaitMs,
   sanitizeQaLesson,
@@ -247,6 +248,21 @@ async function reviewCall(sessionId: string, capturedGaps: QaTurnGap[]): Promise
       target: outboundCallQaLessons.campaignId,
       set: { lessons: active, updatedAt: new Date() },
     });
+    await tx.insert(outboundCallEvents).values({
+      id: randomUUID(),
+      campaignId: session.campaignId,
+      leadId: session.leadId,
+      callId: session.id,
+      kind: 'qa_review',
+      message: `QA reviewed call right after hangup: score ${result.score}/100, ${result.problems.length} problem(s), ${result.lessons.length} lesson(s); active lessons now ${active.length}.`,
+      detail: {
+        score: result.score,
+        problems: result.problems.map((pr) => ({ type: pr.type, fix: pr.fix })),
+        lessons_proposed: result.lessons,
+        active_lessons: active.map((l) => l.lesson),
+        model,
+      },
+    });
 
     if (timingIssue) {
       const recent = await tx.select({ sessionId: outboundCallQa.sessionId, timings: outboundCallQa.timings })
@@ -323,29 +339,63 @@ export function coachAfterTurn(runtime: LiveCoachRuntime, session: SessionRow, r
   queueLiveCoach(runtime, session, reply, ending, turns.get(session.id)?.gaps ?? []);
 }
 
+let lastReviewStartedAt = 0;
+let deferredWindow: {
+  timer: ReturnType<typeof setTimeout>;
+  session: SessionRow;
+  captured: QaTurnGap[];
+} | null = null;
+
+function startReviewEntry(session: SessionRow, captured: QaTurnGap[]): void {
+  lastReviewStartedAt = Date.now();
+  const entry: InflightReview = {
+    campaignId: session.campaignId,
+    promise: Promise.resolve(),
+    startedAt: Date.now(),
+    gateExpired: false,
+  };
+  entry.promise = Promise.resolve()
+    .then(() => reviewCall(session.id, captured))
+    .catch((error) => warn('review', error))
+    .finally(() => {
+      if (inflight.get(session.id) === entry) inflight.delete(session.id);
+    });
+  inflight.set(session.id, entry);
+}
+
 export function queuePostCallQa(session: SessionRow): void {
   try {
     clearLiveCoach(session.id);
     const captured = turns.get(session.id)?.gaps.slice() ?? [];
     turns.delete(session.id);
     if (!eligible(session) || inflight.has(session.id)) return;
-    const entry: InflightReview = {
-      campaignId: session.campaignId,
-      promise: Promise.resolve(),
-      startedAt: Date.now(),
-      gateExpired: false,
-    };
-    entry.promise = Promise.resolve()
-      .then(() => reviewCall(session.id, captured))
-      .catch((error) => warn('review', error))
-      .finally(() => {
-        if (inflight.get(session.id) === entry) inflight.delete(session.id);
-      });
-    inflight.set(session.id, entry);
+    const intervalMs = qaReviewIntervalMs();
+    const now = Date.now();
+    if (intervalMs > 0 && lastReviewStartedAt > 0 && now - lastReviewStartedAt < intervalMs) {
+      // Backoff mode (e.g. OUTBOUND_DANIEL_QA_INTERVAL_MS=300000 for every 5 minutes):
+      // keep the first deferred call of this window and review it when the window ends.
+      if (!deferredWindow) {
+        const delay = Math.max(1000, intervalMs - (now - lastReviewStartedAt));
+        deferredWindow = {
+          session,
+          captured,
+          timer: setTimeout(() => {
+            const w = deferredWindow;
+            deferredWindow = null;
+            if (w) startReviewEntry(w.session, w.captured);
+          }, delay),
+        };
+        deferredWindow.timer.unref?.();
+      }
+      return;
+    }
+    if (deferredWindow) { clearTimeout(deferredWindow.timer); deferredWindow = null; }
+    startReviewEntry(session, captured);
   } catch (error) {
     warn('scheduling review', error);
   }
 }
+
 
 /**
  * Before dialing, wait up to about eight seconds for this campaign's reviews.

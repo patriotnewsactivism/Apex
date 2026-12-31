@@ -122,7 +122,7 @@ export function streamSpeechActive(callControlId: string | null | undefined): bo
 }
 
 function deepgramUrl(): string {
-  const endpointing = Number(process.env.OUTBOUND_STREAM_ENDPOINTING_MS) || 140;
+  const endpointing = Number(process.env.OUTBOUND_STREAM_ENDPOINTING_MS) || 380;
   // Deepgram rejects utterance_end_ms below 1000 (handshake fails, socket closes 1006,
   // and every call falls back to slow Telnyx transcription). Clamp to its minimum.
   const utteranceEnd = Math.max(1000, Number(process.env.OUTBOUND_STREAM_UTTERANCE_END_MS) || 1000);
@@ -235,9 +235,15 @@ export function handleDeepgramMessage(s: Pick<StreamSession, 'callControlId' | '
       full.flushTimer = null;
       if (full.segments.length || full.interim) flushUtterance(full);
     }, flushMs);
-  } else if (transcript && full.flushTimer) {
-    clearTimeout(full.flushTimer);
-    full.flushTimer = null;
+  } else if (transcript) {
+    // Safety flush: a SpeechStarted between segments clears flushTimer, and if only
+    // interims follow the caller's words used to sit un-flushed until the 1 s
+    // UtteranceEnd (or never). Debounce 500 ms so buffered speech always reaches Daniel.
+    if (full.flushTimer) clearTimeout(full.flushTimer);
+    full.flushTimer = setTimeout(() => {
+      full.flushTimer = null;
+      if (full.segments.length || full.interim) flushUtterance(full);
+    }, 500);
   }
 }
 
