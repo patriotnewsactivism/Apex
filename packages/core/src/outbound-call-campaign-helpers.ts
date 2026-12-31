@@ -413,8 +413,97 @@ export interface ExtractedAppointment {
   email: string | null;
 }
 
-const TIME_EXPRESSION_RE = /\b(?:(today|tomorrow|monday|tuesday|wednesday|thursday|friday)\s+(?:at\s+)?(\d{1,2}(?::\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.|o'?clock)?)|(today|tomorrow|monday|tuesday|wednesday|thursday|friday)\s+(morning|afternoon)|(\d{1,2}(?::\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.|o'?clock)))\b/i;
+const SPOKEN_HOUR_WORDS = 'one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|noon|midnight';
+const TIME_EXPRESSION_RE = new RegExp(
+  '\\b(?:(today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\\s+(?:at\\s+)?((?:\\d{1,2}(?::\\d{2})?|' + SPOKEN_HOUR_WORDS + ')(?:\\s+thirty)?\\s*(?:am|pm|a\\.m\\.|p\\.m\\.|o\'?clock)?)|(today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\\s+(morning|afternoon)|((?:\\d{1,2}(?::\\d{2})?|' + SPOKEN_HOUR_WORDS + ')(?:\\s+thirty)?\\s*(?:am|pm|a\\.m\\.|p\\.m\\.|o\'?clock)))\\b',
+  'i',
+);
+const EXPLICIT_ZONE_RE = /\b(eastern|central|mountain|pacific|alaska|hawaii|est|edt|cst|cdt|mst|mdt|pst|pdt|et|ct|mt|pt)\b/i;
 const CONFIRM_YES_RE = /\b(yes|yeah|yep|yup|sure|works|sounds good|that works|perfect|great|book it|lock it in|first one|second one|either one|let'?s do|sign me up)\b/i;
+
+const EXPLICIT_ZONE_MAP: Record<string, string> = {
+  eastern: 'Eastern', est: 'Eastern', edt: 'Eastern', et: 'Eastern',
+  central: 'Central', cst: 'Central', cdt: 'Central', ct: 'Central',
+  mountain: 'Mountain', mst: 'Mountain', mdt: 'Mountain', mt: 'Mountain',
+  pacific: 'Pacific', pst: 'Pacific', pdt: 'Pacific', pt: 'Pacific',
+  alaska: 'Alaska', hawaii: 'Hawaii',
+};
+
+export interface ProposedCallbackTime {
+  label: string;
+  day: string;
+  timeLabel: string;
+  zoneLabel: string;
+  explicitZone: boolean;
+  hour24: number | null;
+  impossible: boolean;
+}
+
+/**
+ * Parse a caller-proposed callback day/time (including spoken hours like "tomorrow at three"
+ * or "tomorrow at three central"). Respects the caller's stated time zone when given,
+ * otherwise defaults to the lead's local time zone.
+ */
+export function parseProposedCallbackTime(text: string, fallbackTimeZone = 'America/Chicago'): ProposedCallbackTime | null {
+  const utt = text.trim();
+  if (!utt) return null;
+  const match = utt.match(TIME_EXPRESSION_RE);
+  if (!match) return null;
+
+  const dayRaw = (match[1] || match[3] || '').toLowerCase();
+  const timeRaw = (match[2] || match[5] || '').toLowerCase().trim();
+  const periodWord = (match[4] || '').toLowerCase();
+  const day = dayRaw
+    ? (dayRaw === 'today' || dayRaw === 'tomorrow' ? dayRaw : dayRaw.charAt(0).toUpperCase() + dayRaw.slice(1))
+    : '';
+
+  const zoneMatch = utt.match(EXPLICIT_ZONE_RE);
+  const explicitZone = Boolean(zoneMatch);
+  const zoneLabel = zoneMatch ? (EXPLICIT_ZONE_MAP[zoneMatch[1]!.toLowerCase()] || shortZoneLabel(fallbackTimeZone)) : shortZoneLabel(fallbackTimeZone);
+
+  if (periodWord) {
+    const label = `${day} ${periodWord} ${zoneLabel}`.trim();
+    return { label, day, timeLabel: periodWord, zoneLabel, explicitZone, hour24: periodWord === 'morning' ? 10 : 14, impossible: false };
+  }
+
+  let hour: number | null = null;
+  let minute = 0;
+  let meridiem: 'am' | 'pm' | null = null;
+  if (/\bnoon\b/.test(timeRaw)) {
+    hour = 12; meridiem = 'pm';
+  } else if (/\bmidnight\b/.test(timeRaw)) {
+    hour = 12; meridiem = 'am';
+  } else {
+    const digitMatch = timeRaw.match(/(\d{1,2})(?::(\d{2}))?/);
+    if (digitMatch) {
+      hour = Number(digitMatch[1]);
+      minute = digitMatch[2] ? Number(digitMatch[2]) : (/\bthirty\b/.test(timeRaw) ? 30 : 0);
+    } else {
+      for (const [word, num] of Object.entries(SPOKEN_HOUR)) {
+        if (new RegExp(`\\b${word}\\b`, 'i').test(timeRaw)) {
+          hour = num;
+          minute = /\bthirty\b/.test(timeRaw) ? 30 : 0;
+          break;
+        }
+      }
+    }
+    if (/a\.?m\.?\b/.test(timeRaw)) meridiem = 'am';
+    else if (/p\.?m\.?\b/.test(timeRaw)) meridiem = 'pm';
+  }
+
+  if (hour === null || hour < 1 || hour > 12 || minute < 0 || minute > 59) return null;
+
+  // Infer business-hour meridiem when unstated: 7-11 -> AM, 12 or 1-6 -> PM.
+  if (!meridiem) {
+    meridiem = hour >= 7 && hour <= 11 ? 'am' : 'pm';
+  }
+  const hour24 = meridiem === 'am' ? (hour === 12 ? 0 : hour) : (hour === 12 ? 12 : hour + 12);
+  const impossible = /\byesterday\b/i.test(utt) || hour24 < 7 || hour24 >= 21;
+  const mm = String(minute).padStart(2, '0');
+  const timeLabel = `${hour}:${mm} ${meridiem.toUpperCase()}`;
+  const label = day ? `${day} at ${timeLabel} ${zoneLabel}` : `${timeLabel} ${zoneLabel}`;
+  return { label, day, timeLabel, zoneLabel, explicitZone, hour24, impossible };
+}
 const PHONE_RE = /(?:\+?1[\s.-]?)?\(?([2-9]\d{2})\)?[\s.-]?([2-9]\d{2})[\s.-]?(\d{4})/;
 const EMAIL_SIMPLE_RE = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/;
 
@@ -449,10 +538,18 @@ export function extractAppointmentConfirmation(input: {
   const agentProposed = /\b(today at|tomorrow at|monday at|which (?:one|time) works|set (?:up|you up)|appointment|lock (?:that|it) in|don (?:call|reach) you)\b/i.test(transcript);
 
   const utt = lastUtterance.trim();
+  const proposed = parseProposedCallbackTime(utt, timeZone || 'America/Chicago');
+  const rawMatch = utt.match(TIME_EXPRESSION_RE);
+  if (proposed && !proposed.impossible && (agentProposed || CONFIRM_YES_RE.test(utt) || /\b(at|tomorrow|today|am|pm|o'?clock|how about|what about)\b/i.test(utt))) {
+    const raw = rawMatch ? rawMatch[0].replace(/\s+/g, ' ').trim() : '';
+    const useRaw = raw && /\d/.test(raw) && /\b(?:am|pm|a\.m\.|p\.m\.)\b/i.test(raw);
+    const label = useRaw ? (EXPLICIT_ZONE_RE.test(raw) ? raw : `${raw} ${proposed.zoneLabel}`) : proposed.label;
+    return { confirmed: true, callbackAt: label, phone, email };
+  }
   const timeMatch = utt.match(TIME_EXPRESSION_RE);
   if (timeMatch && (agentProposed || CONFIRM_YES_RE.test(utt) || /\b(at|tomorrow|today|am|pm|o'?clock)\b/i.test(utt))) {
     const raw = timeMatch[0].replace(/\s+/g, ' ').trim();
-    const withZone = /\b(eastern|central|mountain|pacific|et|ct|mt|pt)\b/i.test(raw) ? raw : `${raw} ${zoneLabel}`;
+    const withZone = EXPLICIT_ZONE_RE.test(raw) ? raw : `${raw} ${zoneLabel}`;
     return { confirmed: true, callbackAt: withZone, phone, email };
   }
 

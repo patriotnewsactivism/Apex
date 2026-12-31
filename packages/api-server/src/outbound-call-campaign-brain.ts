@@ -70,7 +70,7 @@ export interface BrainResult {
 }
 
 const HOLD_RE = /\b(can you (?:please )?hold|could you (?:please )?hold|one second|one sec|a second|just a sec|hold on|hang on|hold please|please hold|put you on (?:a )?(?:brief )?hold|give me a (second|minute|moment)|one moment|a moment|let me (check|see|look|grab|get|transfer)|bear with me|wait a (second|minute|moment))\b/i;
-const FILLER_END_RE = /(\b(uh+|um+|erm+|hmm+|mm+|well|so|and|but|or|like|because|cause|if|the|a|an|to|i|we|it's|its|that|is|was|my|our|your|he's|she's|they're|i'm|we're)\b[\s,.]*|\.\.\.|…|,|-)$/i;
+const FILLER_END_RE = /(\b(uh+|um+|erm+|hmm+|mm+|well|so|and|but|or|like|because|cause|if|the|a|an|to|of|for|with|in|on|at|about|just|really|pretty|very|kind|sort|short|i|we|it's|its|that|is|was|am|are|been|being|my|our|your|he's|she's|they're|i'm|we're|don't|can't|won't|wouldn't|couldn't|haven't|didn't|can|could|would|should|will|have|has|had|trying|going|want|need|think|know|mean|actually|basically)\b[\s,.]*|\.\.\.|…|,|-)$/i;
 
 /** Classify a final transcript so the dialer knows how long to wait before replying. */
 export function classifyTurnCompleteness(text: string): TurnCompleteness {
@@ -93,11 +93,11 @@ export function classifyTurnCompleteness(text: string): TurnCompleteness {
 export function danielTurnDelayMs(text: string, configuredSilenceMs?: number, streamEndpointed = false): number {
   const kind = classifyTurnCompleteness(text);
   const configured = typeof configuredSilenceMs === 'number' && Number.isFinite(configuredSilenceMs) && configuredSilenceMs > 0 ? configuredSilenceMs : 500;
-  // Deepgram live already waits ~300 ms of silence plus delivery (about 0.6 s after the
-  // caller stops), so on that path only a short settle is added; total stays ~0.6-0.75 s.
-  const complete = streamEndpointed ? 40 : Math.max(120, Math.min(250, configured));
+  // Deepgram live already waited for endpointing + delivery, so complete sentences
+  // skip fixed turn delay (0 ms), while incomplete trailing words wait to avoid talk-over.
+  const complete = streamEndpointed ? 0 : Math.max(120, Math.min(250, configured));
   if (kind === 'hold') return complete + (streamEndpointed ? 1800 : 2200);
-  if (kind === 'incomplete') return complete + 300;
+  if (kind === 'incomplete') return complete + (streamEndpointed ? 380 : 300);
   return complete;
 }
 
@@ -291,7 +291,7 @@ ${liveTransfer && !input.isInbound ? `- Live transfer is enabled for this call. 
 - Never say "looking for not" or read placeholder text.
 - CONTACT LOCK: the ONLY phone number you may ever give is 8 3 2, 3 0 7, 1 2 3 4, and the ONLY email is daniel at don matthews dot live. Never invent, guess, or repeat any other phone number or email address, even if the other person asks for a number or reads one out.
 - If they name who handles the website, repeat the full name and ask one question about a good time to call that person. If they give only a role, ask for that person's name.
-- If they give a callback time ("tomorrow at noon"), read back that exact day and time.
+- Callback scheduling: when the prospect proposes a specific day or time (for example "tomorrow at 3" or "tomorrow at 3 Central"), ACCEPT that exact time in their stated time zone (or the lead's local time zone if they did not state one), read it back clearly, and confirm it. Do NOT counter-offer other time slots unless the time they proposed is impossible (such as middle of the night or in the past). Only offer the two suggested slots when they have not named a time yet. Default to the lead's local time zone, never Mountain unless the lead is in Mountain or they asked for Mountain.
 ${liveTransfer && !input.isInbound ? `- Live transfer: if the person is clearly interested (says yes to getting the website fixed, asks about pricing or details after showing interest, asks to talk to Don or a person, or is ready to sign up), reply briefly and end your reply with the exact token [TRANSFER]. Never add [TRANSFER] for voicemail, phone menus, gatekeepers, or anyone who is not interested.\n` : ''}
 
 ${lessonBlock ? lessonBlock.trim() + '\n\n' : ''}Lead facts:

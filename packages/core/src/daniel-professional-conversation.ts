@@ -2,7 +2,7 @@ import { isHoldRequest } from './outbound-call-campaign-helpers.js';
 import { asksIfHumanOrAi } from './outbound-call-campaign.js';
 // Deterministic conversational rules applied to both generated and fallback Daniel replies.
 import type { ConversationTurn } from './outbound-call-campaign.js';
-import { plainEnglishWebsiteProblem } from './outbound-call-campaign-helpers.js';
+import { parseProposedCallbackTime, plainEnglishWebsiteProblem } from './outbound-call-campaign-helpers.js';
 
 export interface ProfessionalContext {
   transcript: string;
@@ -13,6 +13,7 @@ export interface ProfessionalContext {
   coaching?: string[];
   offerSpeech?: string | null;
   isInbound?: boolean;
+  leadTimeZone?: string | null;
 }
 
 const STOP = new Set(('the a an our your my me us him her them website site owner manager boss yes yeah yep yup no nope nah okay ok alright sure right i we they he she it this that these those who what where when why how which nobody someone anyone somebody anybody everyone none nothing so well um uh ah oh hm actually just not only also too really maybe call over at in on of to for with from by about up down out off here there please thanks thank sorry hold wait good great fine busy later today tomorrow now then still already and or but if because like is are was were be been do does did can could would should will dont dont im its thats hes shes theyre dont unknown internet happened last week yesterday new guy person company his her their hers gets got handles handling handle takes take care manages runs working works works usually sometimes also right now first second').split(/\s+/));
@@ -347,6 +348,18 @@ export function enforceProfessionalReply(reply: string, ctx: ProfessionalContext
     ];
     const q = followups.find(c => !repeatsQuestion(c, lines)) ?? 'Would that be helpful for your business?';
     return offer + ' ' + q;
+  }
+
+  const proposedTime = parseProposedCallbackTime(ctx.lastUtterance, ctx.leadTimeZone || 'America/Chicago');
+  if (proposedTime && !proposedTime.impossible) {
+    const counterOffersOtherSlots = /\b(?:how about|what about|would)\b[^.!?]*\b\d{1,2}(?::\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.)\b[^.!?]*\bor\b/i.test(out);
+    const hourToken = proposedTime.timeLabel.split(':')[0]!;
+    const mentionsProposedHour = new RegExp('\\b' + hourToken + '(?::\\d{2})?\\b', 'i').test(out);
+    const mentionsStatedZone = !proposedTime.explicitZone || new RegExp('\\b' + proposedTime.zoneLabel + '\\b', 'i').test(out);
+    const confirmsTime = /\b(works|confirmed|confirm|got it|locked in|put you down|scheduled|book|great|sure|sounds good|perfect)\b/i.test(out);
+    if (counterOffersOtherSlots || !mentionsProposedHour || !mentionsStatedZone || !confirmsTime) {
+      return `Sure, ${proposedTime.label} works. I'll confirm the appointment with Don and send a reminder.`;
+    }
   }
 
   if (facts.newDecisionMaker && !pitched(lines)) return professionalPitch(ctx.websiteProblem, true);

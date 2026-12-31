@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { extractAppointmentConfirmation, parseProposedCallbackTime, proposeAppointmentSlots } from '../../../core/src/outbound-call-campaign-helpers.js';
+import { classifyTurnCompleteness, danielTurnDelayMs } from '../outbound-call-campaign-brain.js';
+import { truncateToPlayedText } from '../outbound-call-campaign-dialer.js';
 import {
   callGreeting, defaultCampaignConfig, extractWebsiteContact, nextConversationTurn,
   professionalScriptedTurn, enforceProfessionalReply, conversationFacts,
@@ -151,5 +154,81 @@ describe('Daniel professional call flow', () => {
     );
     expect(reply).not.toMatch(/brief overview|quick overview|email you/i);
     expect(reply).toMatch(/apologize|sorry/i);
+  });
+
+  it('accepts a caller-proposed callback time in their stated zone without counter-offering', () => {
+    const transcript = [
+      "Agent: Hey, my name is Daniel, calling on behalf of Don Matthews Design. How's your day going?",
+      "Them: Alright.",
+      "Agent: Right now through December 31, a one-page site is $500. Would you like to set up a quick call with Don?",
+    ].join('\n');
+
+    // Caller proposes "tomorrow at three" without a zone on a Wyoming (Mountain) lead -> accept Mountain, no counter-offer
+    const r1 = enforceProfessionalReply(
+      'How about tomorrow at 10:00 AM Mountain or at 2:00 PM Mountain?',
+      {
+        transcript,
+        lastUtterance: 'How about tomorrow at three?',
+        websiteProblem: lead.websiteProblem,
+        leadTimeZone: 'America/Denver',
+      },
+    );
+    expect(r1).toMatch(/tomorrow at 3:00 PM Mountain/i);
+    expect(r1).not.toMatch(/10:00 AM|2:00 PM/i);
+
+    // Caller states Central explicitly even on a Mountain lead -> accept Central, never force Mountain
+    const r2 = enforceProfessionalReply(
+      'How about tomorrow at 10:00 AM Mountain or at 2:00 PM Mountain?',
+      {
+        transcript,
+        lastUtterance: 'How about tomorrow at three central?',
+        websiteProblem: lead.websiteProblem,
+        leadTimeZone: 'America/Denver',
+      },
+    );
+    expect(r2).toMatch(/tomorrow at 3:00 PM Central/i);
+    expect(r2).not.toMatch(/Mountain/i);
+
+    // Texas/Central lead defaults to Central, not Mountain
+    const r3 = enforceProfessionalReply(
+      'How about tomorrow at 10:00 AM Mountain or at 2:00 PM Mountain?',
+      {
+        transcript,
+        lastUtterance: 'How about tomorrow at 3?',
+        websiteProblem: lead.websiteProblem,
+        leadTimeZone: 'America/Chicago',
+      },
+    );
+    expect(r3).toMatch(/tomorrow at 3:00 PM Central/i);
+    expect(r3).not.toMatch(/Mountain/i);
+
+    const parsed = parseProposedCallbackTime('How about tomorrow at three central?', 'America/Denver');
+    expect(parsed?.label).toBe('tomorrow at 3:00 PM Central');
+    const extracted = extractAppointmentConfirmation({
+      transcript,
+      lastUtterance: 'How about tomorrow at three central?',
+      proposedSlots: proposeAppointmentSlots(new Date('2026-12-30T16:00:00Z'), 'America/Denver'),
+      timeZone: 'America/Denver',
+    });
+    expect(extracted.confirmed).toBe(true);
+    expect(extracted.callbackAt).toBe('tomorrow at 3:00 PM Central');
+  });
+
+  it('uses sentence-completeness judgment for fast complete replies and waits on mid-sentence pauses', () => {
+    expect(classifyTurnCompleteness('How much?')).toBe('complete');
+    expect(classifyTurnCompleteness("I'd be open to seeing it.")).toBe('complete');
+    expect(danielTurnDelayMs('How much?', 500, true)).toBe(0);
+    expect(classifyTurnCompleteness("I'm pretty short")).toBe('incomplete');
+    expect(classifyTurnCompleteness('Well, and')).toBe('incomplete');
+    expect(danielTurnDelayMs("I'm pretty short", 500, true)).toBeGreaterThanOrEqual(300);
+  });
+
+  it('truncates interrupted Agent transcript lines to only what actually played', () => {
+    const full = 'We specialize in helping businesses have a professional website. Who is responsible for your website?';
+    expect(truncateToPlayedText(full, 80, 0.01)).toBe('');
+    expect(truncateToPlayedText(full, 15000, 1)).toBe(full);
+    const half = truncateToPlayedText(full, 6000, 0.5);
+    expect(half.endsWith('…')).toBe(true);
+    expect(half).not.toContain('Who is responsible');
   });
 });
