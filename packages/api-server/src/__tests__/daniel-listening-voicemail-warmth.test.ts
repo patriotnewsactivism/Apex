@@ -91,8 +91,9 @@ describe('Warmer smiling Cartesia emotion & brain prompt (zero speed/pitch/tempo
     const sys = msgs[0]!.content;
     expect(sys).toMatch(/AT MOST ONE question per turn/i);
     expect(sys).toMatch(/smiling/i);
-    expect(sys).toMatch(/Oh nice!/i);
-    expect(sys).toMatch(/new website going up/i);
+    expect(sys).toMatch(/LISTEN FIRST/i);
+    expect(sys).toMatch(/professional/i);
+    expect(sys).toMatch(/Remember every answer/i);
   });
 });
 
@@ -134,7 +135,7 @@ describe('Title skipping (New Life Temple of Praise: Bishop Ronald B. Dewberry)'
     expect(decisionMakerFirstName('Dr. Rodriguez')).toBe('Dr. Rodriguez');
     const cfg = defaultCampaignConfig();
     const g = callGreeting(cfg.agent, false, 'Bishop Ronald B. Dewberry', 'account suspended');
-    expect(g).toBe('Hi, this is Daniel with Don Matthews Design. Is Ronald available?');
+    expect(g).toBe("Hey, my name is Daniel, calling on behalf of Don Matthews Design. How's your day going?");
     expect(g).not.toContain('Bishop');
   });
 });

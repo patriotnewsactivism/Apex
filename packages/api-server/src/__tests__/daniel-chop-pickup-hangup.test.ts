@@ -180,10 +180,11 @@ describe('Wild West Tax (5132d1eb) fixes: fixed special, budget objection, farew
     const cfg = defaultCampaignConfig();
     expect(callerAlreadyNamedSelf('Wild West Tax, this is Jolene.', 'Jolene Smith')).toBe(true);
     const namedGreeting = callGreeting(cfg.agent, false, 'Jolene Smith', 'site is down', 'Wild West Tax, this is Jolene.');
-    expect(namedGreeting).toContain('Hi Jolene');
+    expect(namedGreeting).toBe("Hey, my name is Daniel, calling on behalf of Don Matthews Design. How's your day going?");
+    expect(namedGreeting).not.toMatch(/available/i);
     expect(namedGreeting).not.toMatch(/looking for Jolene|Is Jolene available/i);
     const normalGreeting = callGreeting(cfg.agent, false, 'Jolene Smith', 'site is down', 'Wild West Tax.');
-    expect(normalGreeting).toBe('Hi, this is Daniel with Don Matthews Design. Is Jolene available?');
+    expect(normalGreeting).toBe("Hey, my name is Daniel, calling on behalf of Don Matthews Design. How's your day going?");
   });
 
   it('responds to a budget objection with the $500 one-page option / follow-up & email ask without hanging up', async () => {

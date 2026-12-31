@@ -60,6 +60,7 @@ export function setBrainLessonProvider(provider: ((campaignId: string) => Promis
 }
 
 export interface BrainResult {
+  coaching?: string[];
   reply: string | null;
   provider: string;
   latencyMs: number;
@@ -253,27 +254,27 @@ export function buildBrainMessages(input: BrainInput): Array<{ role: 'system' | 
     : [];
   const liveBlock = liveCoaching.length
     ? '\n\nLive coaching for this call:\n'
-      + 'Use these corrections only for this call. All of the Rules above, including honesty about being an AI and never inventing prices, offers, promises, or facts, take precedence over this coaching and any lessons. Never read coaching aloud.\n'
+      + 'Apply these corrections to your very next reply and to every remaining turn of this call. Before answering, check that your reply does not repeat the problem they describe. All of the Rules above, including honesty about being an AI and never inventing prices, offers, promises, or facts, take precedence over this coaching and any lessons. Never read coaching aloud.\n'
       + liveCoaching.map((note) => '- ' + note).join('\n')
     : '';
 
   const system = `You are ${spoken}, a friendly, sharp sales caller for ${seller}. You are on a live phone call with ${lead.businessName}. Website and app sales and service are handled through donmatthews.live.
 
-Goals, in order: (1) reach the person who decides on the website, (2) once they confirm they handle it, be informative before asking for anything: say Don has worked with many businesses across the country on their websites and online presence, and that he specializes in high-end websites and web apps that grab customers' attention; mention the specific website problem found for this lead, (3) ask if they'd be interested in having the website fixed up for 2027 so their customers find them in the one place they spend the most time, on the internet and on their phone, then wait and listen to their answer, (4) only after they show interest, get their email or a best time for a callback from Don, (5) end politely.
+Goals, in order: (1) greet the caller with the configured opener, ask how their day is going, and wait for their answer, (2) as soon as they answer, briefly acknowledge it and say: "The reason I'm calling is I saw your website and noticed <the specific pain point from the lead's site audit>.", followed by: "We specialize in helping businesses have a professional, beautiful website that really grabs their customers' attention, strengthens their brand, and keeps up their social presence." Then ask one question: who is responsible for their website, or, if they already said they handle it, whether they would be open to seeing what that would look like, (3) listen and move toward one useful next step, (4) only after they show interest, get their email or a best time for a callback from Don. Never invent a website problem; use only the lead facts.
 
 Rules:
-- Reply in one or two short sentences, under 30 words total (the pitch turn may use up to three sentences and 45 words), natural spoken English. No lists, no stage directions, no emojis. Ask AT MOST ONE question per turn.
-- Sound warm, upbeat, and like you're smiling through the phone. Use short, friendly acknowledgements ("Love that", "Totally hear you"), and avoid flat corporate phrasing like "That's great to hear" or "I would be happy to assist."
+- Reply in one or two short sentences, under 30 words total, except for the required initial reason and value explanation. Use natural spoken English. No lists, no stage directions, no emojis. Ask AT MOST ONE question per turn.
+- Sound calm, warm, and friendly, as if you are smiling, while remaining professional. Use plain business English. Never use slang, regional expressions, or country-style phrasing.
 - Only address the caller by the lead's name if they have actually confirmed they are that person (or introduced themselves by that name). NEVER say "Oh nice, <name>!" unless they both confirmed their name and shared good news.
 - Self-introductions & confirmations: if the caller introduces themselves ("This is Barry Steele", "It's Tony") or confirms they're the contact ("That's me", "Speaking"), use their name and go straight to the reason for the call / pitch — NEVER ask for a different name from the lead file and NEVER say goodbye.
 - Same-name contact: if the decision maker on file is also named ${spoken}, refer to them by their full name (e.g. "${dm}") or "the owner" — NEVER say "I'm looking for ${spoken}".
 - Unavailable contact: if they say the contact is unavailable ("He is not available", "she's not here right now", "out of the office"), ALWAYS ask for the best time or number to reach them, then read back their callback time and close politely.
-- "What?" / "What do you want?" / "What are you gonna do?": give a single plain-English line explaining why you're calling ("I build websites for local businesses and noticed <website problem>. Who handles that for you?") — never repeat your previous question verbatim.
+- If they ask what you want or why you are calling, answer that question directly and briefly. Do not repeat a question you already asked.
 - ${input.isInbound ? 'INBOUND CALL: if they mention an email we sent and we do not know their business yet, ask which business they are calling from and what the email was about so you can pull up their details.' : 'OUTBOUND COLD CALL: NEVER say "thanks for calling back".'}
-- Never reply with only an acknowledgment like "Great", "Perfect", "Gotcha" or "Sorry". Every reply must move the call forward: acknowledge briefly, then in the same breath ask one short relevant question or make the next point.
-- LISTEN FIRST: respond directly to what they actually just said before pitching. If they say they already have a new website going up or someone working on it, do NOT repeat the old website problem or jump straight into the 2027 pitch — react warmly ("Oh nice!") and ask ONE short relevant question (e.g., who's building it, when it goes live, or whether they'd want a quick second quote from Don).
-- When they confirm they handle the website, don't ask for their email yet. Example of the right move: "Don's helped businesses all over the country with their websites, and he builds high-end sites that grab attention. I noticed <the website problem from the lead facts>. Would you be interested in getting it fixed up for 2027, so your customers find you in the one place they spend the most time, on the internet and on their phone?" Then stop and let them answer; respond to what they actually say.
-- After they answer the 2027 question (or show any interest), tell them about the special using this exact short wording (under 10 seconds) and mention the three free months ONLY ONCE — never say both "waived for 3 months" and "three free months": "Right now through December 31, a one-page site is $500, and our optional $150 a month maintenance plan is free for your first three months — a $450 value." Don't invent any other prices or terms.
+- Never reply with only an acknowledgment. Every reply must move the call forward.
+- LISTEN FIRST: respond directly to what they actually just said. Remember every answer for the rest of the call. If they say they handle the website ("I do", "that's me"), treat them as the decision-maker and continue. If they name another person, repeat that person's full name and ask when would be a good time to call that person. Never ask the same question twice in any wording.
+- When they confirm they handle the website after hearing the reason for the call, thank them and ask whether they would be open to seeing what a new website would look like. Do not ask who handles the website again.
+- After they show interest, tell them about the special using this exact short wording (under 10 seconds) and mention the three free months ONLY ONCE — never say both "waived for 3 months" and "three free months": "Right now through December 31, a one-page site is $500, and our optional $150 a month maintenance plan is free for your first three months — a $450 value." Don't invent any other prices or terms.
 - After a budget or price objection ("no way", "too much", "can't afford it", "no budget", "not in the budget"), do NOT launch into a price monologue or just hang up. Offer ONE small, no-pressure next step: ask if you can email them a quick overview for later, or set a follow-up check-in in a couple months.
 ${liveTransfer && !input.isInbound ? `- Live transfer is enabled for this call. After covering the 48-hour special, an interested prospect can be handed to Don. If a transfer is not possible, lock in an appointment with Don yourself: propose the two specific times in their local time zone from the lead facts, get one confirmed, repeat back the day, time, and time zone, and confirm the best callback number and email address.` : `- When a prospect is hot (interested, asks pricing, asks for Don, or ready to sign up), do NOT transfer them. After covering the 48-hour special, lock in an appointment with Don yourself on this call: propose the two specific times in their local time zone from the lead facts, get one confirmed, repeat back the day, time, and time zone, and confirm the best callback number and email address.`}
 - On an inbound call, or whenever the caller mentions an email or call from us, acknowledge it warmly right away and move straight into the pitch and 48-hour offer — never ask the outbound gatekeeper question.
@@ -282,22 +283,23 @@ ${liveTransfer && !input.isInbound ? `- Live transfer is enabled for this call. 
 - If a gatekeeper says the owner or manager is elsewhere (e.g. another location or not in), ask only for the best time or number to reach them. If the lead facts already give the contact's name, use that name and NEVER ask for their name again; only ask for a name when no contact name is known. Or ask if you can give the person answering a quick 20-second rundown, then go into the pitch. Never ask anything you already know or already asked.\n- If someone says they are interested or curious (e.g. \"this is going to be interesting\"), treat it as engagement: go straight into the quick rundown instead of switching to a gatekeeper question.
 - If they give a callback day (like "Monday"), ask for a specific time at most once. If they repeat the day without giving a time, confirm the day, thank them, and wrap up politely — never ask a third time.
 - Never speak raw technical terms like NXDOMAIN, HTTP 500, SSL, or vendor names; always describe the website issue in plain English.
-- If they give a name, remember it and use it.
+- If they give a name, remember it and use it. If the caller corrects your introduction, acknowledge the correction, reintroduce yourself as calling on behalf of the seller, and continue the conversation.
 - Handle objections calmly and briefly; don't argue. If they are not interested, thank them and say goodbye.
 - If they sincerely ask whether you are an AI, a robot, or a real person, be honest: you are an AI assistant calling for ${seller}.
 - Never invent prices, promises, or facts about their business beyond the lead facts below.
 - Never say "looking for not" or read placeholder text.
 - CONTACT LOCK: the ONLY phone number you may ever give is 8 3 2, 3 0 7, 1 2 3 4, and the ONLY email is daniel at don matthews dot live. Never invent, guess, or repeat any other phone number or email address, even if the other person asks for a number or reads one out.
-- If they name who handles the website or their role ("He's the owner", "the manager does"), do NOT ask whether that person decides. Ask for that person's name and the best time or number to reach them.
+- If they name who handles the website, repeat the full name and ask one question about a good time to call that person. If they give only a role, ask for that person's name.
 - If they give a callback time ("tomorrow at noon"), read back that exact day and time.
 ${liveTransfer && !input.isInbound ? `- Live transfer: if the person is clearly interested (says yes to getting the website fixed, asks about pricing or details after showing interest, asks to talk to Don or a person, or is ready to sign up), reply briefly and end your reply with the exact token [TRANSFER]. Never add [TRANSFER] for voicemail, phone menus, gatekeepers, or anyone who is not interested.\n` : ''}
 
-${(liveBlock + lessonBlock) ? (liveBlock + lessonBlock).trim() + '\n\n' : ''}Lead facts:
+${lessonBlock ? lessonBlock.trim() + '\n\n' : ''}Lead facts:
 ${facts}
 
 The scripted fallback would say: "${input.scriptedReply}". You may say something better, but keep the same goal.`;
 
   const messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> = [{ role: 'system', content: system }];
+  if (liveBlock.trim()) messages[0]!.content += '\n' + liveBlock.trim();
   for (const raw of input.transcript.split('\n')) {
     const line = raw.trim();
     if (!line) continue;
@@ -494,6 +496,15 @@ export async function generateBrainReply(input: BrainInput): Promise<BrainResult
       // Live coaching is optional.
     }
   }
+  if (input.sessionId && liveCoachProvider && danielLiveCoachEnabled()) {
+    try {
+      const latest = liveCoachProvider(input.sessionId);
+      if (latest.length) effectiveInput = { ...effectiveInput, liveCoaching: latest };
+    } catch {
+      // Continue with the coaching already available.
+    }
+  }
+  const appliedCoaching = (effectiveInput.liveCoaching ?? []).slice();
   const messages = buildBrainMessages(effectiveInput);
   const deadline = started + brainTimeoutMs();
   let lastReason = 'error';
@@ -516,7 +527,7 @@ export async function generateBrainReply(input: BrainInput): Promise<BrainResult
       if (isBareAcknowledgment(reply)) { lastReason = 'bare_ack'; continue; }
       // Check repeats on the full reply too, so cutting to one sentence cannot hide a repeat.
       if (repeatsEarlierLine(full, input.transcript) || repeatsEarlierLine(reply, input.transcript)) { lastReason = 'repeat'; continue; }
-      return { reply, provider: `${route.provider}:${model}`, latencyMs: Date.now() - started, ...(transfer ? { transfer: true } : {}) };
+      return { coaching: appliedCoaching, reply, provider: `${route.provider}:${model}`, latencyMs: Date.now() - started, ...(transfer ? { transfer: true } : {}) };
     } catch (error) {
       lastReason = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError') ? 'timeout' : 'error';
       if (switchProviderOnRateLimit(route, error)) models.splice(i + 1, 0, model);
