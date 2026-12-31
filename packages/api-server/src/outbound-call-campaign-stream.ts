@@ -20,7 +20,7 @@ type MediaSocket = {
 
 export interface StreamTranscriptHandlers {
   onPartial: (callControlId: string, text: string) => void;
-  onFinal: (callControlId: string, text: string) => void;
+  onFinal: (callControlId: string, text: string, confidence?: number) => void;
   onSpeechStarted: (callControlId: string) => void;
 }
 
@@ -34,6 +34,7 @@ type StreamSession = {
   pendingAudio: Buffer[];
   segments: string[];
   interim: string;
+  lastConfidence?: number;
   lastVoiceAtMs: number;
   speechActive: boolean;
   keepAlive: ReturnType<typeof setInterval> | null;
@@ -160,10 +161,12 @@ function connectDeepgram(s: StreamSession): void {
 
 function flushUtterance(s: StreamSession): void {
   const text = [...s.segments, s.interim].join(' ').replace(/\s+/g, ' ').trim();
+  const confidence = s.lastConfidence;
   s.segments = [];
   s.interim = '';
+  s.lastConfidence = undefined;
   s.speechActive = false;
-  if (text) handlers?.onFinal(s.callControlId, text);
+  if (text) handlers?.onFinal(s.callControlId, text, confidence);
 }
 
 export function handleDeepgramMessage(s: Pick<StreamSession, 'callControlId' | 'segments' | 'interim' | 'speechActive' | 'lastVoiceAtMs'> & Partial<StreamSession>, msg: Record<string, unknown>): void {
@@ -178,8 +181,12 @@ export function handleDeepgramMessage(s: Pick<StreamSession, 'callControlId' | '
     return;
   }
   if (msg.type !== 'Results') return;
-  const channel = msg.channel as { alternatives?: Array<{ transcript?: string }> } | undefined;
-  const transcript = String(channel?.alternatives?.[0]?.transcript ?? '').trim();
+  const channel = msg.channel as { alternatives?: Array<{ transcript?: string; confidence?: number }> } | undefined;
+  const alt = channel?.alternatives?.[0];
+  const transcript = String(alt?.transcript ?? '').trim();
+  if (typeof alt?.confidence === 'number' && Number.isFinite(alt.confidence)) {
+    full.lastConfidence = alt.confidence;
+  }
   const isFinal = Boolean(msg.is_final);
   const speechFinal = Boolean(msg.speech_final);
   if (transcript) {

@@ -39,7 +39,12 @@ export function openerRepromptMs(env: NodeJS.ProcessEnv = process.env): number {
 }
 
 export function voicemailSilenceMs(env: NodeJS.ProcessEnv = process.env): number {
-  return envMs('OUTBOUND_VOICEMAIL_SILENCE_MS', 2_500, 1_200, 8_000, env);
+  return envMs('OUTBOUND_VOICEMAIL_SILENCE_MS', 3_500, 1_200, 8_000, env);
+}
+
+/** Cap machine / voicemail / IVR calls at ~45 s so Dave's 570 s / Assembly of Faith 72 s stalls never happen. */
+export function machineMaxDurationMs(env: NodeJS.ProcessEnv = process.env): number {
+  return envMs('OUTBOUND_MACHINE_MAX_DURATION_MS', 45_000, 20_000, 90_000, env);
 }
 
 export interface AppointmentSmsInput {

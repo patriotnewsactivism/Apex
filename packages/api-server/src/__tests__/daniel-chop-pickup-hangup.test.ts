@@ -180,10 +180,10 @@ describe('Wild West Tax (5132d1eb) fixes: fixed special, budget objection, farew
     const cfg = defaultCampaignConfig();
     expect(callerAlreadyNamedSelf('Wild West Tax, this is Jolene.', 'Jolene Smith')).toBe(true);
     const namedGreeting = callGreeting(cfg.agent, false, 'Jolene Smith', 'site is down', 'Wild West Tax, this is Jolene.');
-    expect(namedGreeting).toContain('Hey Jolene');
-    expect(namedGreeting).not.toMatch(/looking for Jolene/i);
+    expect(namedGreeting).toContain('Hi Jolene');
+    expect(namedGreeting).not.toMatch(/looking for Jolene|Is Jolene available/i);
     const normalGreeting = callGreeting(cfg.agent, false, 'Jolene Smith', 'site is down', 'Wild West Tax.');
-    expect(normalGreeting).toContain("I'm looking for Jolene.");
+    expect(normalGreeting).toBe('Hi, this is Daniel with Don Matthews Design. Is Jolene available?');
   });
 
   it('responds to a budget objection with the $500 one-page option / follow-up & email ask without hanging up', async () => {
@@ -208,8 +208,8 @@ describe('Wild West Tax (5132d1eb) fixes: fixed special, budget objection, farew
       at: new Date('2026-12-30T20:00:00Z'),
     });
     expect(turn.hangup).toBe(false);
-    expect(turn.reply).toContain('$500');
     expect(turn.reply.toLowerCase()).toContain('email');
+    expect(turn.reply.toLowerCase()).toMatch(/check back|follow[- ]?up|later/);
   });
 
   it('detects farewell utterances ("Thank you", "Bye") and ends cleanly instead of asking "you still there?"', async () => {

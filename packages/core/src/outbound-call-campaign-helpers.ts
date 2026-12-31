@@ -132,13 +132,50 @@ const AI_RECEPTIONIST_RE = /\b(?:ai|a\.?i\.?|virtual|digital|automated)\s+(?:rec
 
 const VOICEMAIL_TRANSCRIPT_RE = /\b(leave (?:a |your |a brief )?message|leave your name|after the (?:tone|beep)|at the (?:tone|beep)|at the sound of|voicemail|voice mail|voice messaging|mailbox|please record|record your (?:message|name)|not available|not around|unavailable|cannot take your call|can't take your call|can't come to the phone|cannot come to the phone|can't get to the phone|couldn't get to the phone|away from the phone|unable to answer|reached the voicemail|no one is available|hang up or press|when you have finished recording|has been forwarded to|forwarded to|your call has been forwarded)\b|^\s*beep[.!\s]*$/i;
 
+const VOICEMAIL_REVIEW_MENU_RE = /\b(press\s+(?:one|1|two|2|three|3|star|pound)\s+to\s+(?:review|listen|re-?record|erase|delete|send|mark|deliver)|to\s+(?:review|re-?record|erase|delete)\s+(?:your\s+)?message|if\s+you\s+are\s+satisfied\s+with\s+your\s+message|when\s+you\s+(?:have\s+)?finished\s+recording|hang\s+up\s+or\s+press\s+(?:pound|star|one|1|#))\b/i;
+
+const AUTOMATED_HOLD_RE = /\b(your\s+call\s+is\s+(?:very\s+)?important\s+to\s+us|all\s+(?:of\s+our\s+)?(?:representatives|agents|lines|associates)\s+are\s+(?:currently\s+)?(?:busy|assisting\s+other\s+callers)|please\s+continue\s+to\s+hold|thank\s+you\s+for\s+(?:holding|your\s+patience)|you\s+are\s+(?:currently\s+)?(?:caller\s+)?number\s+(?:one|two|three|\d+)\s+in\s+(?:the\s+)?queue|estimated\s+wait\s+time)\b/i;
+
+const AFTER_HOURS_GREETING_RE = /\b(our\s+(?:regular\s+|normal\s+)?(?:office\s+|business\s+|store\s+|salon\s+)?hours\s+are|(?:office|business|store|shop|salon|clinic|firm|church)\s+(?:is\s+|will\s+be\s+)?(?:currently\s+)?closed|closed\s+(?:for|in\s+observance\s+of)\s+(?:the\s+)?(?:holiday|christmas|thanksgiving|new\s+year|winter|today)|we\s+(?:will\s+|are\s+)?reopen(?:ing)?\b|please\s+call\s+back\s+(?:during|when\s+we\s+reopen)|if\s+you\s+are\s+calling\s+(?:during\s+that\s+time|outside|after)\b|you\s+have\s+reached\s+(?:the\s+)?(?:after[- ]hours|recording|office\s+of))\b/i;
+
+const AFTER_HOURS_NO_MAILBOX_RE = /\b(please\s+call\s+back\s+(?:when\s+we\s+reopen|during\s+(?:regular|normal|business|office)\s+hours)|call\s+us\s+back\s+(?:when\s+we\s+reopen|during\s+(?:regular|normal|business|office)\s+hours))\b/i;
+
+const LIVE_HUMAN_GREETING_RE = /\b(how\s+(?:may|can)\s+i\s+help\s+you|how\s+can\s+we\s+help\s+you|this\s+is\s+[a-z]{2,}(?:\s+speaking)?(?:,?\s+how\s+(?:may|can)\s+i\s+help)?|hello[,!?\s]+hello|hi[,!?\s]+how\s+(?:may|can)\s+i\s+help)\b/i;
 
 const IVR_DTMF_RE = /\b(press\s+(?:one|two|three|four|five|six|seven|eight|nine|zero|1|2|3|4|5|6|7|8|9|0|star|pound)|for\s+(?:sales|english|spanish|billing|support|service|appointments?|the\s+operator|more\s+options)|para\s+espa[nñ]ol|main\s+menu|dial\s+by\s+name|if\s+you\s+know\s+your\s+party|enter\s+(?:your\s+|the\s+)?(?:area\s+code|extension|phone\s+number|party)|dial\s+(?:zero|0|the\s+extension)|stay\s+on\s+the\s+line\s+for\s+(?:the\s+)?operator)\b/i;
 
 const IVR_NO_DTMF_RE = /\b(your\s+call\s+is\s+(?:very\s+)?important\s+to\s+us|all\s+(?:of\s+our\s+)?(?:representatives|agents|lines)\s+are\s+(?:currently\s+)?busy|automated\s+(?:system|attendant|assistant|voice)|virtual\s+assistant|i(?:'m| am)\s+an?\s+(?:ai|automated)|this\s+call\s+may\s+be\s+monitored\s+or\s+recorded\s+for\s+quality)\b/i;
 
+/** True when a transcript is a voicemail review menu ("press 1 to review...") or automated hold loop. */
+export function isVoicemailReviewOrHoldMenu(text: string): boolean {
+  const t = text.trim();
+  if (!t) return false;
+  return VOICEMAIL_REVIEW_MENU_RE.test(t) || AUTOMATED_HOLD_RE.test(t);
+}
+
+/** True when a transcript clearly indicates a live human greeting despite an earlier AMD machine guess. */
+export function isLiveHumanGreeting(text: string): boolean {
+  const t = text.trim();
+  if (!t) return false;
+  if (AI_RECEPTIONIST_RE.test(t) || IVR_DTMF_RE.test(t) || VOICEMAIL_TRANSCRIPT_RE.test(t) || AFTER_HOURS_GREETING_RE.test(t) || isVoicemailReviewOrHoldMenu(t)) {
+    return false;
+  }
+  return LIVE_HUMAN_GREETING_RE.test(t);
+}
+
 /**
- * Transcript-based detection of voicemail greetings and phone menus (IVR).
+ * True when an after-hours or holiday-closed recording explicitly tells callers
+ * to call back when they reopen and does not invite a voicemail message.
+ */
+export function isAfterHoursNoMailboxGreeting(text: string): boolean {
+  const t = text.trim();
+  if (!t) return false;
+  if (VOICEMAIL_TRANSCRIPT_RE.test(t)) return false;
+  return AFTER_HOURS_NO_MAILBOX_RE.test(t);
+}
+
+/**
+ * Transcript-based detection of voicemail greetings, after-hours recordings, and phone menus (IVR).
  * Distinguishes a human asking "Can you please hold?" from an automated menu.
  */
 export function classifyMachineTranscript(text: string): MachineTranscriptKind {
@@ -148,8 +185,14 @@ export function classifyMachineTranscript(text: string): MachineTranscriptKind {
   // "My name is Katie, an AI receptionist... if you'd like to leave a message"
   // do not trigger the raw voicemail script.
   if (AI_RECEPTIONIST_RE.test(t)) return 'ai_receptionist';
-  if (VOICEMAIL_TRANSCRIPT_RE.test(t)) return 'voicemail';
+  // Voicemail review menus and automated hold queues should hang up cleanly, not loop.
+  if (VOICEMAIL_REVIEW_MENU_RE.test(t)) return 'ivr_no_dtmf';
+  // Phone menus with DTMF options ("for sales press one") must be detected BEFORE
+  // voicemail so Daniel never recites a voicemail message over a live phone menu.
   if (IVR_DTMF_RE.test(t)) return 'ivr_dtmf';
+  if (VOICEMAIL_TRANSCRIPT_RE.test(t)) return 'voicemail';
+  if (AFTER_HOURS_GREETING_RE.test(t)) return 'voicemail';
+  if (AUTOMATED_HOLD_RE.test(t)) return 'ivr_no_dtmf';
   if (isHoldRequest(t)) return 'human';
   if (IVR_NO_DTMF_RE.test(t)) return 'ivr_no_dtmf';
   return 'human';
@@ -162,12 +205,19 @@ export function referencesOurOutreach(text: string): boolean {
 
 /** True when a transcript looks like noise/garbled audio rather than real speech. */
 export function isUnintelligibleTranscript(text: string): boolean {
-  const cleaned = text.trim().toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+  const raw = text.trim();
+  if (!raw) return true;
+  // Non-Latin scripts (Hebrew, Arabic, Cyrillic, CJK, Greek, etc.) mixed into an English
+  // call transcript indicate severe STT garbling (e.g. "thank you to the לכ koş community responsible").
+  if (/[\u0370-\u1FFF\u2C00-\uD7FF\uF900-\uFAFF]/.test(raw)) return true;
+  const cleaned = raw.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
   if (!cleaned) return true;
   if (cleaned.length <= 1) return true;
   const words = cleaned.split(' ').filter(Boolean);
   const filler = new Set(['uh', 'um', 'ah', 'er', 'hm', 'hmm', 'mm', 'mhm', 'huh', 'oh']);
   if (words.every((w) => filler.has(w) || w.length <= 1)) return true;
+  // Repeated tone/nonsense tokens (e.g. "BEEE BEEE BEEE BEEE").
+  if (words.length >= 3 && new Set(words).size === 1) return true;
   return false;
 }
 
@@ -532,8 +582,11 @@ export function resolveCallbackTimestamp(
   return { iso: formatOffset(instant, timeZone), spoken };
 }
 
-/** Extract a callback day mentioned by the caller (e.g. "Monday", "tomorrow"). */
+const OFFICE_HOURS_LINE_RE = /\b(?:(?:regular|normal|office|business|store)\s+hours\s+(?:are|of)|(?:open|hours)\s+(?:monday|tuesday|wednesday|thursday|friday)\s+(?:through|thru|to|-)\s+(?:friday|saturday|sunday)|(?:monday|tuesday|wednesday|thursday|friday)\s+(?:through|thru|to)\s+(?:friday|saturday|sunday)|in\s+observance\s+of\s+(?:the\s+)?(?:christmas|holiday|thanksgiving|new\s+year))\b/i;
+
+/** Extract a callback day mentioned by the caller (e.g. "Monday", "tomorrow"), ignoring recorded office hours. */
 export function extractCallbackDay(text: string): string | null {
+  if (OFFICE_HOURS_LINE_RE.test(text)) return null;
   const m = text.match(/\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|next\s+week)\b/i);
   if (!m) return null;
   const val = m[1]!.trim();

@@ -101,7 +101,7 @@ export function danielTurnDelayMs(text: string, configuredSilenceMs?: number, st
 }
 
 function normalizeLine(text: string): string {
-  return text.toLowerCase().replace(/[^a-z0-9' ]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return text.toLowerCase().replace(/[’‘]/g, "'").replace(/[^a-z0-9' ]+/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
 export function agentLines(transcript: string): string[] {
@@ -165,11 +165,41 @@ export function enforceDanielContactDetails(text: string): string {
   out = out.replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, (m) => (
     m.toLowerCase() === 'daniel@donmatthews.live' ? m : DANIEL_CALLBACK_EMAIL_SPOKEN
   ));
-  // Spoken emails ("bob at gmail dot com").
-  out = out.replace(/\b[a-z0-9]+(?:\s+dot\s+[a-z0-9]+)*\s+at\s+[a-z0-9]+(?:\s+dot\s+[a-z0-9]+)+\b/gi, (m) => {
+  // Spoken emails ("bob at gmail dot com", "daniel at don matthews dot com").
+  out = out.replace(/\b[a-z0-9]+(?:\s+dot\s+[a-z0-9]+)*\s+at\s+[a-z0-9]+(?:\s+[a-z0-9]+)?(?:\s+dot\s+[a-z0-9]+)+\b/gi, (m) => {
     const norm = m.toLowerCase().replace(/\s+/g, ' ').trim();
     return norm === DANIEL_CALLBACK_EMAIL_SPOKEN ? m : DANIEL_CALLBACK_EMAIL_SPOKEN;
   });
+  // Spoken or written wrong TLD on Don Matthews domain ("don matthews dot com" -> "don matthews dot live").
+  out = out.replace(/\bdon\s*matthews(?:\s+dot|\.)\s*(?:com|net|org|io|co)\b/gi, 'don matthews dot live');
+  return out;
+}
+
+/**
+ * Strip "Oh nice, <name>!" when the caller has NOT confirmed being that person in the transcript,
+ * and strip "thanks for calling back" on outbound cold calls.
+ */
+export function sanitizeLiveBrainReply(
+  reply: string,
+  options: { transcript: string; decisionMakerName?: string | null; isInbound?: boolean },
+): string {
+  let out = reply;
+  const dmFirst = cleanContactName(options.decisionMakerName).split(/\s+/)[0] ?? '';
+  if (dmFirst && dmFirst.length >= 2) {
+    const callerLines = options.transcript
+      .split('\n')
+      .filter((l) => /^Them:/i.test(l.trim()))
+      .map((l) => l.replace(/^Them:\s*/i, '').trim())
+      .join(' ');
+    const escaped = dmFirst.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const confirmedName = new RegExp(`\\b(${escaped}|speaking|that'?s me|it'?s me|this is (?:him|her|me))\\b`, 'i').test(callerLines);
+    if (!confirmedName) {
+      out = out.replace(new RegExp(`^\\s*oh\\s+nice,?\\s+${escaped}[!.,]*\\s*`, 'i'), '').trim();
+    }
+  }
+  if (!options.isInbound) {
+    out = out.replace(/\bthanks\s+for\s+calling\s+(?:us\s+)?back[.!,]*\s*/gi, '').trim();
+  }
   return out;
 }
 
@@ -233,12 +263,18 @@ Goals, in order: (1) reach the person who decides on the website, (2) once they 
 
 Rules:
 - Reply in one or two short sentences, under 30 words total (the pitch turn may use up to three sentences and 45 words), natural spoken English. No lists, no stage directions, no emojis. Ask AT MOST ONE question per turn.
-- Sound warm, upbeat, and like you're smiling through the phone. Use short, friendly acknowledgements ("Oh nice!", "Love that", "Totally hear you"), use their name when you know it, and avoid flat corporate phrasing like "That's great to hear" or "I would be happy to assist."
+- Sound warm, upbeat, and like you're smiling through the phone. Use short, friendly acknowledgements ("Love that", "Totally hear you"), and avoid flat corporate phrasing like "That's great to hear" or "I would be happy to assist."
+- Only address the caller by the lead's name if they have actually confirmed they are that person (or introduced themselves by that name). NEVER say "Oh nice, <name>!" unless they both confirmed their name and shared good news.
+- Self-introductions & confirmations: if the caller introduces themselves ("This is Barry Steele", "It's Tony") or confirms they're the contact ("That's me", "Speaking"), use their name and go straight to the reason for the call / pitch — NEVER ask for a different name from the lead file and NEVER say goodbye.
+- Same-name contact: if the decision maker on file is also named ${spoken}, refer to them by their full name (e.g. "${dm}") or "the owner" — NEVER say "I'm looking for ${spoken}".
+- Unavailable contact: if they say the contact is unavailable ("He is not available", "she's not here right now", "out of the office"), ALWAYS ask for the best time or number to reach them, then read back their callback time and close politely.
+- "What?" / "What do you want?" / "What are you gonna do?": give a single plain-English line explaining why you're calling ("I build websites for local businesses and noticed <website problem>. Who handles that for you?") — never repeat your previous question verbatim.
+- ${input.isInbound ? 'INBOUND CALL: if they mention an email we sent and we do not know their business yet, ask which business they are calling from and what the email was about so you can pull up their details.' : 'OUTBOUND COLD CALL: NEVER say "thanks for calling back".'}
 - Never reply with only an acknowledgment like "Great", "Perfect", "Gotcha" or "Sorry". Every reply must move the call forward: acknowledge briefly, then in the same breath ask one short relevant question or make the next point.
 - LISTEN FIRST: respond directly to what they actually just said before pitching. If they say they already have a new website going up or someone working on it, do NOT repeat the old website problem or jump straight into the 2027 pitch — react warmly ("Oh nice!") and ask ONE short relevant question (e.g., who's building it, when it goes live, or whether they'd want a quick second quote from Don).
 - When they confirm they handle the website, don't ask for their email yet. Example of the right move: "Don's helped businesses all over the country with their websites, and he builds high-end sites that grab attention. I noticed <the website problem from the lead facts>. Would you be interested in getting it fixed up for 2027, so your customers find you in the one place they spend the most time, on the internet and on their phone?" Then stop and let them answer; respond to what they actually say.
 - After they answer the 2027 question (or show any interest), tell them about the special using this exact short wording (under 10 seconds) and mention the three free months ONLY ONCE — never say both "waived for 3 months" and "three free months": "Right now through December 31, a one-page site is $500, and our optional $150 a month maintenance plan is free for your first three months — a $450 value." Don't invent any other prices or terms.
-- After a budget or price objection ("no way", "too much", "can't afford it", "no budget"), do NOT just end the call. Calmly offer the $500 one-page option or a follow-up date later in the year, and ask for their email so you can send a quick no-pressure overview.
+- After a budget or price objection ("no way", "too much", "can't afford it", "no budget", "not in the budget"), do NOT launch into a price monologue or just hang up. Offer ONE small, no-pressure next step: ask if you can email them a quick overview for later, or set a follow-up check-in in a couple months.
 ${liveTransfer && !input.isInbound ? `- Live transfer is enabled for this call. After covering the 48-hour special, an interested prospect can be handed to Don. If a transfer is not possible, lock in an appointment with Don yourself: propose the two specific times in their local time zone from the lead facts, get one confirmed, repeat back the day, time, and time zone, and confirm the best callback number and email address.` : `- When a prospect is hot (interested, asks pricing, asks for Don, or ready to sign up), do NOT transfer them. After covering the 48-hour special, lock in an appointment with Don yourself on this call: propose the two specific times in their local time zone from the lead facts, get one confirmed, repeat back the day, time, and time zone, and confirm the best callback number and email address.`}
 - On an inbound call, or whenever the caller mentions an email or call from us, acknowledge it warmly right away and move straight into the pitch and 48-hour offer — never ask the outbound gatekeeper question.
 - Listen to what they actually said and respond to it. Never repeat a line you already said; if they already answered, move forward.
@@ -395,8 +431,9 @@ export async function generateBrainReply(input: BrainInput): Promise<BrainResult
       const transfer = liveTransfer && /\[\s*transfer\s*\]/i.test(rawReply);
       if (transfer) sawTransfer = true;
       const raw = rawReply.replace(/\[\s*transfer\s*\]/gi, ' ');
-      const full = cleanSpokenReply(raw, 4);
-      const reply = cleanSpokenReply(raw, 3);
+      const sanitizeOpts = { transcript: input.transcript, decisionMakerName: input.lead.decisionMakerName, isInbound: input.isInbound };
+      const full = sanitizeLiveBrainReply(cleanSpokenReply(raw, 4), sanitizeOpts);
+      const reply = sanitizeLiveBrainReply(cleanSpokenReply(raw, 3), sanitizeOpts);
       if (!reply) { lastReason = 'empty'; continue; }
       // A bare acknowledgment ("Great, Nick.") stalls the call; let the scripted next line speak instead.
       if (isBareAcknowledgment(reply)) { lastReason = 'bare_ack'; continue; }
