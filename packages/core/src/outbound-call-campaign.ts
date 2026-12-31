@@ -1343,14 +1343,22 @@ export function nextConversationTurn(input: {
     || /what time (?:on |suits |would be best)|convenient time to call|(?:good|best) time (?:or number )?to (?:reach|call)|best number or time to reach/i.test(input.transcript);
   if (stage === 'callback' || (mentionedDay && alreadyAskedCallbackTime)) {
     const savedDay = mentionedDay || extractCallbackDay(input.transcript);
-    if (alreadyAskedCallbackTime) {
-      const tz = timezoneForLead(input.lead.state, input.lead.phoneE164) || 'America/Chicago';
-      const resolved = resolveCallbackTimestamp(utterance, at, tz) || resolveCallbackTimestamp(input.transcript, at, tz);
-      const spokenWhen = resolved?.spoken || savedDay;
+    const tz = timezoneForLead(input.lead.state, input.lead.phoneE164) || 'America/Chicago';
+    const resolved = resolveCallbackTimestamp(utterance, at, tz);
+    const spokenWhen = resolved?.spoken || mentionedDay;
+    if (alreadyAskedCallbackTime && (resolved || mentionedDay)) {
       const closing = spokenWhen
         ? `Got it, I'll give them a call back ${spokenWhen}. Thanks for your time, have a great day!`
         : 'Thanks. I’ll pass that along. Have a good day.';
-      return { ...wrap('callback_requested', closing), ...(resolved ? { callbackAt: resolved.iso } : savedDay ? { callbackAt: savedDay } : {}) };
+      return { ...wrap('callback_requested', closing), ...(resolved ? { callbackAt: resolved.iso } : mentionedDay ? { callbackAt: mentionedDay } : {}) };
+    }
+    if (alreadyAskedCallbackTime) {
+      return {
+        reply: "Sorry, I didn't catch a day or time — what day and time usually works best to reach them?",
+        stage: 'callback',
+        hangup: false,
+        outcome: null,
+      };
     }
     return {
       reply: savedDay ? `${savedDay} works. What time on ${savedDay} is usually best?` : CALLBACK_DETAILS_ASK,

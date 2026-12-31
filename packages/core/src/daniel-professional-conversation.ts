@@ -140,6 +140,25 @@ export function conversationFacts(ctx: ProfessionalContext): ConversationFacts {
   };
 }
 
+/** True when the caller just answered "Who is responsible for your website?" with a short direct name. */
+export function answeredWebsiteHandlerQuestion(transcript: string, lastUtterance = ''): boolean {
+  let prev = '';
+  for (const line of (transcript || '').split('\n')) {
+    if (/^Agent:/i.test(line)) {
+      const a = line.replace(/^Agent:\s*/i, '').trim();
+      if (!/^(?:hello,?\s*)?(?:are you |you )?still there\??$/i.test(a)) prev = a;
+    }
+  }
+  if (!asksWhoHandlesWebsite(prev)) return false;
+  const words = lastUtterance.trim().split(/\s+/).filter(Boolean);
+  return words.length >= 1 && words.length <= 5 && !/\b(?:his|her|their) name is\b|\bhired\b|\bnamed\b/i.test(lastUtterance);
+}
+
+function handlerPitchReply(name: string, lines: string[]): string {
+  if (!repeatsQuestion(DANIEL_PITCH_QUESTION, lines)) return `Got it, ${name} handles the website. ${DANIEL_PITCH_QUESTION}`;
+  return `Thank you for letting me know ${name} is the right person. Would you like me to send you some information about our website services?`;
+}
+
 export const DANIEL_VALUE_LINE = "We specialize in helping businesses have a professional, beautiful website that really grabs their customers' attention, strengthens their brand, and keeps up their social presence.";
 export const DANIEL_PITCH_QUESTION = 'Would you be open to seeing what that would look like for your business?';
 
@@ -336,6 +355,9 @@ export function enforceProfessionalReply(reply: string, ctx: ProfessionalContext
     return openingResponse(ctx);
   }
 
+  if (facts.newContact && facts.contactName && answeredWebsiteHandlerQuestion(ctx.transcript, ctx.lastUtterance)) {
+    return handlerPitchReply(facts.contactName, lines);
+  }
   if (facts.newContact && facts.contactName) {
     return `Thank you for letting me know about ${facts.contactName}. When would be a good time to call ${facts.contactName}?`;
   }
@@ -460,6 +482,15 @@ export function professionalScriptedTurn(turn: ConversationTurn, ctx: Profession
       reply: enforceProfessionalReply(turn.reply, ctx),
       stage: facts.decisionMaker ? 'decision_maker' : 'gatekeeper',
       outcome: null,
+    };
+  }
+  if (facts.newContact && facts.contactName && answeredWebsiteHandlerQuestion(ctx.transcript, ctx.lastUtterance) && !/^dnc$/.test(turn.stage)) {
+    return {
+      reply: handlerPitchReply(facts.contactName, facts.agentLines),
+      stage: 'gatekeeper',
+      hangup: false,
+      outcome: null,
+      websiteContact: { name: facts.contactName, role: null, bestTime: null },
     };
   }
   if (facts.newContact && facts.contactName && !/^dnc$/.test(turn.stage)) {

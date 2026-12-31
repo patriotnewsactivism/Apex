@@ -1847,6 +1847,13 @@ async function onTranscript(session: SessionRow, text: string, isFinal: boolean,
     armPostSpeechWatchdogs(session.id, state, config, false);
     return;
   }
+  // Ignore a duplicate final transcript of an utterance we already answered (within 8s).
+  if (isFinal && !state.waitingForHello && !detectDncPhrase(text)) {
+    const dKey = text.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    const prevKey = String((state as LiveRuntime & { lastHandledKey?: string }).lastHandledKey ?? '');
+    const prevAt = Number((state as LiveRuntime & { lastHandledAt?: number }).lastHandledAt ?? 0);
+    if (dKey && dKey === prevKey && Date.now() - prevAt < 8000) return;
+  }
   if (state.turnTimer) clearTimeout(state.turnTimer);
   const version = (state.turnVersion ?? 0) + 1;
   state.turnVersion = version;
@@ -2061,6 +2068,8 @@ async function processTranscriptTurn(session: SessionRow, text: string, config: 
     await updateSession(session.id, { amdDecision: 'human' });
   }
   await appendTranscript(session.id, 'Them', text);
+  (state as LiveRuntime & { lastHandledKey?: string; lastHandledAt?: number }).lastHandledKey = text.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  (state as LiveRuntime & { lastHandledKey?: string; lastHandledAt?: number }).lastHandledAt = Date.now();
   const fresh = await getSession(session.id);
   if (!fresh || fresh.status === 'ended' || fresh.stage === 'ended' || state.turnVersion !== version) return;
   if (muteInterrupted(session.id, muteEpoch)) { await preserveMutedDnc(fresh, text); return; }

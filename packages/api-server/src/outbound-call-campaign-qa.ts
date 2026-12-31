@@ -19,6 +19,7 @@ import {
   hasQaTimingIssue,
   hasUnansweredHelloRepeat,
   isQaVoicemail,
+  detectDeterministicQaFlags,
   mergeQaLessons,
   qaReviewIntervalMs,
   parseQaReview,
@@ -200,6 +201,8 @@ async function reviewCall(sessionId: string, capturedGaps: QaTurnGap[]): Promise
   const gaps = capturedGaps.length ? capturedGaps : eventTurnGaps(events.slice().reverse().map((e) => e.detail));
   const timings = buildQaTimings(session, session.transcript, gaps);
   timings.unanswered_hello_repeat = hasUnansweredHelloRepeat(session.transcript);
+  const detFlags = detectDeterministicQaFlags(session.transcript, session.outcome);
+  Object.assign(timings, detFlags);
 
   const privateTerms: Array<string | null | undefined> = [];
   if (lead) {
@@ -208,7 +211,7 @@ async function reviewCall(sessionId: string, capturedGaps: QaTurnGap[]): Promise
   }
   privateTerms.push(session.websiteContactName, session.capturedEmail);
 
-  const { result, model } = await generateQaCompletion(
+  const reviewed = await generateQaCompletion(
     buildQaMessages({
       transcript: session.transcript,
       timings,
@@ -218,6 +221,15 @@ async function reviewCall(sessionId: string, capturedGaps: QaTurnGap[]): Promise
     }),
     (raw) => parseQaReview(raw, privateTerms),
   );
+  const result = reviewed.result;
+  const model = reviewed.model;
+  if (detFlags.premature_callback_hangup) {
+    result.problems.unshift({ type: 'premature_callback_hangup', quote: '', fix: 'Wait for an actual callback day or time before closing the call' });
+    result.lessons = ['Do not end the call or say you will pass details along until the caller gives a callback time or clearly says goodbye.', ...result.lessons].slice(0, 3);
+  }
+  if (detFlags.repeated_caller_answer) {
+    result.problems.unshift({ type: 'repeated_caller_answer', quote: '', fix: 'Let the caller finish and do not re-answer an echo of their previous reply' });
+  }
   if (!danielQaEnabled()) return;
 
   const timingIssue = hasQaTimingIssue(result.problems, timings);

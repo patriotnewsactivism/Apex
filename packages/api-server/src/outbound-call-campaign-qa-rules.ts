@@ -358,3 +358,21 @@ export function qaReviewIntervalMs(env: NodeJS.ProcessEnv = process.env): number
   if (!raw || !/^\d+$/.test(raw)) return 0;
   return Math.min(24 * 60 * 60_000, Number(raw));
 }
+
+/** Deterministic transcript checks so the QA auditor never misses a premature callback hangup. */
+export function detectDeterministicQaFlags(transcript: string, outcome?: string | null): { premature_callback_hangup: boolean; repeated_caller_answer: boolean } {
+  const lines = (transcript || '').split('\n').map(l => l.trim()).filter(Boolean);
+  const them = lines.filter(l => l.startsWith('Them:')).map(l => l.slice(5).trim());
+  const lastThem = them.slice(-2).join(' ');
+  const callerGaveTime = /\b(?:tomorrow|today|monday|tuesday|wednesday|thursday|friday|saturday|sunday|noon|\d{1,2}(?::\d{2})?\s*(?:am|pm))\b/i.test(lastThem);
+  const agentClosed = /pass that along|have a (?:good|great) day/i.test(lines.filter(l => l.startsWith('Agent:')).slice(-1)[0] || '');
+  const premature_callback_hangup = outcome === 'callback_requested' && agentClosed && !callerGaveTime;
+  const normList = them.map(t => t.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim());
+  let repeated_caller_answer = false;
+  for (let i = 0; i < normList.length; i++) {
+    for (let j = i + 1; j < Math.min(normList.length, i + 4); j++) {
+      if (normList[i].length > 4 && normList[i] === normList[j]) repeated_caller_answer = true;
+    }
+  }
+  return { premature_callback_hangup, repeated_caller_answer };
+}
