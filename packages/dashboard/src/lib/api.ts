@@ -92,16 +92,21 @@ async function apiFetch<T>(path: string, options?: RequestInit): Promise<T> {
     ...options,
   });
   if (!res.ok) {
-    if (res.status === 401) {
-      // The token is no longer the configured one. Drop it and tell App to show
-      // the login screen, rather than letting each panel render its own empty
-      // state and leave the operator staring at a dashboard with no data.
+    const err = await res.json().catch(() => ({ error: res.statusText })) as ApiErrorBody;
+    const summary = err.error ?? err.message ?? `HTTP ${res.status}`;
+    // Campaign writes answer 403 (not 401) when the 12-hour operator session
+    // minted at password login has expired, while the long-lived bearer token
+    // is still valid. Without treating that specific 403 like 401, the panel
+    // only showed red error text and offered no way to sign back in.
+    const operatorSessionExpired = res.status === 403
+      && summary === 'Sign in on the dashboard to change or start a campaign.';
+    if (res.status === 401 || operatorSessionExpired) {
+      // Drop the stale credentials and tell App to show the login screen,
+      // rather than leaving the operator staring at a dead dashboard.
       localStorage.removeItem('apex_token');
       localStorage.removeItem('apex_operator_session');
       window.dispatchEvent(new Event('apex:unauthorized'));
     }
-    const err = await res.json().catch(() => ({ error: res.statusText })) as ApiErrorBody;
-    const summary = err.error ?? err.message ?? `HTTP ${res.status}`;
     const details = formatApiErrorDetails(err.details);
     throw new ApiError(details ? `${summary}: ${details}` : summary, res.status);
   }
