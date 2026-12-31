@@ -91,7 +91,9 @@ import {
   handleCampaignMediaMessage,
   markBidirectional,
   setStreamTranscriptHandlers,
+  prewarmCartesiaTts,
   speakViaStream,
+  streamIsPlaying,
   stopStreamPlayback,
   streamPlaybackReady,
   streamSttActive,
@@ -875,6 +877,7 @@ async function onAnswered(session: SessionRow): Promise<void> {
   state.waitingForHello = isInbound ? false : config.agent.waitForHello;
   state.testCall = Boolean(session.testCall);
   if (session.customerCallControlId) runtimeByControlId.set(session.customerCallControlId, session.id);
+  if (session.customerCallControlId) prewarmCartesiaTts(session.customerCallControlId, CARTESIA_VERSION);
   if (isInbound) state.amd = lockHuman(state.amd);
   state.answeredAtMs = Date.now();
   const answeredMute = agentMuteState(session.id);
@@ -1110,14 +1113,30 @@ function armPostSpeechWatchdogs(sessionId: string, state: LiveRuntime, config: O
       prev?.();
       armNow();
     };
-    const fallbackMs = Math.max(4_000, Math.min(18_000, (state.lastPlaybackDurationMs ?? 11_000) + 1_000));
-    state.silenceHangupTimer = setTimeout(() => {
-      state.silenceHangupTimer = null;
-      const live = runtime.get(sessionId);
-      if (!live || live !== state) return;
-      if (live.speaking) live.speaking = false;
-      armNow();
-    }, fallbackMs);
+    const words = (state.lastSpeakText || '').trim().split(/\s+/).filter(Boolean).length;
+    const estimatedMs = state.lastPlaybackDurationMs && state.lastPlaybackDurationMs > 0
+      ? state.lastPlaybackDurationMs
+      : Math.max(3_000, words * 450 + 1_200);
+    const fallbackMs = Math.max(4_000, estimatedMs + 1_500);
+    const scheduleFallback = (delay: number) => {
+      state.silenceHangupTimer = setTimeout(() => {
+        state.silenceHangupTimer = null;
+        const live = runtime.get(sessionId);
+        if (!live || live !== state) return;
+        const controlId = [...runtimeByControlId.entries()].find(([, id]) => id === sessionId)?.[0];
+        if (live.speaking && streamIsPlaying(controlId)) {
+          // Stream is still sending audio. Do not treat playback as finished.
+          scheduleFallback(500);
+          return;
+        }
+        if (live.speaking) {
+          live.speaking = false;
+          live.playbackEndedAtMs = Date.now();
+        }
+        armNow();
+      }, delay);
+    };
+    scheduleFallback(fallbackMs);
     return;
   }
   const now = Date.now();

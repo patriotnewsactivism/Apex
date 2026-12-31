@@ -48,6 +48,11 @@ type StreamSession = {
   lastLinearSample: number;
   utteranceFadedIn: boolean;
   nextFrameAtMs: number;
+  ttsWs: globalThis.WebSocket | null;
+  ttsConnecting: Promise<globalThis.WebSocket | null> | null;
+  ttsContextId: string | null;
+  ttsSink: ((msg: { type?: string; data?: string; context_id?: string }) => void) | null;
+  ttsClosed: ((ws: globalThis.WebSocket) => void) | null;
 
 };
 
@@ -73,6 +78,7 @@ function getOrCreate(callControlId: string): StreamSession {
       callControlId, socket: null, bidirectional: false, deepgram: null, deepgramReady: false, deepgramFailed: false,
       pendingAudio: [], segments: [], interim: '', lastVoiceAtMs: 0, speechActive: false, keepAlive: null, flushTimer: null,
       playToken: 0, playQueue: [], playTimer: null, playCarry: Buffer.alloc(0), playing: false, onPlayEnd: null, lastLinearSample: 0, utteranceFadedIn: false, nextFrameAtMs: 0,
+      ttsWs: null, ttsConnecting: null, ttsContextId: null, ttsSink: null, ttsClosed: null,
 
     };
     sessions.set(callControlId, s);
@@ -255,6 +261,12 @@ export function closeCampaignStream(callControlId: string | null | undefined): v
   const dg = s.deepgram;
   s.deepgram = null;
   try { if (dg && dg.readyState === WS_OPEN) dg.send(JSON.stringify({ type: 'CloseStream' })); dg?.close(); } catch { /* ignore */ }
+  const tts = s.ttsWs;
+  s.ttsWs = null;
+  s.ttsSink = null;
+  s.ttsClosed = null;
+  s.ttsContextId = null;
+  try { tts?.close(); } catch { /* ignore */ }
   sessions.delete(callControlId);
 }
 
@@ -417,6 +429,11 @@ export function stopStreamPlayback(callControlId: string | null | undefined): vo
   const wasPlaying = s.playing;
   const lastSample = s.lastLinearSample;
   s.playToken += 1;
+  if (s.ttsContextId && s.ttsWs && s.ttsWs.readyState === WS_OPEN) {
+    try { s.ttsWs.send(JSON.stringify({ context_id: s.ttsContextId, cancel: true })); } catch { /* ignore */ }
+  }
+  s.ttsContextId = null;
+  s.ttsSink = null;
   if (s.playTimer) clearTimeout(s.playTimer);
   s.playTimer = null;
   s.playQueue = [];
@@ -455,6 +472,68 @@ export interface StreamSpeakOptions {
  * using a 100 ms pre-buffer + drift-compensated monotonic clock (0 cumulative drift).
 
  */
+type CartesiaMsg = { type?: string; data?: string; context_id?: string };
+
+function openCartesiaSocket(version: string): Promise<globalThis.WebSocket | null> {
+  return new Promise((resolve) => {
+    let ws: globalThis.WebSocket;
+    try {
+      ws = new WebSocket(`wss://api.cartesia.ai/tts/websocket?api_key=${encodeURIComponent(process.env.CARTESIA_API_KEY as string)}&cartesia_version=${encodeURIComponent(version)}`);
+    } catch {
+      resolve(null);
+      return;
+    }
+    const timer = setTimeout(() => {
+      try { ws.close(); } catch { /* ignore */ }
+      resolve(null);
+    }, 2500);
+    ws.addEventListener('open', () => {
+      clearTimeout(timer);
+      resolve(ws);
+    });
+    ws.addEventListener('error', () => {
+      clearTimeout(timer);
+      resolve(null);
+    });
+  });
+}
+
+function bindCartesiaSocket(s: StreamSession, ws: globalThis.WebSocket): void {
+  ws.addEventListener('message', (raw) => {
+    if (s.ttsWs !== ws) return;
+    let msg: CartesiaMsg;
+    try { msg = JSON.parse((typeof raw.data === 'string' ? raw.data : Buffer.from(raw.data as ArrayBuffer).toString())) as CartesiaMsg; } catch { return; }
+    if (msg.context_id && s.ttsContextId && msg.context_id !== s.ttsContextId) return;
+    s.ttsSink?.(msg);
+  });
+  const dropped = () => {
+    if (s.ttsWs === ws) s.ttsWs = null;
+    s.ttsClosed?.(ws);
+  };
+  ws.addEventListener('close', dropped);
+  ws.addEventListener('error', dropped);
+}
+
+async function ensureCartesiaSocket(s: StreamSession, version: string): Promise<globalThis.WebSocket | null> {
+  if (s.ttsWs && s.ttsWs.readyState === WS_OPEN) return s.ttsWs;
+  if (s.ttsConnecting) return s.ttsConnecting;
+  s.ttsConnecting = openCartesiaSocket(version).then((ws) => {
+    s.ttsConnecting = null;
+    if (!ws) return null;
+    s.ttsWs = ws;
+    bindCartesiaSocket(s, ws);
+    return ws;
+  });
+  return s.ttsConnecting;
+}
+
+/** Open the per-call Cartesia websocket before the opener so the first utterance skips the handshake. */
+export function prewarmCartesiaTts(callControlId: string | null | undefined, cartesiaVersion: string): void {
+  if (!callControlId || !streamingTtsConfigured()) return;
+  const s = getOrCreate(callControlId);
+  void ensureCartesiaSocket(s, cartesiaVersion).catch(() => undefined);
+}
+
 export function speakViaStream(callControlId: string, opts: StreamSpeakOptions): Promise<boolean> {
   const s = sessions.get(callControlId);
   if (!s || !streamPlaybackReady(callControlId)) return Promise.resolve(false);
@@ -468,15 +547,11 @@ export function speakViaStream(callControlId: string, opts: StreamSpeakOptions):
     let pacerStarted = false;
     let generationDone = false;
     let settled = false;
+    let retried = false;
     const finish = (ok: boolean) => { if (!settled) { settled = true; resolve(ok); } };
-    let ws: globalThis.WebSocket;
-    try {
-      ws = new WebSocket(`wss://api.cartesia.ai/tts/websocket?api_key=${encodeURIComponent(process.env.CARTESIA_API_KEY as string)}&cartesia_version=${encodeURIComponent(opts.cartesiaVersion)}`);
-    } catch {
-      s.playing = false;
-      finish(false);
-      return;
-    }
+    const contextId = `apex-${token}-${Date.now()}`;
+    s.ttsContextId = contextId;
+
     const tick = () => {
       if (s.playToken !== token) return;
       const now = performance.now();
@@ -501,107 +576,104 @@ export function speakViaStream(callControlId: string, opts: StreamSpeakOptions):
       if (pacerStarted || s.playToken !== token) return;
       if (!generationDone && queuedBytes(s) < PREBUFFER_BYTES) return;
       pacerStarted = true;
-      // Prime Telnyx's RTP playout buffer with 2 frames (40 ms) so network jitter never underruns
       for (let i = 0; i < INITIAL_PRIME_FRAMES; i++) {
         if (!pumpOneFrame(s, token, generationDone)) break;
       }
       s.nextFrameAtMs = performance.now() + FRAME_MS;
       s.playTimer = setTimeout(tick, FRAME_MS);
-
     };
     s.onPlayEnd = () => opts.onEnd?.();
+
+    const request = {
+      model_id: opts.modelId,
+      transcript: opts.text.slice(0, 1500),
+      voice: { mode: 'id', id: opts.voiceId },
+      language: 'en',
+      context_id: contextId,
+      output_format: { container: 'raw', encoding: 'pcm_mulaw', sample_rate: 8000 },
+      generation_config: {
+        speed: opts.speed,
+        volume: opts.volume,
+        ...(opts.emotion ? { emotion: opts.emotion } : {}),
+      },
+    };
+
     const firstAudioTimeout = setTimeout(() => {
       if (!started) {
-        try { ws.close(); } catch { /* ignore */ }
         if (s.playToken === token) s.playing = false;
         finish(false);
       }
-    }, 1500);
-    ws.addEventListener('open', () => {
+    }, 1800);
+
+    const failBeforeStart = () => {
+      if (started) {
+        generationDone = true;
+        maybeStartPacer();
+        return;
+      }
+      clearTimeout(firstAudioTimeout);
+      if (s.playToken === token) s.playing = false;
+      finish(false);
+    };
+
+    const attach = (ws: globalThis.WebSocket) => {
       if (s.playToken !== token || opts.isCancelled?.()) {
-        try { ws.close(); } catch { /* ignore */ }
         finish(started);
         return;
       }
-      ws.send(JSON.stringify({
-        model_id: opts.modelId,
-        transcript: opts.text.slice(0, 1500),
-        voice: { mode: 'id', id: opts.voiceId },
-        language: 'en',
-        context_id: `apex-${token}-${Date.now()}`,
-        output_format: { container: 'raw', encoding: 'pcm_mulaw', sample_rate: 8000 },
-        generation_config: {
-          speed: opts.speed,
-          volume: opts.volume,
-          ...(opts.emotion ? { emotion: opts.emotion } : {}),
-        },
-      }));
-    });
-    ws.addEventListener('message', (raw) => {
-      if (s.playToken !== token || opts.isCancelled?.()) {
-        try { ws.close(); } catch { /* ignore */ }
-        finish(started);
-        return;
-      }
-      let msg: { type?: string; data?: string };
-      try { msg = JSON.parse((typeof raw.data === 'string' ? raw.data : Buffer.from(raw.data as ArrayBuffer).toString())); } catch { return; }
-      if (msg.type === 'chunk' && msg.data) {
-        let chunk: Buffer = Buffer.from(msg.data, 'base64');
-        if (!s.utteranceFadedIn && chunk.length > 0) {
-          chunk = applyMulawFadeIn(chunk);
-          s.utteranceFadedIn = true;
-        }
-        s.playQueue.push(chunk);
-        if (!started) {
-          if (!s.socket || s.socket.readyState !== 1) {
-            clearTimeout(firstAudioTimeout);
-            try { ws.close(); } catch { /* ignore */ }
-            if (s.playToken === token) s.playing = false;
-            finish(false);
-            return;
+      s.ttsSink = (msg) => {
+        if (s.playToken !== token || opts.isCancelled?.()) return;
+        if (msg.type === 'chunk' && msg.data) {
+          let chunk: Buffer = Buffer.from(msg.data, 'base64');
+          if (!s.utteranceFadedIn && chunk.length > 0) {
+            chunk = applyMulawFadeIn(chunk);
+            s.utteranceFadedIn = true;
           }
-          started = true;
-          clearTimeout(firstAudioTimeout);
-          opts.onFirstAudio?.();
-          finish(true);
+          s.playQueue.push(chunk);
+          if (!started) {
+            if (!s.socket || s.socket.readyState !== 1) {
+              failBeforeStart();
+              return;
+            }
+            started = true;
+            clearTimeout(firstAudioTimeout);
+            opts.onFirstAudio?.();
+            finish(true);
+          }
+          maybeStartPacer();
+        } else if (msg.type === 'done' || msg.type === 'error') {
+          generationDone = true;
+          maybeStartPacer();
+          if (!started) failBeforeStart();
         }
-        maybeStartPacer();
-      } else if (msg.type === 'done') {
-        generationDone = true;
-        maybeStartPacer();
-        if (!started) {
-          clearTimeout(firstAudioTimeout);
-          s.playing = false;
-          finish(false);
+      };
+      s.ttsClosed = (closed) => {
+        if (closed !== ws) return;
+        if (!started && !retried && s.playToken === token && !opts.isCancelled?.()) {
+          retried = true;
+          void ensureCartesiaSocket(s, opts.cartesiaVersion).then((next) => {
+            if (!next) { failBeforeStart(); return; }
+            attach(next);
+          });
+          return;
         }
-        try { ws.close(); } catch { /* ignore */ }
-      } else if (msg.type === 'error') {
-        generationDone = true;
-        maybeStartPacer();
-        if (!started) {
-          clearTimeout(firstAudioTimeout);
-          s.playing = false;
-          finish(false);
+        if (started) {
+          generationDone = true;
+          maybeStartPacer();
+        } else {
+          failBeforeStart();
         }
-        try { ws.close(); } catch { /* ignore */ }
+      };
+      try {
+        ws.send(JSON.stringify(request));
+      } catch {
+        failBeforeStart();
       }
-    });
-    ws.addEventListener('error', () => {
-      if (!started) {
-        clearTimeout(firstAudioTimeout);
-        if (s.playToken === token) s.playing = false;
-        finish(false);
-      } else {
-        generationDone = true;
-        maybeStartPacer();
-      }
-    });
-    ws.addEventListener('close', () => {
-      if (started) { generationDone = true; maybeStartPacer(); }
-      else {
-        clearTimeout(firstAudioTimeout);
-        finish(false);
-      }
+    };
+
+    void ensureCartesiaSocket(s, opts.cartesiaVersion).then((ws) => {
+      if (!ws) { failBeforeStart(); return; }
+      attach(ws);
     });
   });
 }
