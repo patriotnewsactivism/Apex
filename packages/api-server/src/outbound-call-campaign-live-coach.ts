@@ -1,5 +1,5 @@
 // Non-blocking coaching during a single Daniel call.
-import { generateQaCompletion, setBrainLiveCoachProvider } from './outbound-call-campaign-brain.js';
+import { brainProviderConfigured, generateQaCompletion, setBrainLiveCoachProvider } from './outbound-call-campaign-brain.js';
 import { appendEvent, type SessionRow } from './outbound-call-campaign-store.js';
 import {
   buildLiveCoachMessages,
@@ -93,7 +93,7 @@ export function queueLiveCoach(
   gaps: QaTurnGap[] = [],
 ): void {
   try {
-    if (ending || !danielLiveCoachEnabled() || session.voicemailLeft || !process.env.GROQ_API_KEY) return;
+    if (ending || !danielLiveCoachEnabled() || session.voicemailLeft || !brainProviderConfigured()) return;
     if ((session.agentId || 'RT01') !== 'RT01' || (session.spokenName || 'Daniel') !== 'Daniel') return;
     queue(runtime, session, (session.transcript + '\nAgent: ' + reply).trim(), gaps);
   } catch (error) {

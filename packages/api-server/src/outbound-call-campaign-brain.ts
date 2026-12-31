@@ -3,9 +3,9 @@
 // The scripted state machine (nextConversationTurn) stays as the safety layer
 // and the fallback: it still decides do-not-call, voicemail, IVR, call limits,
 // hangups and captured contact details. For ordinary turns Daniel's spoken
-// reply comes from a fast LLM (Groq) that sees the whole conversation, the
+// reply comes from a fast LLM (OpenRouter or Groq) that sees the whole conversation, the
 // lead, and the campaign script as goals. If the LLM is unavailable, slow
-// (OUTBOUND_BRAIN_TIMEOUT_MS, default 1500 ms) or repeats an earlier line,
+// (OUTBOUND_BRAIN_TIMEOUT_MS, default 500 ms) or repeats an earlier line,
 // the scripted reply is used instead.
 
 import { cleanContactName, plainEnglishWebsiteProblem } from '@workspace/core';
@@ -321,25 +321,90 @@ export function brainTimeoutMs(): number {
   return Number.isFinite(n) && n >= 300 ? n : 500;
 }
 
-export function brainEnabled(): boolean {
-  return process.env.OUTBOUND_DANIEL_BRAIN !== 'off' && Boolean(process.env.GROQ_API_KEY);
+export type BrainProvider = 'openrouter' | 'groq';
+
+function providerKey(provider: BrainProvider): string | undefined {
+  return provider === 'openrouter' ? process.env.OPENROUTER_API_KEY?.trim() : process.env.GROQ_API_KEY;
 }
 
-async function groqChat(model: string, messages: ReturnType<typeof buildBrainMessages>, signal: AbortSignal, qa: boolean | 'live' = false): Promise<string> {
-  const res = await fetchImpl('https://api.groq.com/openai/v1/chat/completions', {
+function hasProviderKey(provider: BrainProvider): boolean {
+  return Boolean(providerKey(provider));
+}
+
+export function brainProvider(): BrainProvider {
+  const selected = (process.env.OUTBOUND_BRAIN_PROVIDER ?? '').trim().toLowerCase();
+  if (selected === 'openrouter' || selected === 'groq') return selected;
+  return hasProviderKey('openrouter') ? 'openrouter' : 'groq';
+}
+
+export function brainProviderConfigured(): boolean {
+  return hasProviderKey(brainProvider());
+}
+
+class BrainHttpError extends Error {
+  constructor(provider: BrainProvider, model: string, readonly status: number) {
+    super(provider + ' ' + model + ' HTTP ' + status);
+  }
+}
+
+type ProviderRoute = { provider: BrainProvider; switched: boolean };
+
+/** Switch once per turn, so rate limits on both providers cannot cause a loop. */
+function switchProviderOnRateLimit(route: ProviderRoute, error: unknown): boolean {
+  if (!(error instanceof BrainHttpError) || error.status !== 429 || route.switched) return false;
+  const other: BrainProvider = route.provider === 'openrouter' ? 'groq' : 'openrouter';
+  if (!hasProviderKey(route.provider) || !hasProviderKey(other)) return false;
+  route.provider = other;
+  route.switched = true;
+  return true;
+}
+
+// Non-reasoning alternatives need reasoning limits to answer within the live budget.
+const NO_REASONING_OVERRIDES = new Set([
+  'nvidia/nemotron-3.5-lightning',
+  'tencent/hy4-flash',
+  'google/gemini-2.5-flash-lite',
+  'deepseek/deepseek-v4-flash',
+]);
+
+export function brainEnabled(): boolean {
+  return process.env.OUTBOUND_DANIEL_BRAIN !== 'off' && brainProviderConfigured();
+}
+
+async function brainChat(provider: BrainProvider, model: string, messages: ReturnType<typeof buildBrainMessages>, signal: AbortSignal, qa: boolean | 'live' = false): Promise<string> {
+  const openrouter = provider === 'openrouter';
+  const reasoning = model.startsWith('openai/gpt-oss') ? 'low' : model.startsWith('qwen/') ? 'none' : undefined;
+  const openrouterReasoning = reasoning ?? (NO_REASONING_OVERRIDES.has(model) ? 'none' : undefined);
+  const options = openrouter
+    ? {
+        // Prefer ordered fast inference for GPT-OSS; other models use latency sorting.
+        provider: model.startsWith('openai/gpt-oss')
+          ? { order: ['groq', 'cerebras', 'deepinfra'], allow_fallbacks: true }
+          : { sort: 'latency', allow_fallbacks: true },
+        ...(openrouterReasoning ? { reasoning: { effort: openrouterReasoning, exclude: true } } : {}),
+      }
+    : (reasoning ? { reasoning_effort: reasoning } : {});
+  const res = await fetchImpl(openrouter ? 'https://openrouter.ai/api/v1/chat/completions' : 'https://api.groq.com/openai/v1/chat/completions', {
     method: 'POST',
-    headers: { Authorization: `Bearer ${process.env.GROQ_API_KEY}`, 'Content-Type': 'application/json' },
+    headers: { Authorization: 'Bearer ' + providerKey(provider), 'Content-Type': 'application/json' },
     body: JSON.stringify({
       model,
       messages,
       max_tokens: qa === 'live' ? 400 : qa ? 1400 : 120,
       temperature: qa ? 0.2 : 0.5,
-      ...(model.startsWith('openai/gpt-oss') ? { reasoning_effort: 'low' } : model.startsWith('qwen/') ? { reasoning_effort: 'none' } : {}),
+      ...options,
     }),
     signal,
   });
-  if (!res.ok) throw new Error(`groq ${model} HTTP ${res.status}`);
-  const json = await res.json() as { choices?: Array<{ message?: { content?: string } }> };
+  if (!res.ok) throw new BrainHttpError(provider, model, res.status);
+  const json = await res.json() as {
+    error?: { code?: number | string };
+    choices?: Array<{ message?: { content?: string }; error?: { code?: number | string } }>;
+  };
+  if (openrouter) {
+    const error = json.error ?? json.choices?.[0]?.error;
+    if (error) throw new BrainHttpError(provider, model, Number(error.code) || 500);
+  }
   return String(json.choices?.[0]?.message?.content ?? '');
 }
 
@@ -347,7 +412,7 @@ function brainModels(): string[] {
   return [...new Set([process.env.OUTBOUND_BRAIN_MODEL?.trim() || 'openai/gpt-oss-20b', 'openai/gpt-oss-120b'])];
 }
 
-/** Post-call review using the same Groq models, key and transport as Daniel's live brain. */
+/** Post-call review using the same models, provider, key and transport as Daniel's live brain. */
 export async function generateQaCompletion<T>(
   messages: ReturnType<typeof buildBrainMessages>,
   parse: (raw: string) => T,
@@ -356,21 +421,27 @@ export async function generateQaCompletion<T>(
 ): Promise<{ result: T; model: string }> {
   const enabled = () => (live ? danielLiveCoachEnabled() && !live.signal.aborted : danielQaEnabled());
   if (!enabled()) throw new Error('Daniel QA is disabled');
-  if (!process.env.GROQ_API_KEY) throw new Error('Groq key is not configured');
+  const route: ProviderRoute = { provider: brainProvider(), switched: false };
+  if (!hasProviderKey(route.provider)) throw new Error(route.provider === 'groq' ? 'Groq key is not configured' : 'OpenRouter key is not configured');
   const deadline = Date.now() + timeoutMs;
   const models = brainModels();
+  const attempts = models.map((model, index) => ({ model, index }));
   let lastError: unknown = new Error('QA timed out');
-  for (let i = 0; i < models.length; i += 1) {
+  for (let i = 0; i < attempts.length; i += 1) {
+    const { model, index } = attempts[i]!;
     if (!enabled()) throw new Error('Daniel QA is disabled or canceled');
     const remaining = deadline - Date.now();
     if (remaining < 150) break;
-    const budget = i === 0 && models.length > 1 ? Math.min(remaining, Math.max(1000, Math.floor(timeoutMs * 0.55))) : remaining;
+    const reservedBudget = index === 0 && models.length > 1 ? Math.min(remaining, Math.max(1000, Math.floor(timeoutMs * 0.55))) : remaining;
+    const budget = route.switched && i < attempts.length - 1
+      ? Math.min(reservedBudget, Math.max(1000, Math.floor(remaining * 0.55)))
+      : reservedBudget;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     let onAbort: (() => void) | undefined;
     try {
       const raw = await Promise.race([
-        groqChat(models[i]!, messages, controller.signal, live ? 'live' : true),
+        brainChat(route.provider, model, messages, controller.signal, live ? 'live' : true),
         new Promise<never>((_, reject) => {
           timer = setTimeout(() => {
             controller.abort();
@@ -386,9 +457,10 @@ export async function generateQaCompletion<T>(
           }
         }),
       ]);
-      return { result: parse(raw), model: models[i]! };
+      return { result: parse(raw), model };
     } catch (error) {
       lastError = error;
+      if (switchProviderOnRateLimit(route, error)) attempts.splice(i + 1, 0, { model, index });
     } finally {
       if (timer) clearTimeout(timer);
       if (live && onAbort) live.signal.removeEventListener('abort', onAbort);
@@ -401,6 +473,7 @@ export async function generateQaCompletion<T>(
 export async function generateBrainReply(input: BrainInput): Promise<BrainResult> {
   const started = Date.now();
   if (!brainEnabled()) return { reply: null, provider: 'none', latencyMs: 0, reason: 'disabled_or_no_key' };
+  const route: ProviderRoute = { provider: brainProvider(), switched: false };
   const models = [process.env.OUTBOUND_BRAIN_MODEL?.trim() || 'openai/gpt-oss-20b', 'openai/gpt-oss-120b'];
   let effectiveInput = input;
   if (input.campaignId && input.lessons === undefined && lessonProvider && danielQaEnabled()) {
@@ -423,11 +496,12 @@ export async function generateBrainReply(input: BrainInput): Promise<BrainResult
   let lastReason = 'error';
   let sawTransfer = false;
   const liveTransfer = isLiveTransferEnabled() && !input.isInbound;
-  for (const model of models) {
+  for (let i = 0; i < models.length; i += 1) {
+    const model = models[i]!;
     const remaining = deadline - Date.now();
     if (remaining < 150) { lastReason = 'timeout'; break; }
     try {
-      const rawReply = await groqChat(model, messages, AbortSignal.timeout(remaining));
+      const rawReply = await brainChat(route.provider, model, messages, AbortSignal.timeout(remaining));
       const transfer = liveTransfer && /\[\s*transfer\s*\]/i.test(rawReply);
       if (transfer) sawTransfer = true;
       const raw = rawReply.replace(/\[\s*transfer\s*\]/gi, ' ');
@@ -439,12 +513,13 @@ export async function generateBrainReply(input: BrainInput): Promise<BrainResult
       if (isBareAcknowledgment(reply)) { lastReason = 'bare_ack'; continue; }
       // Check repeats on the full reply too, so cutting to one sentence cannot hide a repeat.
       if (repeatsEarlierLine(full, input.transcript) || repeatsEarlierLine(reply, input.transcript)) { lastReason = 'repeat'; continue; }
-      return { reply, provider: `groq:${model}`, latencyMs: Date.now() - started, ...(transfer ? { transfer: true } : {}) };
+      return { reply, provider: `${route.provider}:${model}`, latencyMs: Date.now() - started, ...(transfer ? { transfer: true } : {}) };
     } catch (error) {
       lastReason = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError') ? 'timeout' : 'error';
+      if (switchProviderOnRateLimit(route, error)) models.splice(i + 1, 0, model);
       if (lastReason === 'timeout') break;
     }
   }
   // Keep the transfer signal even when the spoken reply itself was unusable; the keyword check still gates it.
-  return { reply: null, provider: 'groq', latencyMs: Date.now() - started, reason: lastReason, ...(sawTransfer ? { transfer: true } : {}) };
+  return { reply: null, provider: route.provider, latencyMs: Date.now() - started, reason: lastReason, ...(sawTransfer ? { transfer: true } : {}) };
 }
