@@ -1,0 +1,12 @@
+{
+ "exported_at": "2027-01-01",
+ "total": 606,
+ "counts": {
+  "A": 189,
+  "B": 311,
+  "C": 106
+ },
+ "with_phone": 180,
+ "with_email": 231,
+ "referral_count_C": 106
+}
